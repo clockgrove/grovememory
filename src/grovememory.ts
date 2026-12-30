@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
+import { VERSION } from "./version.ts";
 
 const commands = {
   before:
@@ -33,7 +35,9 @@ const commands = {
 
 export async function main([name, ...args]: string[], platform: NodeJS.Platform) {
   const managesService = name === "setup" || name === "service" || name === "uninstall";
-  if (!name || name === "--help") {
+  if (name === "--version") {
+    console.log(VERSION);
+  } else if (!name || name === "--help") {
     console.log("Usage: grovememory <command> [--help]\n");
     for (const [key, usage] of Object.entries(commands)) console.log(`  ${key} ${usage}`);
   } else if (!Object.hasOwn(commands, name)) {
@@ -59,6 +63,8 @@ export async function main([name, ...args]: string[], platform: NodeJS.Platform)
       await mkdir(home, { recursive: true, mode: 0o700 });
     env.GROVEMEMORY_CLI = "1";
     env.GROVEMEMORY_CONFIG_DIR ??= join(home, "settings");
+    // An agent that was open during the uninstall keeps its hooks until it ends.
+    if (name === "hook" && existsSync(join(env.GROVEMEMORY_CONFIG_DIR, "uninstalled"))) return;
     env.GROVEMEMORY_USAGE_DIR ??= join(home, "usage");
     env.GROVEMEMORY_BRIEF_DIR ??= join(home, "briefs");
     env.GROVEINDEX_STATE ??= home;

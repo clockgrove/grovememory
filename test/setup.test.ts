@@ -125,8 +125,8 @@ test("setup 2 prices all cutoffs and refuses an unchosen first start", async (t)
   );
   const out = h.setup("made-up\n2021-01-01\nyes\n3\n");
   assert.match(out, /From now - 0 new messages, \$0.0000/);
-  assert.match(out, /Everything - 2 new messages, unknown.*\$0.0085/);
-  assert.match(out, /From 2021-01-01 - 1 new messages, unknown.*\$0.0043/);
+  assert.match(out, /Everything - 2 new messages, about \$0.0085/);
+  assert.match(out, /From 2021-01-01 - 1 new messages, about \$0.0043/);
   assert.equal(JSON.parse(await text(h.config)).since, "2021-01-01T00:00:00.000Z");
   assert.match(await text(h.unit), /--since/);
 });
@@ -611,7 +611,7 @@ test("uninstall lists remaining settings by size and how to remove each part", a
   const out = h.cli(["uninstall"]);
   assert.match(
     out,
-    /What remains:\nClaude Code plugin: \/plugin uninstall grovememory@grovememory\nCodex plugin: codex plugin remove grovememory@grovememory\nCopilot CLI plugin: copilot plugin uninstall grovememory\nnpm package: npm uninstall --global @clockgrove\/grovememory\nSettings and keys \(4 bytes\).*rm -ri -- /,
+    /What remains:\nAgents that are open keep their hooks until you quit them\.\nClaude Code plugin: .*uninstall grovememory@grovememory.*marketplace remove grovememory\nCodex plugin: .*remove grovememory@grovememory.*marketplace remove grovememory\nCopilot CLI plugin: .*uninstall grovememory.*marketplace remove grovememory\nnpm package: npm uninstall --global @clockgrove\/grovememory\nSettings and keys \(4 bytes\).*rm -ri -- /,
   );
   assert.ok(out.includes("'" + h.settings.replaceAll("'", "'\\''") + "'"));
   assert.equal(out.includes("after logout"), !mac);

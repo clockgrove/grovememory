@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, rmdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parse } from "smol-toml";
 import { codex } from "./agents.ts";
@@ -37,7 +37,10 @@ export async function installRule() {
 /** Removes the rule, or gives back the file that stays since the person changed it. */
 export async function removeRule() {
   const status = await ruleStatus();
-  if (status === "installed") await unlink(file);
+  if (status === "installed") {
+    await unlink(file);
+    await rmdir(dirname(file)).catch(() => {}); // it holds the person's other rules
+  }
   return status === "conflict" ? file : undefined;
 }
 
@@ -54,7 +57,8 @@ function fingerprint(event: string, handler: Handler, matcher?: string) {
   return "sha256:" + createHash("sha256").update(JSON.stringify(identity)).digest("hex");
 }
 
-async function trusted() {
+/** Whether Codex runs the GroveMemory hooks. */
+export async function trusted() {
   const config = parse((await read(join(home, "config.toml"))) ?? "") as {
     hooks?: { state?: Record<string, { enabled?: boolean; trusted_hash?: string }> };
   };

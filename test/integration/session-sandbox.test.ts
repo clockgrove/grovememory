@@ -180,12 +180,11 @@ test("entry 9 session explains invalid dates and query types", async (t) => {
   }
 });
 
-test("entry 9 session shows help for extra arguments", async (t) => {
+test("entry 9 session names the one argument it takes", async (t) => {
   const { run } = await fixture(t, "COPILOT_AGENT_SESSION_ID");
   const { status, stderr } = await run([], "session", "what_holds", "{}", "extra");
   assert.equal(status, 1);
-  assert.match(stderr, /GroveMemory tools in your shell:/);
-  assert.match(stderr, /search_memory '{"query":"subject"}'/);
+  assert.equal(stderr, 'Give "what_holds" only one JSON argument, in quotes.\n');
 });
 
 test("entry 9 session keeps the settings diagnostic for a refused redirect", async (t) => {

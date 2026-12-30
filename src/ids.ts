@@ -38,7 +38,9 @@ export function shortIds(ids: readonly string[]): (id: string) => string {
     if (sorted[at] !== id) return id;
     /** How far the id at a place begins as this one does: 0 past either end. */
     const alike = (place: number) => sameStart(id, sorted[place] ?? "");
-    const begins = (from: number) => Math.min(from + 1 + SPARE, id.length);
+    /** Past the agent's name, which soon begins many ids in a new record. */
+    const name = id.indexOf("-") + 1;
+    const begins = (from: number) => Math.min(Math.max(from, name) + 1 + SPARE, id.length);
     let best = id;
     // A beginning alone: those that begin most like it are beside it.
     const beside = Math.max(alike(at - 1), alike(at + 1));

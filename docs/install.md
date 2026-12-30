@@ -27,7 +27,9 @@ Setup asks for the following settings.
 
 Then it downloads the search models (about 260 MB), adds its hooks to each agent's settings and starts the background service. For Codex, it also offers to [allow session tools outside the sandbox](hook.md) without asking each time. The default is no.
 
-`grovememory setup --check` shows whether everything works. Run `grovememory setup` again to repair it, or after you add an agent.
+Quit and reopen every agent that was open during setup. It picks up the hooks when it starts, and until then its sessions hear nothing.
+
+`grovememory setup --check` shows whether everything works. If Codex runs it, let it run outside the sandbox. Run `grovememory setup` again to repair it, or after you add an agent.
 
 ## Connect sessions
 
@@ -53,7 +55,10 @@ Update the plugin in your agent's plugin manager. If you added the [web app](web
 If you added the optional web app, [remove it](web-app.md#remove-it) first: Cloudflare goes on charging for it until you do.
 
 1. **The service, hooks and optional Codex rule:** `grovememory uninstall`. Your memory stays on the computer. To erase it too, add `--delete-record`.
-2. **The plugin:** `/plugin uninstall grovememory@grovememory` in Claude Code, `copilot plugin uninstall grovememory` for Copilot CLI, or `codex plugin remove grovememory@grovememory` for Codex.
+2. **The plugin,** and the marketplace it came from:
+   - Claude Code: `/plugin uninstall grovememory@grovememory`, then `/plugin marketplace remove grovememory`
+   - Codex: `codex plugin remove grovememory@grovememory`, then `codex plugin marketplace remove grovememory`
+   - Copilot CLI: `copilot plugin uninstall grovememory`, then `copilot plugin marketplace remove grovememory`
 3. **The program:** `npm uninstall -g @clockgrove/grovememory`.
 
-Step 1 lists each folder that is left, with its size and the command that removes it. Remove the plugin before you delete the settings folder. Your agents' own logs are never touched.
+Step 1 lists each folder that is left, with its size and the command that removes it. Remove the plugin before you delete the settings folder. Agents that are open keep their hooks until you quit them. Your agents' own logs are never touched.

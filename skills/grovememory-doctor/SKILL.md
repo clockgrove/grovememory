@@ -6,7 +6,7 @@ license: MIT
 
 # Diagnose GroveMemory
 
-1. Run `grovememory setup --check`. If a line fails, repair that first.
+1. Run `grovememory setup --check`, in Codex outside the sandbox. If a line fails, repair that first.
 2. Match the symptom, then follow its section in [reference.md](reference.md).
 
 | Symptom | Find out |

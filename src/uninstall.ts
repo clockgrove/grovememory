@@ -53,6 +53,7 @@ async function deleteRecord() {
     await clear("search index", async () => {
       if (!present(folderIn(process.env, "GROVEMEMORY_INDEX_DIR"))) return;
       console.log("Clearing the search index may download search models (about 260 MB).");
+      console.warn = () => {}; // what the search library remarks on the machine
       const search = await openSearch();
       try {
         if (!(await search.erase([])))
@@ -80,9 +81,16 @@ async function bytes(folder: string) {
 
 async function remaining(rule?: string) {
   console.log("What remains:");
-  console.log("Claude Code plugin: /plugin uninstall grovememory@grovememory");
-  console.log("Codex plugin: codex plugin remove grovememory@grovememory");
-  console.log("Copilot CLI plugin: copilot plugin uninstall grovememory");
+  console.log("Agents that are open keep their hooks until you quit them.");
+  console.log(
+    "Claude Code plugin: /plugin uninstall grovememory@grovememory, then /plugin marketplace remove grovememory",
+  );
+  console.log(
+    "Codex plugin: codex plugin remove grovememory@grovememory && codex plugin marketplace remove grovememory",
+  );
+  console.log(
+    "Copilot CLI plugin: copilot plugin uninstall grovememory && copilot plugin marketplace remove grovememory",
+  );
   console.log("npm package: npm uninstall --global @clockgrove/grovememory");
   if (rule) console.log("Codex rules file, changed since setup wrote it: rm -i -- " + quote(rule));
   for (const [name, folder] of [

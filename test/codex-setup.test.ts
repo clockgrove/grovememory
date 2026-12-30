@@ -41,6 +41,9 @@ test("setup detects Codex alone, checks both after Claude joins and removes only
   const check = h.setup("", 0, true);
   assert.match(check, /Claude .*not detected/);
   assert.match(check, /Codex hook OK/);
+  Object.assign(h.env, { CODEX_SANDBOX_NETWORK_DISABLED: "1" });
+  assert.match(h.setup("", 1, true), /^Codex's sandbox .*outside the sandbox\.\n$/);
+  Object.assign(h.env, { CODEX_SANDBOX_NETWORK_DISABLED: "" });
   delete first.hooks.SessionStart[0].hooks[0].additionalContextLimit;
   await writeFile(file, JSON.stringify(first));
   assert.match(h.setup("", 1, true), /Codex hook is missing/);

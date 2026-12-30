@@ -24,5 +24,5 @@ export function crowded() {
 export function checkCrowded(text: string, omitted: number) {
   assert.equal(text.match(/FOR THAT ONE TIME/g)?.length, 1);
   assert.equal(new Set(text.match(/Gate hinge number \d+/g)).size, 20);
-  assert.ok(text.includes(`${omitted} orders`), text);
+  assert.ok(text.includes(`ONE OCCASION: ${omitted},`), text);
 }
