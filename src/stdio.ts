@@ -3,8 +3,9 @@
  * GROVEMEMORY_INDEX_DIR set as well, search_memory works. GROVEMEMORY_ARBITER is the
  * name decision records show for the person. With GROVEMEMORY_BRIEF_DIR set, what_holds gives briefs.
  * GROVEMEMORY_PROJECT is the project whose view a call gets when it names none. With
- * GROVEMEMORY_USAGE_DIR set, what was given is counted, for the session that Claude Code names.
+ * GROVEMEMORY_USAGE_DIR set, what was given is counted, for the session the agent names.
  */
+import { shellSession as session } from "./agents.ts";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { timeZoneOf } from "./days.ts";
 import { isOff, switches } from "./connect.ts";
@@ -28,7 +29,7 @@ const search: Search = {
 };
 
 const { GROVEMEMORY_INDEX_DIR, GROVEMEMORY_ARBITER, GROVEMEMORY_PROJECT } = process.env;
-const { GROVEMEMORY_CONFIG_DIR: settings, CLAUDE_CODE_SESSION_ID: session } = process.env;
+const { GROVEMEMORY_CONFIG_DIR: settings } = process.env;
 const usage = openUsage("server");
 const isOn = async () =>
   !settings ||

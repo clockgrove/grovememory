@@ -46,7 +46,8 @@ export function watchLogs(
   const visit = (given: string, level: LogLevel, arriving: boolean) => {
     let folder = given;
     try {
-      if (level === "root" || level === "projects") folder = realpathSync(given);
+      if (level === "root" || level === "projects" || level === "sessions")
+        folder = realpathSync(given);
       if (watchers.has(folder)) return;
       const inspect = (name: string, notify: boolean) => {
         const child = logChild(level, name);
@@ -91,7 +92,7 @@ export function watchLogs(
   }
   for (const given of folders) {
     if (basename(given) === "*") visit(dirname(given), "projects", false);
-    else visit(given, "root", false);
+    else visit(given, basename(given) === "sessions" ? "sessions" : "root", false);
   }
   return () => {
     clearTimeout(retry);

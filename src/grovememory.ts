@@ -18,7 +18,7 @@ const commands = {
   export: "<folder>   Export the record to a new or empty folder",
   feed: "[--since <time> | --all] [--max-usd-a-day <dollars>] [--without-terminal] [<logs>...]   Watch session logs",
   holding: "  Prepare the hook's list of decisions",
-  hook: "[--without-terminal] [<logs>...]   Handle a Claude Code hook on stdin",
+  hook: "[--without-terminal] [<logs>...]   Handle an agent hook on stdin",
   "index-log": "[--from <time>] [--to <time>]   Read server index logs",
   "redact-again": "<logs>...   Redact the record again",
   reread: "[--apply] [--max-usd <dollars>] <id>...   Reconsider selected messages",
@@ -27,7 +27,7 @@ const commands = {
   setup: "[--check]   Install or check the local memory",
   stdio: "  Serve MCP tools over standard input and output",
   "take-down": "  Remove the Cloudflare server",
-  uninstall: "[--delete-record]   Remove the feeder service and Claude hook",
+  uninstall: "[--delete-record]   Remove the feeder service and agent hooks",
   words: "<folder>...   Collect project words to keep during redaction",
 };
 

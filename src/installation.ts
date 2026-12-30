@@ -3,10 +3,8 @@ import { lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import { quote } from "./session-help.ts";
+import type { Agent } from "./agents.ts";
 
-export const claude = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
-export const logs = join(claude, "projects");
-export const projects = join(logs, "*");
 export const settings = process.env.GROVEMEMORY_CONFIG_DIR!;
 export const cli = join(import.meta.dirname, "grovememory" + extname(import.meta.filename));
 export const environment = Object.fromEntries(
@@ -21,6 +19,7 @@ export const environment = Object.fromEntries(
     "GROVEINDEX_MODELS",
     "GROVEMEMORY_TIME_ZONE",
     "GH_CONFIG_DIR",
+    "CODEX_HOME",
   ].flatMap((name) => (process.env[name] ? [[name, process.env[name]!]] : [])),
 );
 
@@ -47,11 +46,18 @@ export async function save(path: string, text: string, mode = 0o600) {
   await writeWhole(path, text, { exactMode: mode });
 }
 
-type Handler = { type?: string; command?: string; timeout?: number };
+type Handler = {
+  type?: string;
+  command?: string;
+  timeout?: number;
+  additionalContextLimit?: number;
+};
 type Group = { hooks: Handler[] };
-const marker = "GROVEMEMORY_MANAGED=1 ";
-export async function hook(mode: "install" | "check" | "remove") {
-  const file = join(claude, "settings.json");
+export async function hook(
+  { file, marker, afterTools, additionalContextLimit }: Agent,
+  mode: "install" | "check" | "remove",
+  roots: string[] = [],
+) {
   const link = await lstat(file).catch((error) => {
     if (error.code !== "ENOENT") throw error;
   });
@@ -67,16 +73,19 @@ export async function hook(mode: "install" | "check" | "remove") {
     .map(([k, v]) => k + "=" + quote(v))
     .join(" ");
   const command =
-    marker + vars + " " + quote(process.execPath) + " " + quote(cli) + " hook " + quote(projects);
+    marker + [vars, quote(process.execPath), quote(cli), "hook", ...roots.map(quote)].join(" ");
   let changed = false;
-  for (const event of ["SessionStart", "UserPromptSubmit", "PostToolBatch"]) {
+  for (const event of ["SessionStart", "UserPromptSubmit", afterTools]) {
     const groups = hooks[event] ?? [];
     const owned = (h: Handler) => h.type === "command" && h.command?.startsWith(marker);
     const found = groups.flatMap((g) => g.hooks).filter(owned);
     if (
       mode === "remove"
         ? !found.length
-        : found.length === 1 && found[0]?.command === command && found[0].timeout === 15
+        : found.length === 1 &&
+          found[0]?.command === command &&
+          found[0].timeout === 15 &&
+          found[0].additionalContextLimit === additionalContextLimit
     )
       continue;
     changed = true;
@@ -85,7 +94,8 @@ export async function hook(mode: "install" | "check" | "remove") {
       const other = group.hooks.filter((h) => !owned(h));
       return other.length ? [{ ...group, hooks: other }] : [];
     });
-    if (mode !== "remove") kept.push({ hooks: [{ type: "command", command, timeout: 15 }] });
+    if (mode !== "remove")
+      kept.push({ hooks: [{ type: "command", command, timeout: 15, additionalContextLimit }] });
     if (kept.length) hooks[event] = kept;
     else delete hooks[event];
   }

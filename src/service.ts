@@ -3,7 +3,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { cli, environment, projects, read, save, settings } from "./installation.ts";
+import { cli, environment, read, save, settings } from "./installation.ts";
 
 const mac = process.platform === "darwin";
 const label = "com.clockgrove.grovememory";
@@ -78,12 +78,18 @@ function withoutServer(line: string) {
   return keep.length ? [prefix + keep.join(" ")] : [];
 }
 
-export async function expectedService(since: string, limit: number) {
+export async function expectedService(since: string, limit: number, roots: string[]) {
   const local = (await read(join(settings, "local-only"))) !== undefined;
-  return definition(since, limit, await read(path), local);
+  return definition(since, limit, await read(path), local, roots);
 }
 
-export function definition(since: string, limit: number, current = "", local = false) {
+export function definition(
+  since: string,
+  limit: number,
+  current = "",
+  local = false,
+  roots: string[] = [],
+) {
   const args = [
     process.execPath,
     cli,
@@ -91,7 +97,7 @@ export function definition(since: string, limit: number, current = "", local = f
     ...(since === "all" ? ["--all"] : ["--since", since]),
     "--max-usd-a-day",
     String(limit),
-    projects,
+    ...roots,
   ];
   const plist =
     mac && current && run("plutil", ["-convert", "json", "-o", "-", "-"], false, current);

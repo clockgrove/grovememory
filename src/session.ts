@@ -1,4 +1,5 @@
 /** One tool call from a connected session. Never take the session id from an argument. */
+import { shellAgent, shellSession as session } from "./agents.ts";
 import { readFile, stat } from "node:fs/promises";
 import { extname, isAbsolute, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -10,11 +11,7 @@ import { openProjects } from "./open.ts";
 import { readSecret } from "./models.ts";
 import { sessionHelp } from "./session-help.ts";
 
-const {
-  GROVEMEMORY_CONFIG_DIR: settings,
-  CLAUDE_CODE_SESSION_ID: session,
-  GROVEMEMORY_SERVER: override,
-} = process.env;
+const { GROVEMEMORY_CONFIG_DIR: settings, GROVEMEMORY_SERVER: override } = process.env;
 
 async function setting(folder: string, name: string) {
   try {
@@ -117,7 +114,7 @@ export async function runSession(args: string[], home?: string) {
     if (!settings || !session || !(await isConnected(settings, { session_id: session }))) {
       if (home && args[0] === "what_holds")
         console.error(
-          "This session is not connected to GroveMemory. Run grovememory connect on in Claude Code.",
+          `This session is not connected to GroveMemory. Run grovememory connect on in ${shellAgent?.name ?? "your session"}.`,
         );
       process.exitCode = 1;
     } else if (!(await switches(settings)).allows(session) || (await isOff(settings))) {
