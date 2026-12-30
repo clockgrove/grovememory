@@ -1075,6 +1075,7 @@ export async function copiedInto(
   let copy: CopyOf | undefined;
   let marker: { message: unknown; until: string } | undefined;
   let pilot: string | undefined;
+  let own = false;
   let started = Number.NaN;
   let until: string | undefined;
   for await (const { line } of lines(path, 0)) {
@@ -1108,7 +1109,10 @@ export async function copiedInto(
       if (row?.type === "session.info" && row.data?.infoType === "fork") {
         // A nested fork can include an earlier marker in the copied events.
         marker = { message: row.data.message, until: until ?? row.timestamp };
-      } else if (time > started) break;
+      } else if (time > started) {
+        own = true;
+        break;
+      }
       if (Number.isFinite(time)) until = new Date(time).toISOString();
       continue;
     }
@@ -1124,7 +1128,7 @@ export async function copiedInto(
     const of = await copilotParent(path, pilot, marker.message);
     if (of) copy = { session: pilot, of, until: new Date(marker.until).toISOString() };
   }
-  return { copy, own: !!pilot };
+  return { copy, own };
 }
 
 /** Every message in the folders of logs, redacted, in the order of the files. */

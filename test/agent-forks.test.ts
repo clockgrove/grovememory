@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { connect, isConnected } from "../src/connect.ts";
 import { copyIn, messagesIn, sessionOfLog } from "../src/logs.ts";
 import { MemoryRecord } from "../src/record.ts";
-import { saveMessages } from "../src/save-logs.ts";
+import { saveCopy, saveMessages } from "../src/save-logs.ts";
 import { createSaver } from "../src/saving.ts";
 import { LocalFolder } from "../src/storage.ts";
 import { feedRun } from "./helpers/feed.ts";
@@ -280,6 +280,40 @@ test("Copilot nearest explicit switch follows the last of two fork markers", asy
   await connect(settings, "twig", true);
   assert.equal(await connected("leaf"), true);
   assert.deepEqual(await copyIn(path("leaf")), { session: "leaf", of: "twig", until: at(3) });
+});
+
+test("Copilot growing forks wait for a local event before saving the parent", async (t) => {
+  const { home, path, start, append } = await garden(t, true);
+  const record = new MemoryRecord(new LocalFolder(join(home, "record")), testRedactor());
+  const save = () => saveCopy(record, path("leaf"), { growing: true });
+  await start("twig", "tree");
+  await append("leaf", {
+    type: "session.start",
+    timestamp: at(4),
+    data: { sessionId: "leaf", context: {} },
+  });
+  assert.equal(await save(), false);
+
+  await append("leaf", prompt, marker("tree"));
+  assert.equal(await save(), false);
+  await append(
+    "leaf",
+    { ...prompt, id: "pear", timestamp: at(3) },
+    { ...marker("twig"), timestamp: at(5) },
+  );
+  assert.equal(await save(), false);
+  assert.deepEqual(await record.items(), []);
+
+  await append("leaf", { ...prompt, id: "apple", timestamp: at(6) });
+  assert.equal(await save(), true);
+  const items = await record.items();
+  assert.equal(items.length, 1);
+  assert.partialDeepStrictEqual(items[0], {
+    kind: "copy",
+    session: "leaf",
+    of: "twig",
+    until: at(3),
+  });
 });
 
 test("Copilot stops looking for markers after a newer local event", async (t) => {
