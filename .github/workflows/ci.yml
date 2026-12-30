@@ -97,8 +97,8 @@ jobs:
           TZ: Pacific/Kiritimati
         run: corepack pnpm test
 
-      - name: Test the feeder command, stdio tools, image copy, recovery and Claude plugin
-        run: node --test test/integration/feed.test.ts test/integration/stdio.test.ts test/integration/image.test.ts test/integration/recovery.test.ts test/integration/plugin*.test.ts
+      - name: Test the feeder command, stdio tools, image copy, recovery, session tools and Claude plugin
+        run: node --test test/integration/feed.test.ts test/integration/stdio.test.ts test/integration/image.test.ts test/integration/recovery.test.ts test/integration/session-sandbox.test.ts test/integration/plugin*.test.ts
 
       - name: Install the browser for the page's tests
         run: corepack pnpm exec playwright-core install chromium --only-shell

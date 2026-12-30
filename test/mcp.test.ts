@@ -469,6 +469,8 @@ test("in a record of thousands, every short id finds its decision alone", () => 
   assert.deepEqual(wrong, []);
   const length = ids.reduce((sum, id) => sum + short(id).length, 0) / ids.length;
   assert.ok(length < 20, `short ids average ${length} characters`);
+  // In a new record the agent's name alone would soon begin a second one.
+  assert.equal(shortIds(["copilot-1a2b3c4d-d1"])("copilot-1a2b3c4d-d1"), "copilot-1a2b3");
   // An id that is not in the record is given whole.
   assert.equal(short("claude-none"), "claude-none");
 });
