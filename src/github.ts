@@ -5,6 +5,7 @@
  */
 import { botLogin, githubBots } from "./open.ts";
 import { byTime } from "./order.ts";
+import { dayOf, nextDay } from "./retry.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -21,11 +22,17 @@ export interface Repository {
   id: string;
 }
 
+/** What GitHub says now of a repository. */
+export interface Answered extends Repository {
+  /** Whether this login can push to it. */
+  push: boolean;
+}
+
 /**
  * The repository at `owner/name`, as its host has it now. Undefined when the host answers that there
  * is none, or none that this login may see. A failure throws so the reader can try again.
  */
-export type NowCalled = (address: string) => Promise<Repository | undefined>;
+export type NowCalled = (address: string) => Promise<Answered | undefined>;
 
 /**
  * Whether a failed `gh api` call was GitHub's answer that there is no such repository, or none that
@@ -40,20 +47,57 @@ export function isNoSuchRepository(failure: unknown): boolean {
   }
 }
 
+/** Asks once about each repository in a run, also when the answer has another name for it. */
+export function askOnce(ask: NowCalled): NowCalled {
+  const answers = new Map<string, ReturnType<NowCalled>>();
+  return async (address) => {
+    const known = answers.get(address.toLowerCase()) ?? ask(address);
+    answers.set(address.toLowerCase(), known);
+    const found = await known;
+    if (found) answers.set(found.address.toLowerCase(), known);
+    return found;
+  };
+}
+
+/**
+ * For a program that keeps running. After a failure a repository is asked about again only once as much
+ * time has passed since the last try as it had been failing by then: at 0, 5, 10, 20 and 40 minutes and
+ * so on, for rounds of 5 minutes, and from the start on a new day (UTC). Until then it fails as before.
+ */
+export function askLess(ask: NowCalled, now: () => Date): NowCalled {
+  const failing = new Map<string, { since: number; next: number; error: unknown }>();
+  return async (address) => {
+    const at = now();
+    const before = failing.get(address);
+    if (before && at.getTime() < before.next) throw before.error;
+    try {
+      const found = await ask(address);
+      failing.delete(address);
+      return found;
+    } catch (error) {
+      const isToday = before && before.since >= Date.parse(dayOf(at));
+      const since = isToday ? before.since : at.getTime();
+      const next = Math.min(2 * at.getTime() - since, nextDay(at));
+      failing.set(address, { since, next, error });
+      throw error;
+    }
+  };
+}
+
 /** GitHub answers for a former address of a repository with what it is called now. */
 export const askGitHub: NowCalled = async (address) => {
   try {
-    const fields = "[.full_name, .id] | @tsv";
+    const fields = "[.full_name, .id, .permissions.push] | @tsv";
     const { stdout } = await run("gh", ["api", `repos/${address}`, "--jq", fields], {
       // It takes a second when nothing else runs. A scan gives up after two of these.
       timeout: 10_000,
     });
-    const [now, id] = stdout.trim().split("\t");
-    return now && id ? { address: now, id } : undefined;
+    const [now, id, push] = stdout.trim().split("\t");
+    return now && id ? { address: now, id, push: push === "true" } : undefined;
   } catch (cause) {
     if (isNoSuchRepository(cause)) return undefined;
     throw new SetupError(
-      "GitHub did not say what a repository is called now, so its logged name can be used until the next lookup. Its hourly limit may be used up, `gh` may not be logged in, or there is no connection. Check with `gh api rate_limit` and run again.",
+      "GitHub did not say what a repository is called now and who can push to it. Until it does, the logged name is used, and what happens there is read for a day at most after its last answer. Its hourly limit may be used up, `gh` may not be logged in, or there is no connection. Check with `gh api rate_limit` and run again.",
       { cause },
     );
   }

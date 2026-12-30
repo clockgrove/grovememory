@@ -32,7 +32,7 @@ import {
 } from "./dream.ts";
 import { repositoriesOf } from "./events.ts";
 import { kindOf, type Progress, stopsAll } from "./failure.ts";
-import { askGitHub, type Repository } from "./github.ts";
+import { askGitHub, askOnce, type Repository } from "./github.ts";
 import { givenIn, givenTo } from "./given.ts";
 import type { Item, Message } from "./items.ts";
 import { notMine } from "./not-mine.ts";
@@ -405,11 +405,12 @@ if (import.meta.main) {
 
   const meter = new Meter(above0("max-usd", values["max-usd"]));
   const found: [string, Repository | undefined][] = [];
+  const nowCalled = askOnce(askGitHub);
   const messages = await messagesIn(positionals, {
     notMine: await notMine(),
     allows: (await switches(settings)).allows,
     ...(values["without-terminal"] && { withoutTerminal: true }),
-    nowCalled: askGitHub,
+    nowCalled,
     onNameFailure: console.error,
     onGitHub: (...one) => found.push(one),
   });
@@ -425,6 +426,7 @@ if (import.meta.main) {
       models,
       messages,
       repositories: repositoriesOf(found, await openProjects(process.env, true)),
+      nowCalled,
       usage,
     },
     { sessions, from, to, timeZone: timeZoneOf(), now: new Date().toISOString() },

@@ -13,12 +13,19 @@ import { formerNames } from "./decide.ts";
 import { agreed, OF_AN_EVENT, settle } from "./doubt.ts";
 import { FIRST, READERS, waitsFor } from "./evidence.ts";
 import { kindOf, Progress, stopsAll } from "./failure.ts";
-import type { HappenedOn, Repository } from "./github.ts";
-import type { DayOnGitHub, Evidence, Item, Message } from "./items.ts";
+import type { HappenedOn, NowCalled, Repository } from "./github.ts";
+import type { Access, DayOnGitHub, Evidence, Item, Message } from "./items.ts";
 import type { Models } from "./models.ts";
 import type { MemoryRecord } from "./record.ts";
 import { threadsOf } from "./threads.ts";
-import { isListed, type Standing, standings } from "./view.ts";
+import {
+  answersOn,
+  countedWhenRead,
+  isListed,
+  repositoryOf,
+  type Standing,
+  standings,
+} from "./view.ts";
 import { forEach, inParts } from "./workers.ts";
 
 /** Part of who read them, because other words can get other answers. */
@@ -74,11 +81,12 @@ const isDone = ({ became }: Event) =>
   ["merged", "completed", "released", "pre-released"].includes(became);
 
 /** The same after the repository was renamed, so that none of its days is read again. */
-const idOf = (repository: Repository | undefined, day: string) =>
+const keyOf = (repository: Repository | undefined) =>
   `github-${createHash("sha256")
     .update(repository?.id ?? "")
     .digest("hex")
-    .slice(0, 32)}-${day}`;
+    .slice(0, 32)}`;
+const idOf = (repository: Repository | undefined, day: string) => `${keyOf(repository)}-${day}`;
 
 /** A decision that waits, with one day that is over and can end it. */
 export interface Wait {
@@ -115,6 +123,14 @@ function projectsOf(
   );
 }
 
+/** What waits, each with the projects whose work can end it. */
+function waiting(items: readonly Item[], repositories: Repositories, now: string) {
+  const formerly = formerNames(items.filter((item) => item.kind === "message"));
+  return [...standings(items, { now }).values()]
+    .filter((one) => one.decision.lasts === "until" && (isListed(one) || one.state === "unsure"))
+    .map((standing) => ({ standing, projects: projectsOf(standing, repositories, formerly) }));
+}
+
 /** The days that are over and still to be read for what waits, the oldest first. */
 export function dueOnGitHub(
   items: readonly Item[],
@@ -122,20 +138,27 @@ export function dueOnGitHub(
   now = new Date().toISOString(),
 ): Wait[] {
   const saved = new Map(items.flatMap((one) => (one.kind === "events" ? [[one.id, one]] : [])));
+  const answers = answersOn(items);
+  // What was shown by a repository that didn't count can have hidden what another one shows.
   const read = new Set(
     items.flatMap((one) =>
       one.kind === "evidence"
-        ? one.shows.flatMap(({ decision }) => (one.days ?? []).map((id) => `${decision} ${id}`))
+        ? one.shows
+            .filter(({ event }) => {
+              const repository = event && repositoryOf(event.of);
+              return !repository || countedWhenRead(answers.get(repository), one.saidAt);
+            })
+            .flatMap(({ decision }) => (one.days ?? []).map((id) => `${decision} ${id}`))
         : [],
     ),
   );
-  const formerly = formerNames(items.filter((item) => item.kind === "message"));
   const threads = threadsOf(items);
-  return [...standings(items, { now }).values()]
-    .filter((one) => one.decision.lasts === "until" && (isListed(one) || one.state === "unsure"))
-    .flatMap((standing) => {
+  return waiting(items, repositories, now)
+    .flatMap(({ standing, projects: all }) => {
       const { since, decision, message } = standing;
-      const projects = projectsOf(standing, repositories, formerly);
+      const projects = all.filter(
+        (project) => answers.get(keyOf(repositories.get(project)))?.at(-1)?.push !== false,
+      );
       const thread = threads.find(({ messages }) => messages.includes(message));
       const reply = thread?.next(message)?.answering;
       const waits: Wait[] = [];
@@ -145,7 +168,9 @@ export function dueOnGitHub(
           events: saved.get(idOf(repositories.get(project), day)),
         }));
         const missing = asked.filter(({ events }) => !events).map(({ project }) => project);
-        const days = asked.flatMap(({ events }) => events ?? []);
+        const days = asked
+          .flatMap(({ events }) => events ?? [])
+          .filter(({ id }) => mayRead(answers.get(repositoryOf(id)), now));
         const isNew = ({ id, events }: DayOnGitHub) =>
           !read.has(`${decision.id} ${id}`) && events.some((one) => isDone(one) && one.at > since);
         const some = days.some(isNew);
@@ -157,19 +182,57 @@ export function dueOnGitHub(
     .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
 }
 
-const after = (day: string) =>
-  new Date(Date.parse(day) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const DAY = 24 * 60 * 60 * 1000;
+const after = (day: string) => new Date(Date.parse(day) + DAY).toISOString().slice(0, 10);
+
+/** New events are read only with GitHub's word, a day old at most, that the person can push there. */
+const mayRead = (answers: readonly Access[] | undefined, now: string) => {
+  const last = answers?.at(-1);
+  return last?.push === true && Date.parse(now) - Date.parse(last.saidAt) <= DAY;
+};
+
+/**
+ * The repositories to ask GitHub about, by their key and with an address: those that something waits
+ * for, on each new day (UTC), and once those that showed something before there was any answer.
+ */
+function toAskAbout(items: readonly Item[], repositories: Repositories, now: string) {
+  const answers = answersOn(items);
+  const showed = new Set(
+    items.flatMap((one) =>
+      one.kind === "evidence"
+        ? one.shows.flatMap(({ event }) => (event ? [repositoryOf(event.of)] : []))
+        : [],
+    ),
+  );
+  const found = new Map(
+    items.flatMap((one): [string, string][] => {
+      const key = one.kind === "events" && repositoryOf(one.id);
+      return key && showed.has(key) && !answers.has(key) ? [[key, one.address]] : [];
+    }),
+  );
+  const isWaitedFor = new Set(
+    waiting(items, repositories, now).flatMap(({ projects }) => projects),
+  );
+  // The logs can have a newer address than a day that was saved.
+  for (const [project, repository] of repositories) {
+    const key = keyOf(repository);
+    if (found.has(key) || isWaitedFor.has(project)) found.set(key, repository.address);
+  }
+  return [...found].filter(
+    ([key]) => (answers.get(key)?.at(-1)?.saidAt ?? "").slice(0, 10) < now.slice(0, 10),
+  );
+}
 
 /**
  * Reads every day that is due, one after the other, so that what is over is not asked about again.
- * GitHub is asked once for each repository and day. Where it gives no answer nothing ends, and the
- * next run asks again.
+ * GitHub is asked once for each repository and day, and only when the person's own login can push to
+ * the repository. Where it gives no answer nothing ends, and a later run asks again.
  */
 export async function lookAtGitHub(
   record: MemoryRecord,
   models: Models,
   repositories: Repositories,
-  happenedOn: HappenedOn,
+  { nowCalled, happenedOn }: { nowCalled: NowCalled; happenedOn: HappenedOn },
   {
     readers = READERS,
     progress = new Progress(),
@@ -180,18 +243,48 @@ export async function lookAtGitHub(
   const silent = new Set<string>();
   /** Days that could not be saved. The next run tries them again. */
   const unsaved = new Set<string>();
+  let answers: ReturnType<typeof answersOn> = new Map();
+  let at = "";
   const mayAsk = (project: string, day: string) =>
+    mayRead(answers.get(keyOf(repositories.get(project))), at) &&
     !record.skipped(idOf(repositories.get(project), day)) &&
     !silent.has(project) &&
     !unsaved.has(`${project} ${day}`) &&
     progress.may(`${project} ${day}`);
-  const mayRead = ({ standing, day }: Wait) => progress.may(`${standing.decision.id} ${day}`);
+  const mayTell = ({ standing, day }: Wait) => progress.may(`${standing.decision.id} ${day}`);
   for (;;) {
-    const due = dueOnGitHub(await record.items(), repositories, now);
+    const items = await record.items();
+    at = now ?? new Date().toISOString();
+    answers = answersOn(items);
+    const unasked = toAskAbout(items, repositories, at).filter(([key]) => progress.may(key));
+    if (unasked.length && !progress.ending?.aborted) {
+      const ask = async ([repository, address]: [key: string, address: string]) => {
+        let found: Awaited<ReturnType<NowCalled>>;
+        try {
+          found = await nowCalled(address);
+        } catch (error) {
+          // This is no answer, and leaves in force what GitHub said before.
+          progress.giveUp(repository, `GitHub, ${kindOf(error)}`);
+          return;
+        }
+        // Another repository can have the address by now.
+        const push = found?.push === true && keyOf(found) === repository;
+        const id = `access-${randomUUID()}`;
+        try {
+          await record.add({ id, kind: "access", saidAt: at, repository, push, text: "" });
+        } catch (error) {
+          if (stopsAll(error)) throw error;
+          progress.giveUp(repository, kindOf(error));
+        }
+      };
+      await forEach(unasked, AT_ONCE, ask, progress.ending);
+      continue;
+    }
+    const due = dueOnGitHub(items, repositories, at);
     const next = due.find(
       (wait) =>
         wait.missing.some((project) => mayAsk(project, wait.day)) ||
-        (wait.days.length && mayRead(wait)),
+        (wait.days.length && mayTell(wait)),
     );
     if (!next || progress.ending?.aborted) return;
     const { day } = next;
@@ -221,7 +314,7 @@ export async function lookAtGitHub(
     }
 
     const together = Map.groupBy(
-      waits.filter((wait) => wait.days.length && mayRead(wait)),
+      waits.filter((wait) => wait.days.length && mayTell(wait)),
       ({ days }) => days.map(({ id }) => id).join(" "),
     );
     const parts = [...together.values()].flatMap((some) => inParts(some, TOGETHER));
@@ -231,7 +324,7 @@ export async function lookAtGitHub(
       try {
         const shows = await readEvents(models, some, days, readers);
         await record.add({
-          ...{ id: `events-${randomUUID()}`, kind: "evidence", saidAt: new Date().toISOString() },
+          ...{ id: `events-${randomUUID()}`, kind: "evidence", saidAt: at },
           ...{
             until: ids[0] ?? "",
             days: ids,

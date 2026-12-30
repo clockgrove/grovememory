@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { listText, toText, writing } from "../src/answer-text.ts";
 import { view } from "../src/answers.ts";
 import { lookAtGitHub, repositoriesOf } from "../src/events.ts";
 import { READERS } from "../src/evidence.ts";
 import { Progress, Stopped } from "../src/failure.ts";
-import { happenedOn } from "../src/github.ts";
+import { askGitHub, askLess, askOnce, happenedOn, type NowCalled } from "../src/github.ts";
 import type { DayOnGitHub, Decision, Item, Message } from "../src/items.ts";
 import { MemoryRecord } from "../src/record.ts";
 import { isListed, standings } from "../src/view.ts";
@@ -21,6 +24,11 @@ const REPOSITORIES = new Map([
   ["shed", SHED],
   ["boat", BOAT],
 ]);
+/** GitHub, where this login can push to everything that is asked about. */
+const allMine = async (address: string) => ({
+  ...([SHED, BOAT].find((one) => one.address === address) ?? { ...SHED, address }),
+  push: true,
+});
 const wait = (more: Partial<Decision> = {}, from: Partial<Message> = {}) =>
   said(
     "wait",
@@ -45,21 +53,32 @@ async function look(
     github = { wait: "New hinges" },
     now = day(4),
     fails,
-  }: Pick<Script, "answers" | "github"> & { now?: string; fails?: Error } = {},
+    nowCalled = allMine,
+  }: Pick<Script, "answers" | "github"> & {
+    now?: string;
+    fails?: Error;
+    nowCalled?: NowCalled;
+  } = {},
 ) {
   const record = await recordOf(...items);
   const { models, asked } = scripted({ writes: {}, github, answers });
   if (fails) models.answer = async () => Promise.reject(fails);
   const reads: string[] = [];
   let isSilent = false;
-  const happened = async (address: string, day: string) => {
+  const happenedOn = async (address: string, day: string) => {
     reads.push(`${address} ${day.slice(8)}`);
     if (isSilent) throw Object.assign(new Error("spawn gh"), { syscall: "spawn gh" });
     return has[`${address} ${day.slice(8)}`] ?? [];
   };
   const progress = new Progress(3);
-  const run = (at = now) =>
-    lookAtGitHub(record, models, REPOSITORIES, happened, { now: at, progress });
+  const run = (at = now, next = progress) =>
+    lookAtGitHub(
+      record,
+      models,
+      REPOSITORIES,
+      { nowCalled, happenedOn },
+      { now: at, progress: next },
+    );
   const listed = async () =>
     [...standings(await record.items(), { now }).values()]
       .filter(isListed)
@@ -262,11 +281,12 @@ test("a repository that was renamed is not asked about its past days again", asy
   const { record, run, reads } = await look(wait(), {});
   await run(day(3));
   const repositories = new Map([["shed", { ...SHED, address: "robin/hut" }]]);
-  const happened = async (address: string, day: string) => {
+  const happenedOn = async (address: string, day: string) => {
     reads.push(`${address} ${day.slice(8)}`);
     return [];
   };
-  await lookAtGitHub(record, scripted({ writes: {} }).models, repositories, happened, {
+  const github = { nowCalled: allMine, happenedOn };
+  await lookAtGitHub(record, scripted({ writes: {} }).models, repositories, github, {
     now: day(4),
   });
   assert.deepEqual(reads, ["robin/shed 01", "robin/shed 02", "robin/hut 03"]);
@@ -375,7 +395,8 @@ test("a name in a title is taken out before a model reads what happened", async 
   for (const { receivedAt: _, ...item } of wait()) await record.add(item);
   const { models, asked } = scripted({ writes: {} });
   const happened = async () => [event({ title: "Hinges for Sasha Quill" })];
-  await lookAtGitHub(record, models, REPOSITORIES, happened, { now: day(3) });
+  const github = { nowCalled: allMine, happenedOn: happened };
+  await lookAtGitHub(record, models, REPOSITORIES, github, { now: day(3) });
   assert.ok(asked.length);
   assert.ok(!JSON.stringify(asked.map(({ input }) => input)).includes("Quill"));
 });
@@ -442,7 +463,8 @@ test("outsider issues, titles and merges never reach redaction, evidence or answ
     ...wait(),
   );
   const { models, asked } = scripted({ writes: {}, github: { wait: "Outsider hinges 52" } });
-  await lookAtGitHub(record, models, new Map([["shed", SHED]]), happened, { now: day(3) });
+  const github = { nowCalled: allMine, happenedOn: happened };
+  await lookAtGitHub(record, models, new Map([["shed", SHED]]), github, { now: day(3) });
   const items = await record.items();
   assert.deepEqual(
     items.filter((item) => item.kind === "events").map((item) => item.events),
@@ -456,4 +478,219 @@ test("outsider issues, titles and merges never reach redaction, evidence or answ
     JSON.stringify([items, seen, entry, listText([entry]), toText(entry, writing(items, true))]),
     /Outsider hinges|github\.com\/robin\/shed\//,
   );
+});
+
+/** A login that can push where `push` says so, or no answer. */
+const loginWith = (push: Record<string, boolean | "none">) => {
+  const asked: string[] = [];
+  const nowCalled: NowCalled = async (address) => {
+    asked.push(address);
+    const answer = push[address];
+    if (answer === "none") throw new Error("no answer");
+    return answer === undefined ? undefined : { ...(await allMine(address)), push: answer };
+  };
+  return { asked, nowCalled, push };
+};
+const HINGES = { "robin/shed 02": [event()] };
+
+test("only a repository that this login can push to is read, however it is named", async () => {
+  for (const push of [{ "robin/shed": false }, {}] as Record<string, boolean>[]) {
+    const { nowCalled } = loginWith(push);
+    for (const items of [wait(), wait({ applies: ["elsewhere"] }, { worked: ["shed"] })]) {
+      const { run, reads, asked, listed, progress } = await look(items, HINGES, { nowCalled });
+      await run();
+      assert.deepEqual([reads, asked, await listed()], [[], [], ["wait"]]);
+      assert.deepEqual(progress.givenUp(), {});
+    }
+  }
+});
+
+test("another repository that has the address by now does not count", async () => {
+  const nowCalled = async () => ({ ...SHED, id: "9", push: true });
+  const { run, reads, listed } = await look(wait(), HINGES, { nowCalled });
+  await run();
+  assert.deepEqual([reads, await listed()], [[], ["wait"]]);
+});
+
+test("a repository is not read until GitHub answers, and is asked about once a run", async () => {
+  const { asked, nowCalled, push } = loginWith({ "robin/shed": "none" });
+  const { run, reads, listed, progress } = await look(wait(), HINGES, { nowCalled });
+  await run();
+  await run();
+  assert.deepEqual([asked, reads, await listed()], [["robin/shed"], [], ["wait"]]);
+  assert.deepEqual(progress.givenUp(), { "GitHub, Error": 1 });
+  assert.equal(progress.again, 0);
+  push["robin/shed"] = true;
+  await run(day(4), new Progress(3));
+  assert.deepEqual([asked.length, await listed()], [2, []]);
+});
+
+/** GitHub, where the new hinges went in on day 2 and the paint on day 4. */
+const pushed = async (items: Item[], push: Record<string, boolean | "none">, asOf = day(4)) => {
+  const login = loginWith(push);
+  const has = { ...HINGES, "robin/shed 04": [event({ which: "#4", title: "Paint", at: day(4) })] };
+  const github = { wait: "New hinges", paint: "Paint" };
+  const { nowCalled } = login;
+  const world = await look(items, has, { nowCalled, github, now: asOf });
+  /** What is listed after a round at a time, and how often GitHub was asked who can push. */
+  const round = async (now: string) => {
+    await world.run(now, new Progress(3));
+    const listed = [...standings(await world.record.items(), { now }).values()].filter(isListed);
+    return [login.asked.length, listed.map(({ decision }) => decision.id)] as const;
+  };
+  return { ...world, ...login, round };
+};
+const paint = () =>
+  said("paint", 1, {
+    ...{ lasts: "until", until: "the paint is on", holdsBack: true, applies: ["shed"] },
+  });
+
+test("what was read while the login could push counts after a later no, no repository or no answer", async () => {
+  for (const later of [false, undefined, "none"] as const) {
+    const { round, push } = await pushed([...wait(), ...paint()], { "robin/shed": true });
+    assert.deepEqual(await round(day(4)), [1, ["paint"]]);
+    if (later === undefined) delete push["robin/shed"];
+    else push["robin/shed"] = later;
+    // Nothing new is read then: the paint waits, and the hinges are in.
+    assert.deepEqual(await round(day(6)), [2, ["paint"]]);
+    assert.deepEqual(await round(day(9)), [3, ["paint"]]);
+    // As after signing in again to the account that can push.
+    push["robin/shed"] = true;
+    assert.deepEqual(await round(day(10)), [4, []]);
+  }
+});
+
+test("one answer that there is no such repository stops the reading for its day alone", async () => {
+  const { round, push } = await pushed([...wait(), ...paint()], { "robin/shed": true });
+  await round(day(4));
+  delete push["robin/shed"];
+  assert.deepEqual(await round(day(5)), [2, ["paint"]]);
+  push["robin/shed"] = true;
+  assert.deepEqual(await round("2031-04-05T20:00:00.000Z"), [2, ["paint"]]);
+  assert.deepEqual(await round(day(6)), [3, []]);
+});
+
+test("without an answer, new events are read for a day after the last yes", async () => {
+  for (const [time, listed] of [
+    ["2031-04-05T08:00:00.000Z", []],
+    ["2031-04-05T10:00:00.000Z", ["paint"]],
+  ] as const) {
+    const { round, push } = await pushed([...wait(), ...paint()], { "robin/shed": true });
+    await round(day(4));
+    push["robin/shed"] = "none";
+    assert.deepEqual(await round(time), [2, listed]);
+  }
+});
+
+test("evidence from before any answer counts until GitHub first answers, and after it unless that is no", async () => {
+  for (const [first, listed] of [
+    [true, []],
+    [false, ["wait"]],
+    [undefined, ["wait"]],
+  ] as const) {
+    const { run, record } = await look(wait(), HINGES);
+    await run();
+    const earlier = (await record.items()).filter((item) => item.kind !== "access");
+    const { round, push, record: later } = await pushed(earlier, { "robin/shed": "none" });
+    assert.deepEqual(await round(day(5)), [1, []]);
+    assert.deepEqual(await round(day(8)), [2, []]);
+    if (first === undefined) delete push["robin/shed"];
+    else push["robin/shed"] = first;
+    assert.deepEqual(await round(day(9)), [3, listed]);
+    const answers = (await later.items()).filter((item) => item.kind === "access");
+    assert.deepEqual(
+      answers.map((item) => item.push),
+      [first === true],
+    );
+    // One that showed something and that nothing waits for is asked about this once.
+    if (first) assert.deepEqual(await round(day(11)), [3, []]);
+    else {
+      push["robin/shed"] = true;
+      assert.deepEqual(await round(day(11)), [4, []]);
+    }
+  }
+});
+
+test("a repository that no log names any more is asked about by the address of its saved events", async () => {
+  const { run, record } = await look(wait(), HINGES);
+  await run();
+  const earlier = (await record.items()).filter((item) => item.kind !== "access");
+  const copy = await recordOf(...earlier);
+  const { asked, nowCalled } = loginWith({ "robin/shed": false });
+  const github = { nowCalled, happenedOn: async () => [] };
+  await lookAtGitHub(copy, scripted({ writes: {} }).models, new Map(), github, { now: day(5) });
+  assert.deepEqual(asked, ["robin/shed"]);
+  const waits = standings(await copy.items(), { now: day(5) }).get("wait");
+  assert.ok(waits && isListed(waits));
+});
+
+test("work in another repository ends what evidence that does not count had ended", async () => {
+  const items = wait({ applies: ["shed", "boat"] });
+  const has = { ...HINGES, "robin/boat 02": [event({ which: "#8" })] };
+  const { run, record } = await look(items, has);
+  await run();
+  const earlier = (await record.items()).filter((item) => item.kind !== "access");
+  const { nowCalled } = loginWith({ "robin/shed": false, "robin/boat": true });
+  const later = await look(earlier, has, { nowCalled, now: day(5) });
+  await later.run();
+  assert.deepEqual(await later.listed(), []);
+  const { shown } = standings(await later.record.items(), { now: day(5) }).get("wait") ?? {};
+  assert.match(shown?.entry?.words ?? "", /#8 in boat/);
+});
+
+test("a repository that GitHub gives no answer about is asked about less and less, and anew each day", async () => {
+  const start = Date.parse(day(4));
+  let [minute, answers] = [0, false];
+  const tries: number[] = [];
+  const ask = askLess(
+    async () => {
+      tries.push(minute);
+      if (!answers) throw new Error("no answer");
+      return { ...SHED, push: true };
+    },
+    () => new Date(start + minute * 60_000),
+  );
+  for (; minute < 24 * 60; minute += 5) await assert.rejects(ask("robin/shed"), /no answer/);
+  // Day 4 ends 15 hours after its start here.
+  assert.deepEqual(tries, [
+    ...[0, 5, 10, 20, 40, 80, 160, 320, 640],
+    ...[0, 5, 10, 20, 40, 80, 160, 320].map((after) => 15 * 60 + after),
+  ]);
+  minute = 39 * 60;
+  answers = true;
+  for (const _ of [1, 2]) assert.equal((await ask("robin/shed"))?.push, true);
+  assert.deepEqual(tries.slice(-2), [minute, minute]);
+});
+
+test("a repository is asked about once a run by any of its names", async () => {
+  const asked: string[] = [];
+  const ask = askOnce(async (address) => {
+    asked.push(address);
+    if (address === "robin/gate") throw new Error("no answer");
+    return { ...SHED, push: true };
+  });
+  for (const address of ["robin/hut", "robin/shed", "Robin/Hut"])
+    assert.equal((await ask(address))?.id, "1");
+  for (const _ of [1, 2]) await assert.rejects(ask("robin/gate"), /no answer/);
+  assert.deepEqual(asked, ["robin/hut", "robin/gate"]);
+});
+
+test("GitHub is asked for the name, the id and whether this login can push", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "gh-"));
+  const path = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = path;
+    await rm(folder, { recursive: true });
+  });
+  process.env.PATH = `${folder}${delimiter}${path}`;
+  const answers = [
+    ["true", true],
+    ["false", false],
+    ["", false],
+  ] as const;
+  for (const [said, push] of answers) {
+    const answer = `case "$*" in *.permissions.push*) printf 'robin/shed\\t1\\t${said}\\n';; esac`;
+    await writeFile(join(folder, "gh"), `#!/bin/sh\n${answer}\n`, { mode: 0o755 });
+    assert.deepEqual(await askGitHub("robin/hut"), { ...SHED, push });
+  }
 });

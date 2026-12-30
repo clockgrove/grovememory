@@ -288,7 +288,7 @@ test("the project is the owner's choice, then the repository the session was in"
   const known: string[] = [];
   const found = await read({
     projects: { chosen: "Boat House" },
-    nowCalled: async (address) => ({ address, id: "1" }),
+    nowCalled: async (address) => ({ address, id: "1", push: true }),
     onGitHub: (project, repository) => known.push(`${project} ${repository?.address}`),
   });
   // Folders with no address on GitHub are told of too, since they can go by the name of a repository.
@@ -373,7 +373,7 @@ test("a repository that was renamed is one project, under the name its host give
   const asked: string[] = [];
   const nowCalled = async (address: string) => {
     asked.push(address);
-    return address === "robin/gate" ? undefined : { address: "robin/Ferry", id: "7" };
+    return address === "robin/gate" ? undefined : { address: "robin/Ferry", id: "7", push: true };
   };
   const known: unknown[][] = [];
   const onGitHub = (...one: unknown[]) => void known.push(one);
@@ -386,7 +386,7 @@ test("a repository that was renamed is one project, under the name its host give
     [["ferry", "gate"], renamed],
   ]);
   // One that GitHub doesn't know is told of too: it can go by the name of another.
-  const ferry = ["ferry", { address: "robin/Ferry", id: "7" }];
+  const ferry = ["ferry", { address: "robin/Ferry", id: "7", push: true }];
   assert.deepEqual(known, [ferry, ferry, ["gate", undefined]]);
   // Asked once each, and only for what some message's evidence names.
   assert.deepEqual(asked, ["robin/Boat", "robin/Ferry", "robin/gate"]);

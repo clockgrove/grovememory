@@ -293,6 +293,7 @@ test("a run looks on GitHub for the work that a decision waits for", async () =>
   const steps = stepsOf({
     ...{ record, search, models, messages: [], env: {}, now: hour(2) },
     repositories: new Map([["shed", { address: "robin/shed", id: "1" }]]),
+    nowCalled: async (address) => ({ address, id: "1", push: true }),
     happened: async (_, day) => (day === hour(1).slice(0, 10) ? [{ ...event, at: hour(1) }] : []),
   });
   for (const step of steps) await step.run(new Progress());

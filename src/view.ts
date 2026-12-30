@@ -9,6 +9,7 @@ import { byTime, inOrder } from "./order.ts";
 import { corrected } from "./corrections.ts";
 import { agreed } from "./doubt.ts";
 import {
+  type Access,
   type Correction,
   type DayOnGitHub,
   type Decision,
@@ -96,6 +97,20 @@ export function lineFrom(all: ReadonlyMap<string, Standing>, id: string): Standi
   }
   return line;
 }
+
+/**
+ * GitHub's answers on who can push to each repository, the oldest first, by what the ids of its days
+ * begin with.
+ */
+export const answersOn = (items: readonly Item[]): ReadonlyMap<string, Access[]> =>
+  Map.groupBy(of(items, "access").sort(inOrder), ({ repository }) => repository);
+
+/**
+ * Whether what a repository showed counts, by the answer in force when it was read. For what was read
+ * before any answer that is the first one, and until there is one it counts.
+ */
+export const countedWhenRead = (answers: readonly Access[] = [], readAt: string) =>
+  (answers.findLast(({ saidAt }) => saidAt <= readAt) ?? answers[0])?.push !== false;
 
 /** Whether it is on the list of what holds. */
 export const isListed = ({ state, askFirst }: Standing) => state === "holds" || askFirst;
@@ -363,17 +378,19 @@ function bySaying(
     what === "issue"
       ? again.find(
           ({ day, event }) =>
-            repositoryOf(day) === repositoryOf(of) && event.which === which && event.at > at,
+            repositoryOf(day.id) === repositoryOf(of.id) && event.which === which && event.at > at,
         )
       : undefined;
+  const answers = answersOn(items);
   const evidence = of(items, "evidence")
     .filter(({ id, until }) => !gone.has(id) && (messages.has(until) || days.has(until)))
-    .flatMap(({ until, shows }) => {
+    .flatMap(({ until, shows, saidAt }) => {
       const readTo = messages.get(until)?.saidAt ?? "";
       return shows.flatMap((show): Shown[] => {
         // What does not tell takes nothing back of what did.
         if (show.became === "unclear") return [];
         const day = show.event && days.get(show.event.of);
+        if (day && !countedWhenRead(answers.get(repositoryOf(day.id)), saidAt)) return [];
         const event = day?.events[show.event?.n ?? 0];
         if (day && event) {
           const back = openedAgain(day, event);
@@ -479,7 +496,7 @@ function byTheClock(all: Map<string, Standing>, now: string): Map<string, Standi
 
 type Event = DayOnGitHub["events"][number];
 /** The part of a day's id before its date is the same for all days of a repository, also when it is renamed. */
-const repositoryOf = ({ id }: DayOnGitHub) => id.slice(0, -"-2031-04-01".length);
+export const repositoryOf = (day: string) => day.slice(0, -"-2031-04-01".length);
 /** What happened on GitHub, in one line. */
 const wordsOf = ({ project }: DayOnGitHub, { what, which, title, became, into }: Event) =>
   `${what} ${which} in ${project}, ${became}${into && !into.isDefault ? ` into the side branch ${into.branch}` : ""}: ${title}`;

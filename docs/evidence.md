@@ -16,13 +16,25 @@ Without an entry after the decision that shows it, nothing has happened. What a 
 - A pull request that was closed without merging, and an issue that was closed as not planned or a duplicate, end nothing and are not shown to a model. Neither does what was opened again before the day was read.
 - An issue that was opened again later isn't done any more: what it had ended or made due waits again. The same read shows that, so it is seen on the days that are asked for anyway. Once nothing waits for a repository, nobody asks.
 - A decision's repositories are those of the projects it is about and those it names, also by a former name. One about something unknown or everything goes by where its message was typed and where that session worked most.
-- `src/github.ts` asks through `gh`, with the person's own sign-in, and only reads. The addresses come from the logs, so only repositories that the sessions worked in are asked about. The branch of a merge is given too, since work in a side branch is not in the project yet. A project is left out when the logs also have its name for another repository, for one that GitHub doesn't show, or for a folder without an address on GitHub. Nothing of a decision or a message is sent.
+- `src/github.ts` asks through `gh`, with the person's own sign-in, and only reads. The addresses come from the logs, and [a repository counts](#which-repositories-count) only when that sign-in can push to it. The branch of a merge is given too, since work in a side branch is not in the project yet. A project is left out when the logs also have its name for another repository, for one that GitHub doesn't show, or for a folder without an address on GitHub. Nothing of a decision or a message is sent.
 - The reader pages through GitHub search and releases and checks actors as needed. It is kept as an `events` item, also when nothing happened, and never asked for again, not even when the repository is renamed. A day that can't be saved is counted as failed, and the later ones go on. These reads use the GraphQL and REST hourly limits.
 - Titles, tags and addresses are redacted like messages before they are saved, but the models that read what happened can still see [names that get through](redaction.md).
-- Without an answer from GitHub nothing ends. That repository is left until the next try, and the next run asks again.
+- Without an answer from GitHub nothing ends. That repository is left until the next try, and a later run asks again.
 - What ended a decision or made it due is kept with its time and link, and its history shows both.
 
+## Which repositories count
+
+New events are read only in a repository that the person's own `gh` sign-in can push to, by an answer from GitHub that is a day old at most. One that they can only read never counts, however its name came into a log or a message: nothing of it is read or saved.
+
+- The first round of each day (UTC) asks about the repositories that a decision waits for. The answer, yes or no, is kept as an `access` item. A repository that GitHub doesn't show is a no.
+- **What was read counts by the answer in force then.** What was read under a yes keeps its effect when a later answer is no, when the repository is gone and when GitHub gives no answer.
+- Evidence with no answer before it goes by the first one after it. A repository that showed something is asked about once for that. Until GitHub answers the evidence counts, and it stops counting only when that answer is no. The decision then waits again.
+- A failed call is no answer. After one the feeder asks about that repository again only once as much time has passed since the last try as it had been failing by then, and from the start on a new day.
+- What a session's own words show doesn't depend on this.
+
 ## Who can supply evidence
+
+These rules hold inside a repository that counts.
 
 Nothing an outsider or an unidentified person writes or does in public counts as evidence. The reader checks the repository, author, last title change and closing, reopening or merging actor before constructing an event. An unchanged title belongs to the author. Otherwise GitHub must show the last rename and its new title must match. A published release needs a trusted author. GitHub [limits release creation and edits](https://docs.github.com/en/rest/releases/releases) to people or apps with write access, including edits that publish a draft. Publication determines the day, even if the title was edited later.
 

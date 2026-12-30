@@ -640,7 +640,7 @@ test("capture continues without GitHub and joins a recovered name once", async (
   let failure: object | undefined;
   const nowCalled = async () => {
     if (failure) throw new SetupError("No repository answer", { cause: failure });
-    return { address: "robin/shed", id: "1" };
+    return { address: "robin/shed", id: "1", push: true };
   };
   const pull = { type: "pr-link", prRepository: "robin/hut", sessionId: "a" };
   await writeFile(join(logs, "a.jsonl"), JSON.stringify(pull) + "\n");
