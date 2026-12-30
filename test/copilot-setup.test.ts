@@ -50,5 +50,5 @@ test("Copilot alone gets user hooks and a feeder, with drift checked and unrelat
   await writeFile(file, "{}");
   h.setup();
   h.cli(["uninstall"]);
-  assert.ok(!existsSync(file));
+  assert.ok(!existsSync(join(folder, "hooks")));
 });

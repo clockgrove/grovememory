@@ -99,6 +99,8 @@ test("long text that is nearly a path or an address is read at once", async () =
     ["/home/", "Ab "],
     ["/home/", "ab\\ "],
     ["", "/home/"],
+    ["", '{"gate":"shut","list":[1,2]},'],
+    ["https://", "x@"],
   ].map(([start, part = ""]) => start + part.repeat(20_000));
   const start = performance.now();
   await testRedactor().redact(texts, { readNames: false });
