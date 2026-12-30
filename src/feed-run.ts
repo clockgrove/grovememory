@@ -11,7 +11,7 @@ import type { Models } from "./models.ts";
 import { openProjects } from "./open.ts";
 import type { MemoryRecord } from "./record.ts";
 import { type Clock, systemClock } from "./retry.ts";
-import type { MemorySearch } from "./search.ts";
+import type { LocalSearch } from "./search.ts";
 import { DaySpending, judgingLimit } from "./spending.ts";
 import { NoAnswer, type Server } from "./sync.ts";
 import type { Usage } from "./usage.ts";
@@ -32,10 +32,12 @@ export interface Options {
   /** These two are opened again when the settings change. `spent` is to hear what each call cost. */
   openModels(spent: (model: string, usd: number) => void): Promise<Models>;
   openRecord(models: Models): MemoryRecord;
-  openSearch(): Promise<MemorySearch>;
+  openSearch(): Promise<LocalSearch>;
   nowCalled: NowCalled;
   happened?: HappenedOn;
   usage?: Usage | undefined;
+  /** The folder of the briefs, where what was erased goes too. */
+  briefs?: string | undefined;
   /** Without it nothing goes to a server. */
   server?: Server | undefined;
   /** Calls back after anything was added to the record or changed in it, until it is ended. */
@@ -144,6 +146,13 @@ export async function openFeed(options: Options, signal: AbortSignal) {
     };
   };
   let opened = await open();
+  /** One handle for the reader and the sender, opened when the first of them needs it. */
+  let searching: Promise<LocalSearch> | undefined;
+  const search = () =>
+    (searching ??= options.openSearch().catch((error) => {
+      searching = undefined;
+      throw error;
+    }));
   let last = "";
   const sayOnce = (line: string) => {
     if (line !== last) say(line);
@@ -193,6 +202,8 @@ export async function openFeed(options: Options, signal: AbortSignal) {
     fail,
     sayOnce,
     hasFailed,
+    search,
+    closeSearch: async () => (await searching)?.close(),
     get opened() {
       return opened;
     },

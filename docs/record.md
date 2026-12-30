@@ -70,6 +70,8 @@ An addition can be erased by its id. Local erasure waits for the hook writer in 
 
 `GROVEMEMORY_DIR=<folder> grovememory erase <id>` erases one message or note for good, with everything that was read from it: its readings and decisions, and what was said of those. Set `GROVEMEMORY_INDEX_DIR` and `GROVEMEMORY_BRIEF_DIR` as for the tools, so that it clears the search index and the briefs at once too. The feeder has the server do the same.
 
+**A copy of the record on another computer, or a restored backup, still has what was erased since it was made.** When a feeder there syncs that copy with the same server, the server refuses the item and names its record. When that is the copy's own, the feeder erases the item there too, with all that was made from it, from the search index, the briefs and the saved search words. Without a server, or while nothing syncs it, it stays: run the same command with the same id there, or delete the folder.
+
 - Set `GROVEMEMORY_USAGE_DIR` to the same private folder as the tools and feeder to erase saved search words too. All searches lose their words, since even a search with no matches can quote the message. The events keep their ids and scores.
 - **The id** of a message or note is the name of its file: `grep -rl "<words of it>" <folder>/items`. The id of a decision, as the tools give it, stands for the message it was read from.
 - **It doesn't come back.** `erased/<id>` stays, with nothing in it, here and on the server. Both refuse that id, and whatever is made from it, from then on. The feeder leaves the message in its log, and the hook doesn't tell it. An id is made of the log's own row number or at random, so it says nothing of the text.
@@ -87,6 +89,7 @@ What was erased can still be restored from some places, for a time:
 | The server's bucket | Not at all: [deleting is irreversible](https://developers.cloudflare.com/r2/objects/delete-objects/) |
 | The search index on the server and in its bucket | About 5 minutes, until GroveIndex has written its files without it |
 | The agent's logs, and what other sessions heard | As long as the agent keeps them. They are not GroveMemory's |
+| A copy of the record on another computer | Until it [syncs with the server](#erasing), or the item is erased there |
 | Backups of these folders, and the disk itself | As long as you keep the backups, and until the disk writes over the place |
 
 ## Session extracts

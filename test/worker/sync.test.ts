@@ -400,7 +400,7 @@ test("what is erased here goes from the server for good, also after a stop on ei
   assert.deepEqual((await pathsIn("record/ids/")).length, 2);
   assert.deepEqual(failed, []);
 
-  // A computer whose folder is from before that has it, and can't bring it back.
+  // A computer whose folder is from before that has it, can't bring it back, and loses it.
   const old = await computer(t);
   const id = await files.read("record-id");
   assert.ok(id);
@@ -411,6 +411,7 @@ test("what is erased here goes from the server for good, also after a stop on ei
     ["items/m-red", 410],
     ["items/red", 410],
   ]);
+  assert.deepEqual((await old.record.items()).map(({ id }) => id).sort(), ["blue", "m-blue"]);
   assert.ok(itemsSent().some(([path, status]) => path === "items/m-red" && status === 204));
 
   // The server finishes what it was stopped in when it starts again.

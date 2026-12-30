@@ -216,6 +216,7 @@ if (import.meta.main) {
       openRecord: (models) =>
         openRecord(process.env, openRedactor(process.env, models), usage?.refused),
       openSearch: () => openSearch(),
+      briefs: process.env.GROVEMEMORY_BRIEF_DIR,
       server: openServer(settings),
       hearRecord: (...heard) => new LocalFolder(folder).watch(...heard),
       say: console.error,

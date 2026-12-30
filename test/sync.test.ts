@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { summaryOf } from "../src/item-summary.ts";
 import { type Item, toMarkdown } from "../src/items.ts";
 import { MemoryRecord } from "../src/record.ts";
 import { LocalFolder } from "../src/storage.ts";
-import { NoAnswer, Sync } from "../src/sync.ts";
-import { late } from "./helpers/items.ts";
+import { NoAnswer, ServerError, Sync } from "../src/sync.ts";
+import { does, late, said } from "./helpers/items.ts";
+import { search } from "./helpers/models.ts";
 import { testRedactor } from "./helpers/redactor.ts";
 import { strays } from "./helpers/strays.ts";
 
@@ -172,3 +173,74 @@ test("a shared GitHub day cannot identify the previous feeder", async (t) => {
   assert.deepEqual(requests, ["/v1/files", "/v1/items"]);
   assert.equal(await record.syncId(), undefined);
 });
+
+/** A copy of a record, and a server that answers 410 for a message and two decisions of it. */
+async function copyBeside(t: TestContext, recordOf410: (own: string) => string | undefined) {
+  const settings = await mkdtemp(join(tmpdir(), "sync-"));
+  t.after(() => rm(settings, { recursive: true }));
+  const record = new MemoryRecord(new LocalFolder(join(settings, "record")), testRedactor());
+  for (const { receivedAt: _, ...item } of [
+    ...said("red", 1),
+    ...said("blue", 2),
+    ...said("blue-up", 3, does("again", "blue")),
+  ])
+    await record.add(item);
+  const named = recordOf410((await record.syncId(true)) ?? "");
+  const headers = new Headers(named ? { "GroveMemory-Record": named } : {});
+  const briefs = join(settings, "briefs");
+  await mkdir(briefs);
+  const lines = ["red", "blue"].map((id) => ({ text: `Paint it ${id}.`, ids: [id] }));
+  await writeFile(join(briefs, "a.json"), JSON.stringify({ by: "w", lines, asSaid: [] }));
+  const usage = new LocalFolder(join(settings, "usage"));
+  await usage.create("searches/one", "red paint");
+  const indexed: string[][] = [];
+  const failed: unknown[] = [];
+  await new Sync().run({
+    ...{ settings, record, usage, briefs, now: new Date(), receive: true, all: true },
+    ...{ stop: new AbortController().signal, isAsked: () => false, note: async () => {} },
+    search: async () => ({
+      ...search,
+      erase: async (items) => indexed.push(items.map(({ id }) => id).sort()) > 0,
+    }),
+    fail: async (error) => void failed.push((error as ServerError).statusCode),
+    ask: async (path) => {
+      if (path === "/v1/files") return Response.json({});
+      if (path === "/v1/items") return Response.json([]);
+      if (["m-red", "red", "blue-up"].some((id) => path === `/v1/items/${id}`))
+        throw new ServerError({ status: 410, headers });
+      return new Response();
+    },
+  });
+  const brief: { lines: { ids: string[] }[] } = JSON.parse(
+    await readFile(join(briefs, "a.json"), "utf8"),
+  );
+  return {
+    ...{ failed, indexed },
+    items: (await record.items()).map(({ id }) => id).sort(),
+    erased: (await record.erased()).sort(),
+    lines: brief.lines.map(({ ids }) => ids[0]),
+    searches: await usage.list("searches"),
+  };
+}
+
+test("a copy of the record loses what its own server has erased, with all that was made from it", async (t) => {
+  // What goes is what was erased: the message of a decision that was erased by itself stays.
+  const items = ["blue", "m-blue", "m-blue-up"];
+  assert.deepEqual(await copyBeside(t, (own) => own), {
+    ...{ items, indexed: [items], erased: ["blue-up", "m-red", "red"] },
+    ...{ failed: [], lines: ["blue"], searches: [] },
+  });
+});
+
+for (const [which, id] of [
+  ["no record", undefined],
+  ["another record", "4f0f3c1e-8a52-4b0e-9d1c-2f6f0a7b9c3d"],
+  ["an unclaimed server", "unclaimed"],
+] as const)
+  test(`a 410 that names ${which} erases nothing and is reported`, async (t) => {
+    assert.deepEqual(await copyBeside(t, () => id), {
+      ...{ items: ["blue", "blue-up", "m-blue", "m-blue-up", "m-red", "red"], indexed: [] },
+      ...{ erased: [], failed: [410, 410, 410], lines: ["red", "blue"] },
+      searches: ["searches/one"],
+    });
+  });
