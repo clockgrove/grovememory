@@ -5,6 +5,7 @@
  * Nothing leaves here unredacted: the record redacts what `src/save-logs.ts` adds, and `readLogs`
  * needs a step of its own.
  */
+import { CodexLog } from "./codex-logs.ts";
 import { agents, readerFor } from "./agents.ts";
 import { inOrder } from "./order.ts";
 import { git } from "./git.ts";
@@ -542,6 +543,52 @@ async function readerAt(path: string) {
   }
 }
 
+async function* rows(path: string, start: number, count: Count, reached: (end: number) => void) {
+  let reader = start ? await readerAt(path) : undefined;
+  let pending: { row: Row; end: number; reader: CodexLog } | undefined;
+  for await (const { line, end, whole } of lines(path, start)) {
+    if (whole) reached(end);
+    if (!line.trim()) continue;
+    let row: Row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      count("damaged rows"); // or still being written: the next run reads it
+      continue;
+    }
+    if (row === null || typeof row !== "object" || row.isSidechain) continue;
+    reader ??= readerFor(row);
+    if (reader) {
+      row = reader.row(row, end - Buffer.byteLength(line) - Number(whole));
+      if (!row) continue;
+    }
+
+    if (reader instanceof CodexLog) {
+      // A tail can miss the turn attribution, or part of a multi-item answer.
+      if (start) count(UNSEEN);
+      // Hold one prompt so a legacy event and its completed item can arrive
+      // in either order. Repeated identical prompts of the same kind are distinct.
+      if (pending) {
+        const prior = pending.row;
+        if (
+          prior.turn === row.turn &&
+          !row.reply &&
+          prior.legacy !== row.legacy &&
+          prior.message.content[0].text === row.message.content[0].text
+        ) {
+          if (prior.legacy) yield { row: { ...row, reply: prior.reply }, end, reader };
+          else yield pending;
+          pending = undefined;
+          continue;
+        }
+        yield pending;
+      }
+      pending = { row, end, reader };
+    } else yield { row, end, reader };
+  }
+  if (pending) yield pending;
+}
+
 /** Every message in the parts of logs, once, not yet redacted. It must not be exported. */
 export async function* find(
   parts: Part[],
@@ -623,7 +670,6 @@ export async function* find(
   };
 
   for (const { path, from, start } of parts) {
-    let reader = start ? await readerAt(path) : undefined;
     /** What the session said in this file, in order. */
     const said: { at: string; text: string; model?: string }[] = [];
     /** The model that asked and when, by the id of the call. */
@@ -637,22 +683,7 @@ export async function* find(
       if (places.length > LAST) places.shift();
     };
 
-    for await (const { line, end, whole } of lines(path, start)) {
-      if (whole) reached(end);
-      if (!line.trim()) continue;
-      let row: Row;
-      try {
-        row = JSON.parse(line);
-      } catch {
-        count("damaged rows"); // or still being written: the next run reads it
-        continue;
-      }
-      if (row === null || typeof row !== "object" || row.isSidechain) continue;
-      reader ??= readerFor(row);
-      if (reader) {
-        row = reader.row(row, end - Buffer.byteLength(line) - Number(whole));
-        if (!row) continue;
-      }
+    for await (const { row, end, reader } of rows(path, start, count, reached)) {
       if (
         allows &&
         !allows(
@@ -799,7 +830,8 @@ export async function* find(
         continue;
       }
 
-      const before = said.findLast(({ at }) => at <= saidAt);
+      const before =
+        reader instanceof CodexLog ? row.reply : said.findLast(({ at }) => at <= saidAt);
       const answering = before && answeringOf(before);
       const origin = marks.origin?.kind;
       if (row.isCompactSummary) {
