@@ -1,4 +1,13 @@
-import { appendFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -58,4 +67,31 @@ test("a watch of many projects hears of a new one and of a message in another at
     await appendFile(log(project), "{}\n");
     await Promise.race([both, failed.promise]);
   }
+});
+
+test("a watch hears of a project that moved away and left a link", async (t) => {
+  const folder = await realpath(await mkdtemp(join(tmpdir(), "watch-")));
+  const [root, shed, moved] = ["projects", "projects/shed", "moved"].map((name) =>
+    join(folder, name),
+  ) as [string, string, string];
+  await mkdir(shed, { recursive: true });
+  await writeFile(join(shed, "nest.jsonl"), "{}\n");
+  let heard = Promise.withResolvers<void>();
+  const end = watchLogs(
+    [join(root, "*")],
+    (path) => {
+      if (path === join(shed, "nest.jsonl")) heard.resolve();
+    },
+    (error) => heard.reject(error),
+  );
+  t.after(async () => {
+    end();
+    await rm(folder, { recursive: true });
+  });
+  await rename(shed, moved);
+  await symlink(moved, shed);
+  await heard.promise;
+  heard = Promise.withResolvers<void>();
+  await appendFile(join(moved, "nest.jsonl"), "{}\n");
+  await heard.promise;
 });

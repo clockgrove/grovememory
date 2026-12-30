@@ -30,7 +30,7 @@ export function watchLogs(
 ): () => void {
   /** Without a watcher of its own, a folder is in a tree that is watched. */
   const watchers = new Map<string, FSWatcher | undefined>();
-  const pending = new Map<string, LogLevel>();
+  const pending = new Map<string, { level: LogLevel; inTree: boolean }>();
   let retry: NodeJS.Timeout | undefined;
   const forget = (folder: string) => {
     if (!watchers.has(folder) && !pending.has(folder)) return;
@@ -61,8 +61,11 @@ export function watchLogs(
         // Writes through a link don't change anything in the containing directory.
         if (linked && !watchers.has(path)) hear(path, () => changed(path));
         if (notify) changed(path);
-      } else if (target?.isDirectory()) visit(path, child, notify, deep && !linked);
-      else forget(path);
+      } else if (target?.isDirectory()) {
+        // A link took the place of a folder: the watch of the tree does not reach where it leads.
+        if (deep && linked && !watchers.get(path)) forget(path);
+        visit(path, child, notify, deep && !linked);
+      } else forget(path);
     } catch (error) {
       if (!unavailableFolder(error)) throw error;
     }
@@ -97,16 +100,16 @@ export function watchLogs(
     } catch (error) {
       if (!unavailableFolder(error)) throw error;
       forget(folder);
-      pending.set(given, level);
+      pending.set(given, { level, inTree });
       retry ??= setTimeout(revisit, 1000);
     }
   };
   function revisit() {
     retry = undefined;
-    for (const [folder, level] of [...pending]) {
+    for (const [folder, { level, inTree }] of [...pending]) {
       pending.delete(folder);
       try {
-        visit(folder, level, true);
+        visit(folder, level, true, inTree);
       } catch (error) {
         failed(error as Error);
       }
