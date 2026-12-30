@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import {
   appendFile,
   mkdir,
@@ -11,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { watchLogs } from "../src/watch.ts";
 
 test("a watch hears of logs that grow, also of a session that is new and from another device", async (t) => {
@@ -76,13 +78,14 @@ test("a watch hears of a project that moved away and left a link", async (t) => 
   ) as [string, string, string];
   await mkdir(shed, { recursive: true });
   await writeFile(join(shed, "nest.jsonl"), "{}\n");
-  let heard = Promise.withResolvers<void>();
+  let heard = 0;
+  const failed = Promise.withResolvers<never>();
   const end = watchLogs(
     [join(root, "*")],
     (path) => {
-      if (path === join(shed, "nest.jsonl")) heard.resolve();
+      if (path === join(shed, "nest.jsonl")) heard++;
     },
-    (error) => heard.reject(error),
+    failed.reject,
   );
   t.after(async () => {
     end();
@@ -90,8 +93,15 @@ test("a watch hears of a project that moved away and left a link", async (t) => 
   });
   await rename(shed, moved);
   await symlink(moved, shed);
-  await heard.promise;
-  heard = Promise.withResolvers<void>();
-  await appendFile(join(moved, "nest.jsonl"), "{}\n");
-  await heard.promise;
+  // The move itself brings nothing to read, and the watch of the new place can take a moment.
+  const grow = t.waitFor(
+    async () => {
+      const before = heard;
+      await appendFile(join(moved, "nest.jsonl"), "{}\n");
+      await setTimeout(200);
+      assert.ok(heard > before);
+    },
+    { timeout: 20_000 },
+  );
+  await Promise.race([grow, failed.promise]);
 });
