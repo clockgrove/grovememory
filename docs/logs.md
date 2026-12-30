@@ -8,7 +8,9 @@ For Codex and Copilot CLI, the readers keep plain and multiline text, pastes, an
 
 The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It reads interactive `cli` and `vscode` sessions, including saved terminal side chats. It reads prompts in `user`, `goal` and `queue` turns and older turns without a trigger. It skips exec runs, subagents and automated prompts. `--without-terminal` skips `cli` and sessions whose originator is `codex_cli_rs` or `codex-tui`, even with a `vscode` source.
 
-The reader skips a `UserMessage` from another `thread_id`, such as the prompt started by `/review`. Older rows without a thread ID still count. Codex gives `/init` no special mark, so the reader skips prompts beginning exactly with “Generate a file named AGENTS.md that serves as a contributor guide for this repository.” A quotation after the person's own words still counts. Each skipped command starts a fresh reply, so the next message cannot answer a question from before the command. Codex does not mark queued messages, so they use the usual preceding reply.
+For `/review` with custom instructions, the reader takes `target.instructions` from the completed `EnteredReviewMode` item in the original session. It uses that row's time and the reply before the review, even when the previous turn was automated. Reviews of uncommitted changes, a base branch or a commit add no message.
+
+The reader skips a `UserMessage` from another `thread_id`, including the review thread's copy of the instructions. Migrated logs can give several copies the original session ID. The reader skips consecutive matching `UserMessage` items after review entry, even across the review’s `task_started`. A reply, a different prompt or the next turn ends this matching. If the feeder already saved a copy as an older event or a numbered item, it keeps that record without adding the review again. That start also identifies reviews copied into a fork. Older rows without a thread ID still count. Codex gives `/init` no special mark, so the reader skips prompts beginning exactly with “Generate a file named AGENTS.md that serves as a contributor guide for this repository.” A quotation after the person's own words still counts. Each skipped command starts a fresh reply, so the next message cannot answer a question from before the command. Codex does not mark queued messages, so they use the usual preceding reply.
 
 Tests use invented messages in two Codex log formats.
 
@@ -25,7 +27,9 @@ Under `COPILOT_HOME` (default `~/.copilot`), the feeder reads `session-state/<se
 
 A slash and a command name alone, such as `/init`, are skipped. The reader keeps `/plan paint the gate green` and `/etc/hosts is wrong`. Copilot can log several main `assistant.turn_start` rows while answering one prompt, one per model call. For `queued` messages the reader uses the last reply before the first call of that run, even when delivery follows the final call. For `steering` messages it uses the last reply before the latest call. With no earlier reply the answer is unknown. Without a turn marker it uses the preceding reply.
 
-When Copilot is idle, the reader requires a `clientTurnId` to distinguish typed prompts from `copilot -p` runs. Messages typed while Copilot works can lack that ID. The reader keeps them when `delivery` is `queued` or `steering`. It skips marked subagent turns and automated messages, including those marked `agentAuthored`. A background `parentAgentTaskId` can appear on typed messages too. Use `--without-terminal` to leave out Copilot CLI prompts altogether.
+When Copilot is idle, the reader keeps messages with a `clientTurnId`. Ctrl+Q can omit that ID. The reader also keeps a row with `delivery` set to `idle` and `agentMode` set to `interactive`. Without the ID, a missing mode, `plan` or `autopilot` looks like a `copilot -p` script. This means Ctrl+Q while idle in plan or autopilot mode is skipped.
+
+Messages typed while Copilot works can lack that ID. The reader keeps them when `delivery` is `queued` or `steering`. It skips marked subagent turns and automated messages, including those marked `agentAuthored`. A background `parentAgentTaskId` can appear on typed messages too. Use `--without-terminal` to leave out Copilot CLI prompts altogether.
 
 ## Claude Code
 
