@@ -552,9 +552,9 @@ export async function sessionOfLog(path: string) {
   if (basename(path) === "events.jsonl" && basename(dirname(dirname(path))) === "session-state")
     return basename(dirname(path));
   if (!rollout(path)) return basename(path, ".jsonl");
-  // The id can itself contain dashes.
-  const standard = /^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(.+)\.jsonl$/.exec(basename(path));
-  if (standard && !standard[1].includes("_")) return standard[1];
+  // Dashes belong to the id. An underscore can separate a rollout id, so check the header.
+  const standard = /^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([^_]+)\.jsonl$/.exec(basename(path));
+  if (standard) return standard[1];
   const reader = await readerAt(path);
   return reader instanceof CodexLog ? reader.session : basename(path, ".jsonl");
 }
