@@ -106,3 +106,14 @@ test("long text that is nearly a path or an address is read at once", async () =
   await testRedactor().redact(texts, { readNames: false });
   assert.ok(performance.now() - start < 10_000);
 });
+
+test("a hex value goes when it is all that was said, and stays as a digest in a sentence", async () => {
+  const hex = "3fa9c1d2e07b".repeat(4).slice(0, 40);
+  const texts = [hex, `[picked] ${hex}\n`, `Go back to ${hex} and build again`];
+  const [alone, picked] = await testRedactor().redact(texts.slice(0, 2), {
+    readNames: false,
+  });
+  assert.match(alone ?? "", /^\[secret:[\da-f]{10}\]$/);
+  assert.match(picked ?? "", /^\[picked\] \[secret:[\da-f]{10}\]\n$/);
+  assert.deepEqual(await testRedactor().redact([texts[2]!], { readNames: false }), [texts[2]]);
+});
