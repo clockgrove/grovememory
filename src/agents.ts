@@ -19,15 +19,21 @@ export interface Agent {
   reader: (first: FirstRow) => Pick<CodexLog, "row"> | undefined;
 }
 
-const claudeHome = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
-const codexHome = process.env.CODEX_HOME || join(homedir(), ".codex");
-export const claude: Agent = {
+const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+const codexHome = () => process.env.CODEX_HOME || join(homedir(), ".codex");
+const claude: Agent = {
   name: "Claude Code",
   shortName: "Claude",
   binary: "claude",
-  folder: join(claudeHome, "projects"),
-  root: join(claudeHome, "projects", "*"),
-  file: join(claudeHome, "settings.json"),
+  get folder() {
+    return join(claudeHome(), "projects");
+  },
+  get root() {
+    return join(claudeHome(), "projects", "*");
+  },
+  get file() {
+    return join(claudeHome(), "settings.json");
+  },
   label: "Claude Code settings.json",
   marker: "GROVEMEMORY_MANAGED=1 ",
   session: "CLAUDE_CODE_SESSION_ID",
@@ -35,13 +41,19 @@ export const claude: Agent = {
   reader: () => undefined,
 };
 
-export const codex: Agent = {
+const codex: Agent = {
   name: "Codex",
   shortName: "Codex",
   binary: "codex",
-  folder: join(codexHome, "sessions"),
-  root: join(codexHome, "sessions"),
-  file: join(codexHome, "hooks.json"),
+  get folder() {
+    return join(codexHome(), "sessions");
+  },
+  get root() {
+    return join(codexHome(), "sessions");
+  },
+  get file() {
+    return join(codexHome(), "hooks.json");
+  },
   label: "Codex hooks.json",
   marker: "GROVEMEMORY_CODEX_MANAGED=1 ",
   session: "CODEX_THREAD_ID",
@@ -50,8 +62,12 @@ export const codex: Agent = {
 };
 
 export const agents = [claude, codex];
-export const readerFor = (first: FirstRow) =>
-  agents.map((agent) => agent.reader(first)).find(Boolean);
+export function readerFor(first: FirstRow) {
+  for (const agent of agents) {
+    const reader = agent.reader(first);
+    if (reader) return reader;
+  }
+}
 export const afterTools = (event: string) => agents.some((agent) => agent.afterTools === event);
 export const shellAgent = agents.find((agent) => process.env[agent.session]);
 export const shellSession = shellAgent && process.env[shellAgent.session];

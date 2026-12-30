@@ -5,7 +5,7 @@
  * Nothing leaves here unredacted: the record redacts what `src/save-logs.ts` adds, and `readLogs`
  * needs a step of its own.
  */
-import { readerFor } from "./agents.ts";
+import { agents, readerFor } from "./agents.ts";
 import { inOrder } from "./order.ts";
 import { git } from "./git.ts";
 import { createHash } from "node:crypto";
@@ -157,12 +157,10 @@ export type LogFolders = string[] | { roots: string[] };
 
 /** Explicit project folders or parents replace both agents' defaults. */
 export function liveLogs(given: string[]) {
-  const config = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   if (given.length) return { roots: [...new Set(given)] };
-  const projects = join(config, "projects");
-  const sessions = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
-  const roots = [projects, sessions].filter((path) => existsSync(path));
-  return { roots: roots.length ? roots : [projects, sessions] };
+  const defaults = agents.map((agent) => agent.folder);
+  const roots = defaults.filter((path) => existsSync(path));
+  return { roots: roots.length ? roots : defaults };
 }
 
 export const unavailableFolder = (error: unknown) =>
