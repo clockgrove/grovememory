@@ -18,11 +18,10 @@ license: MIT
 
 3. Report the step that failed, the evidence and the smallest repair. After the repair, check that it works.
 
-## Codex sandbox
+## In Codex
 
-Connected sessions can read a local record with `what_holds` and `statement_history`. When writes or network access are blocked, `search_memory`, `add_note`, server calls and `grovememory connect on` or `off` need approval outside the sandbox. Run `grovememory setup --check` to check the rule and hook trust. Have the person review untrusted hooks in Codex.
-
-The person can answer yes in `grovememory setup` (default no) to allow commands starting with `grovememory session` outside the sandbox without asking each time. This excludes `connect` and commands prefixed with `GROVEMEMORY_CONFIG_DIR=…` for moved settings.
+- `grovememory setup --check` also shows whether the hooks are trusted. Without that, sessions in Codex hear nothing. The person trusts them under `/hooks`.
+- "Cannot reach" with a folder or a server is Codex's sandbox and no fault. Ask for approval to run the same command outside it.
 
 ## Rules
 

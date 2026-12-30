@@ -18,11 +18,9 @@ compatibility: Node.js 26 or later, on macOS or Linux
 
 Read [reference.md](reference.md) for the steps before you install, update or remove.
 
-## Codex sandbox
+## In Codex's sandbox
 
-Connected sessions can read a local record with `what_holds` and `statement_history`. When writes or network access are blocked, `search_memory`, `add_note`, server calls and `grovememory connect on` or `off` need approval outside the sandbox. Setup shows the exact rule first. Check the rule and hook trust with `grovememory setup --check`. Uninstall removes the rule.
-
-The person can answer yes in `grovememory setup` (default no) to allow commands starting with `grovememory session` outside the sandbox without asking each time. This excludes `connect` and commands prefixed with `GROVEMEMORY_CONFIG_DIR=…` for moved settings.
+`grovememory connect on` and `off` need approval to run outside the sandbox. Setup also offers the person a rule that lets `grovememory session` commands run outside it without asking each time. The default is no, and the choice is theirs.
 
 ## Rules
 
