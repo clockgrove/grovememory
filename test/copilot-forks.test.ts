@@ -34,6 +34,7 @@ test("Copilot saves each fork segment under its own switch in either order", asy
   const original = typed(1, long) + typed(3, "Leave out.") + typed(5, "Keep pears.");
   const branch = fork(7, "tree", "branch") + typed(8, "Water them.");
   const leaf = fork(10, "branch", "leaf") + typed(11, "Add mulch.");
+  await append("leaf", start(9, "leaf"));
   const { run, record } = await feedRun(t, { folders: [logs] });
   const toggle = (id: string, n: number, on: boolean) =>
     run.local.apply([{ id, revision: String(n), on }], at(n));
@@ -62,7 +63,7 @@ test("Copilot saves each fork segment under its own switch in either order", asy
     ["tree", "Keep pears."],
     ["branch", "Water them."],
   ];
-  await grow(start(9, "leaf") + original);
+  await grow(original);
   assert.deepEqual(await saved(), []);
   await grow(branch);
   assert.deepEqual(summary(await saved()), expected.slice(0, 2));
@@ -91,7 +92,7 @@ test("Copilot saves each fork segment under its own switch in either order", asy
     ["leaf", "Add mulch."],
     ["leaf", "More."],
   ]);
-  await append("branch", start(6, "branch") + original + branch);
+  await append("branch", start(5, "branch") + original + branch);
   await append(
     "tree",
     start(0, "tree") +
@@ -103,6 +104,7 @@ test("Copilot saves each fork segment under its own switch in either order", asy
   );
   assert.equal(await copyIn(path("tree")), undefined);
   const order = ["tree", "branch", "leaf"];
+  const idsByOrder: string[][] = [];
   for (const ids of [order, order.toReversed()]) {
     const parts = ids.map((id) => ({ path: path(id), from: 0, start: 0 }));
     const rows = await Array.fromAsync(
@@ -110,7 +112,9 @@ test("Copilot saves each fork segment under its own switch in either order", asy
       ({ message }) => message,
     );
     assert.deepEqual(summary(rows), [...expected, ["leaf", "More."]]);
+    idsByOrder.push(rows.map((m) => m.id));
     await checkPointer(rows[0]?.pointer);
     assert.equal((await saveMessages(record, rows.values())).added, ids === order ? 1 : 0);
   }
+  assert.deepEqual(idsByOrder[0], idsByOrder[1]);
 });

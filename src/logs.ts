@@ -648,6 +648,7 @@ async function* rows(
   let firstPrompt = !start;
   const segment: { row: Row; end: number; reader: CopilotLog }[] = [];
   let local = false;
+  let older = false;
   let complete = from;
   let pending: { row: Row; end: number; reader: CodexLog } | undefined;
   for await (const { line, end, whole } of lines(path, start)) {
@@ -670,10 +671,11 @@ async function* rows(
     }
     if (row === null || typeof row !== "object" || row.isSidechain) continue;
     reader ??= readerFor(row);
+    const offset = reader ? end - Buffer.byteLength(line) - Number(whole) : 0;
     if (reader instanceof CopilotLog && reader.session && !local) {
-      const time = Date.parse(row.timestamp);
       if (incomingFork(row)) {
         const sessionId = await copilotParent(path, reader.session, row.data.message);
+        // An unresolved abbreviation cannot safely use the fork's switch.
         if (sessionId) {
           for (const item of segment) {
             item.row.forkedFrom = { sessionId };
@@ -681,21 +683,26 @@ async function* rows(
           }
         }
         segment.length = 0;
+        older = false;
         continue;
       }
-      if (time < reader.started || (segment.length && !(time > reader.started))) {
-        const translated = reader.row(row, end - Buffer.byteLength(line) - Number(whole));
-        if (translated) segment.push({ row: translated, end, reader });
-        continue;
-      }
-      if (time > reader.started) local = true;
-      if (segment.length) {
+      const time = Date.parse(row.timestamp);
+      if (time > reader.started) {
+        local = true;
+        older = false;
         yield* segment;
         segment.length = 0;
+      } else {
+        const translated = reader.row(row, offset);
+        if (translated) {
+          older ||= time < reader.started;
+          segment.push({ row: translated, end, reader });
+        }
+        continue;
       }
     }
     if (reader) {
-      row = reader.row(row, end - Buffer.byteLength(line) - Number(whole), allows);
+      row = reader.row(row, offset, allows);
       if (!row) continue;
     }
 
@@ -735,7 +742,11 @@ async function* rows(
       pending = { row, end, reader };
     } else yield { row, end, reader };
   }
-  if (!segment.length && complete > from) reached(complete);
+  // A first local prompt can share the timestamp of session.start.
+  if (!older) {
+    yield* segment;
+    if (complete > from) reached(complete);
+  }
   if (pending) yield pending;
 }
 
