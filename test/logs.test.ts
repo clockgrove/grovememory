@@ -215,7 +215,7 @@ test("a long paste keeps its opening and a pointer, and the words around it", as
     "a.jsonl",
     typed(`look at this:\n${paste(`first line ${"x".repeat(5000)}`)}\nis it right?`),
     typed(paste("a short one"), { textNotTyped: true }),
-    typed(`${"y".repeat(3999)}\u{1F33B} and more`),
+    typed(`${"y".repeat(1999)}\u{1F33B}${"y".repeat(2000)} and more`),
   );
   const [long, short, unmarked] = await read();
   assert.match(
@@ -224,7 +224,7 @@ test("a long paste keeps its opening and a pointer, and the words around it", as
   );
   assert.equal(long?.pointer, "Claude Code session shed, row u1");
   assert.deepEqual([short?.text, short?.pointer], ["[pasted] a short one", undefined]);
-  assert.match(unmarked?.text ?? "", /^y{3999}\n\[cut from 4010 characters\]$/);
+  assert.match(unmarked?.text ?? "", /^y{1999}\n\[cut from 4010 characters\]\ny{1991} and more$/);
   assert.ok(unmarked?.pointer);
 });
 
@@ -754,6 +754,31 @@ test("dialog matches the longest label containing a comma", async () => {
 test("dialog preserves commas in the free answer after a choice", async () => {
   await log("a.jsonl", asks("pick"), multiple("Docs, leave the trim, please, as it is"));
   assert.deepEqual(await texts(), ["[picked] Docs\nleave the trim, please, as it is"]);
+});
+
+test("redacting again keeps a saved opening of 4000 units", async () => {
+  const { redactAgain } = await import("../src/redact-again.ts");
+  const text = "a".repeat(3000) + " Keep the elm. " + "b".repeat(2100);
+  await log("a.jsonl", typed(text));
+  const [message] = await read();
+  assert.ok(message);
+  const old = text.slice(0, 4000) + `\n[cut from ${text.length} characters]`;
+  const record = recordHere();
+  // The earlier reader had no extra context for a second cut.
+  await record.add({ ...structuredClone(message), text: old });
+  assert.deepEqual(await saved(), [old]);
+  assert.deepEqual(await redactAgain(record, [dir], dir), { changed: 0, failures: {} });
+  assert.deepEqual(await saved(), [old]);
+  const changed = new MemoryRecord(
+    new LocalFolder(join(dir, "record")),
+    testRedactor({ remove: ["elm"] }),
+  );
+  assert.deepEqual(await redactAgain(changed, [dir], dir), { changed: 1, failures: {} });
+  assert.deepEqual(await redactAgain(changed, [dir], dir), { changed: 0, failures: {} });
+  assert.deepEqual(
+    (await saved()).map((s) => s.replace(/\[private:[a-f0-9]{10}\]/, "elm")),
+    [old],
+  );
 });
 
 test("redacting again preserves old and new paste and dialog layouts", async () => {

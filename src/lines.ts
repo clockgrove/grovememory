@@ -12,3 +12,13 @@ export const markLines = (mark: string, text: string) =>
 
 export const endsLine = (text: string) => AT_THE_END.test(text);
 export const startsLine = (text: string) => AT_THE_START.test(text);
+
+/** Start of the line containing the character at the cut. */
+export function lineStart(text: string, cut: number) {
+  let start = 0;
+  for (const end of text.matchAll(EVERY_END)) {
+    if (end.index >= cut) break;
+    start = end.index + end[0].length;
+  }
+  return start;
+}

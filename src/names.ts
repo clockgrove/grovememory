@@ -43,7 +43,7 @@ export function whole(value: string) {
 
 /** How much text the finder reads at once, and how much of it again in the next part. */
 const PART = 6000;
-const SHARED = 300;
+export const NAME_OVERLAP = 300;
 /** How much text on each side of a name the filter reads. */
 const AROUND = 600;
 
@@ -60,7 +60,11 @@ export function nameFinder(models: Models, env: NodeJS.ProcessEnv = process.env)
   return {
     async find(text) {
       const parts: string[] = [];
-      for (let from = 0; from === 0 || from + SHARED < text.length; from += PART - SHARED)
+      for (
+        let from = 0;
+        from === 0 || from + NAME_OVERLAP < text.length;
+        from += PART - NAME_OVERLAP
+      )
         parts.push(text.slice(from, from + PART));
       const answers = await Promise.all(
         parts.map((part) => {

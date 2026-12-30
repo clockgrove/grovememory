@@ -135,6 +135,7 @@ export async function handOver(
   most = MOST - ASK.length - 2,
   waited?: ReadonlySet<string>,
 ) {
+  const { redactMessage } = await import("./long-message.ts");
   const { nameOf } = await import("./noticed.ts");
   const projects = await redactor.projects();
   const more = (left: number) =>
@@ -147,9 +148,11 @@ export async function handOver(
   let newest: Awaited<ReturnType<typeof shown>> | undefined;
   for (const message of messages.toReversed()) {
     const { id, title = "", answering = "" } = message;
-    const [words = "", name, before] = await redactor.redact([message.text, title, answering], {
-      readNames: false,
-    });
+    const [words = "", name, before] = await redactMessage(
+      message,
+      [message.text, title, answering],
+      (fields, formats) => redactor.redact(fields, { readNames: false, formats }),
+    );
     const rendered = await shown(nameOf(id), {
       ...message,
       project: message.project && projects(message.project),
