@@ -284,6 +284,7 @@ function* opaque(text: string, links: [start: number, end: number][]): Generator
 /** Every such value, in the order it stands. Those that overlap are one. */
 export function findFormats(text: string): Found[] {
   // Keep offsets into the original while letting a credential follow its label on a marked line.
+  text = text.replace(/[\v\f\u0085]/g, "\n");
   text = text.replace(/^\[(?:pasted|picked)\] /gm, (mark) => " ".repeat(mark.length));
   // A secret= assignment inside a private link would otherwise swallow its closing punctuation.
   const privateLinks: Found[] = [];

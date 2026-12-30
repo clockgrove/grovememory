@@ -16,6 +16,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { kindOf, Progress, SetupError, stopsAll } from "./failure.ts";
 import type { NowCalled, Repository } from "./github.ts";
 import { type Copy, type Message, projectName } from "./items.ts";
+import { endsLine, markLines, startsLine } from "./lines.ts";
 import type { MemoryRecord } from "./record.ts";
 
 export type NewMessage = Omit<Message, "receivedAt">;
@@ -315,11 +316,6 @@ interface Words {
   pasted: boolean;
 }
 
-/** A mark belongs to a line. Nothing inside the line can close it. */
-function markedLines(mark: string, words: string) {
-  return `${mark} ${words.replace(/\r\n|[\n\r\u2028\u2029]/g, `$&${mark} `)}`;
-}
-
 /** A bare closing tag can itself be part of a paste with an id. */
 export function pastes(text: string, limit = PASTE) {
   let cut = false;
@@ -346,13 +342,13 @@ export function pastes(text: string, limit = PASTE) {
     from = tags.lastIndex = end + close.length;
     pasted = true;
     const paste = text.slice(start, end).replace(/^\r?\n|\r?\n$/g, "");
-    if (shorter && !/[\r\n\u2028\u2029]$/.test(shorter)) shorter += "\n";
-    shorter += markedLines("[pasted]", opening(paste, limit));
+    if (shorter && !endsLine(shorter)) shorter += "\n";
+    shorter += markLines("[pasted]", opening(paste, limit));
     if (paste.length > limit) {
       cut = true;
       shorter += `\n[pasted text, cut from ${paste.length} characters]`;
     }
-    if (from < text.length && !/[\r\n\u2028\u2029]/.test(text.charAt(from))) shorter += "\n";
+    if (from < text.length && !startsLine(text.charAt(from))) shorter += "\n";
   }
   shorter += text.slice(from);
   return { shorter, cut, pasted };
@@ -470,7 +466,7 @@ function dialogAnswer(question: Row, answer: string) {
       parts.push(rest);
       break;
     }
-    parts.push(markedLines("[picked]", label));
+    parts.push(markLines("[picked]", label));
     rest = rest.slice(label.length).replace(/^,\s*/, "");
   }
   return parts.join("\n");

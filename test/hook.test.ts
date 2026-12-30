@@ -459,14 +459,14 @@ test("a switched-off prompt cannot end a hook outage", async () => {
 
 test("hook quotes every line of titles, messages and replies", async () => {
   await told();
-  const breaks = "one\ntwo\rthree\u2028four\u2029five\r\nsix";
+  const breaks = "one\ntwo\rthree\u2028four\u2029five\r\nsix\vseven\feight\u0085nine";
   await add("shed", { type: "custom-title", customTitle: breaks + "x".repeat(500) + "end" });
   await says("shed", "reply " + breaks);
   await typed("shed", "message " + breaks);
-  const lines = (await told())?.split(/\r\n|[\n\r\u2028\u2029]/) ?? [];
-  const title = "one two three four five six";
+  const lines = (await told())?.split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/) ?? [];
+  const title = "one two three four five six seven eight nine";
   const quoted = (first: string) =>
-    [first + " one", "two", "three", "four", "five", "six"].map((word) => "> " + word);
+    [first + " one", ...title.split(" ").slice(1)].map((word) => "> " + word);
   assert.deepEqual(lines.slice(lines.indexOf("Session title:") + 1, -2), [
     "> " + title + "x".repeat(119 - title.length) + "…",
     "They sent:",

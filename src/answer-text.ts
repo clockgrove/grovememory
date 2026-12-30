@@ -2,16 +2,17 @@ import { permissionLimit, promptWarning } from "./permissions.ts";
 /** The entries of `src/answers.ts` as the text that an agent reads. */
 import type { DecisionEntry, Entry, Quote } from "./answers.ts";
 import { decisionIds } from "./answers.ts";
+import { markLines } from "./lines.ts";
 import { shortIds } from "./ids.ts";
 import type { Answers, Item } from "./items.ts";
 
 /** Text from the record, each line marked, so none of it reads as the tool's own. */
-export const marked = (text: string) => `> ${text.replace(/\r\n|[\n\r\u2028\u2029]/g, "$&> ")}`;
+export const marked = (text: string) => markLines(">", text);
 const block = (label: string, text: string) => `${label}\n${marked(text)}`;
 const under = (text: string) => text.replace(/^/gm, "  ");
 /** The same on one line, which begins with the mark. */
 export function line(text: string, limit = Infinity) {
-  const words = text.replace(/\s+/g, " ").trim();
+  const words = text.replace(/[\s\u0085]+/g, " ").trim();
   return words.length <= limit
     ? `> ${words}`
     : `> ${words.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
