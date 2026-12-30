@@ -6,7 +6,12 @@
  */
 import { scriptMessages } from "./readings.ts";
 import { createHash } from "node:crypto";
-import type { Index, IndexHit, PutDocument } from "@clockgrove/groveindex/client";
+import {
+  GroveIndexError,
+  type Index,
+  type IndexHit,
+  type PutDocument,
+} from "@clockgrove/groveindex/client";
 import type { Decision, Item, Message, Note } from "./items.ts";
 import { type Standing, standings } from "./view.ts";
 
@@ -146,4 +151,34 @@ export async function searchHits(
     cursor = page.nextCursor;
   } while (cursor);
   return hits;
+}
+
+/** The kinds of failure that are about what is in a document, and not about the index. */
+const OF_A_TEXT = ["decode_failed", "invalid_input", "payload_too_large", "unsupported_media"];
+
+/**
+ * Saves the texts, and gives those that GroveIndex refuses. It saves all that it is given or none,
+ * so each half is tried by itself until the one that it refuses stands alone.
+ */
+export async function putTexts<Document>(
+  index: { put(documents: Document[]): Promise<unknown> },
+  some: [string, Hit][],
+  toDocument: (hit: Hit, text: string) => Document,
+): Promise<[string, Hit][]> {
+  if (!some.length) return [];
+  try {
+    await index.put(some.map(([, hit]) => toDocument(hit, textOf(hit))));
+    return [];
+  } catch (error) {
+    if (!(error instanceof GroveIndexError && OF_A_TEXT.includes(error.code))) throw error;
+    if (some.length === 1) {
+      console.error(`The search index refuses a text: ${error.name} ${error.code}`);
+      return some;
+    }
+    const half = Math.ceil(some.length / 2);
+    return [
+      ...(await putTexts(index, some.slice(0, half), toDocument)),
+      ...(await putTexts(index, some.slice(half), toDocument)),
+    ];
+  }
 }

@@ -3,10 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openIndex, ScriptedEmbedder } from "@clockgrove/groveindex";
-import { FIELDS, toMarkdownDocument } from "../src/hits.ts";
+import { GroveIndexError, openIndex, ScriptedEmbedder } from "@clockgrove/groveindex";
+import { FIELDS, hitsFrom, putTexts, textOf, toMarkdownDocument } from "../src/hits.ts";
 import type { Message } from "../src/items.ts";
-import { late } from "./helpers/items.ts";
+import { late, said } from "./helpers/items.ts";
 
 test("any text is found by its words, whatever it looks like as Markdown", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "hits-"));
@@ -37,4 +37,26 @@ test("any text is found by its words, whatever it looks like as Markdown", async
       [word],
     );
   }
+});
+
+test("a text that the index refuses leaves the others saved", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const saved: string[] = [];
+  const index = (code: string) => ({
+    put: async (documents: string[]) => {
+      if (documents.some((text) => text.includes("___"))) throw new GroveIndexError(code, "No.");
+      saved.push(...documents);
+    },
+  });
+  const words = ["oak", "___", "ash", "elm"];
+  const some = [...hitsFrom(words.flatMap((text, n) => said(text, n + 1, { text })))];
+  const refused = await putTexts(index("invalid_input"), some, (_, text) => text);
+  const isOdd = ([, hit]: (typeof some)[number]) => textOf(hit).includes("___");
+  assert.ok(refused.length > 0);
+  assert.deepEqual(refused, some.filter(isOdd));
+  assert.deepEqual(
+    saved,
+    some.filter((one) => !isOdd(one)).map(([, hit]) => textOf(hit)),
+  );
+  await assert.rejects(putTexts(index("busy"), some, (_, text) => text));
 });

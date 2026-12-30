@@ -51,6 +51,15 @@ test("link redaction keeps the offsets after a long uninterrupted word", async (
   }
 });
 
+test("a pasted file in base64 is taken out at once, on one line or on many", async () => {
+  const line = "aB3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zA".repeat(8);
+  const lines = Array.from({ length: 800 }, (_, n) => n + line).join("\n");
+  const start = performance.now();
+  for (const text of [line.repeat(800), lines])
+    assert.doesNotMatch(await one(testRedactor(), text), /aB3dE5gH7/);
+  assert.ok(performance.now() - start < 10_000);
+});
+
 test("a value has one placeholder everywhere, which needs the key to make", async () => {
   const redactor = testRedactor({ names: ["Marisol", "Marisol Vega", "王小明"] });
   const [first = "", second = ""] = await redactor.redact([

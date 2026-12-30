@@ -19,6 +19,7 @@ import {
   indexedTexts,
   searchHits,
   textOf,
+  putTexts,
   toDocument,
 } from "./hits.ts";
 import type { Item } from "./items.ts";
@@ -107,8 +108,8 @@ export async function openSearch(
         await dropOthers(found);
         const texts = new Map([...found].map(([id, hit]) => [id, textOf(hit)]));
         const changed = [...found].filter(([id]) => indexed.get(id) !== digest(texts.get(id)));
-        if (changed.length)
-          await index.put(changed.map(([id, hit]) => toDocument(hit, texts.get(id) ?? "")));
+        // One text that the index refuses leaves the others to be found.
+        await putTexts(index, changed, toDocument);
         for (const [id] of changed) indexed.set(id, digest(texts.get(id)));
       };
       await (updated = updated.then(update, update));

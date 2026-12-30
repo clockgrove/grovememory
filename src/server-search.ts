@@ -14,6 +14,7 @@ import {
   indexedTexts,
   searchHits,
   textOf,
+  putTexts,
   toMarkdownDocument,
 } from "./hits.ts";
 import { logged } from "./index-calls.ts";
@@ -54,11 +55,6 @@ interface Refused {
   /** The digest of each, by id. */
   texts: Record<string, string>;
 }
-
-/** The kinds of failure that are about what is in a document, and not about the server. */
-const OF_A_TEXT = ["decode_failed", "invalid_input", "payload_too_large", "unsupported_media"];
-const isOfAText = (error: unknown) =>
-  error instanceof GroveIndexError && OF_A_TEXT.includes(error.code);
 
 /** What is said of a failure, which can name what was asked: only what kind it is. */
 const reason = (error: unknown) =>
@@ -151,31 +147,12 @@ export class ServerSearch implements Search {
     );
     const missing = [...found].filter(([id]) => !indexed.has(id) && !(id in refused.texts));
     const some = missing.slice(0, AT_ONCE);
-    for (const [id] of await this.#put(some)) refused.texts[id] = digests.get(id) ?? "";
+    for (const [id] of await putTexts(this.#index, some, toMarkdownDocument))
+      refused.texts[id] = digests.get(id) ?? "";
     for (const [id] of some) if (!(id in refused.texts)) indexed.set(id, digests.get(id));
     refused.hasTaken = indexed.size > 0;
     this.#storage.kv.put(REFUSED, refused);
     return some.length === missing.length;
-  }
-
-  /**
-   * Saves the texts, and gives those that GroveIndex refuses. It saves all that it is given or none,
-   * so each half is tried by itself until the one that it refuses stands alone.
-   */
-  async #put(some: [string, Hit][]): Promise<[string, Hit][]> {
-    if (!some.length) return [];
-    try {
-      await this.#index.put(some.map(([, hit]) => toMarkdownDocument(hit, textOf(hit))));
-      return [];
-    } catch (error) {
-      if (!isOfAText(error)) throw error;
-      if (some.length === 1) {
-        console.error(`The search index refuses a text: ${reason(error)}`);
-        return some;
-      }
-      const half = Math.ceil(some.length / 2);
-      return [...(await this.#put(some.slice(0, half))), ...(await this.#put(some.slice(half)))];
-    }
   }
 
   async search(

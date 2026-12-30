@@ -167,6 +167,7 @@ test("a priced manual reading replaces a mistake at all times and keeps checked 
   const manual = await record.items();
   const ash = decisionId(manual, "m3-first-d1");
   assert.notEqual(ash, "m3-first-d1");
+  assert.equal(decisionId(manual, "m3"), ash); // it begins both ids
   const delayed = readingOf("m3", ["Ash door."]).map((one) =>
     one.kind === "decision" ? { ...one, saidAt: day(3), was: ["m3-first-d1"] } : one,
   );

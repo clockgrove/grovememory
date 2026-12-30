@@ -216,8 +216,10 @@ const longestFirst = (values: Iterable<string>) => [...values].sort((a, b) => b.
 
 /** Puts each value's placeholder in its place, the longest value first, but not inside a phrase to keep. */
 function replaceAll(texts: string[], values: Map<string, string>, keep: string[] = []) {
-  if (!values.size) return texts;
+  // Most of what was found stands nowhere else, and a pattern of all would be long and slow.
+  const left = [...values.keys()].filter((value) => texts.some((text) => text.includes(value)));
+  if (!left.length) return texts;
   const phrases = longestFirst(keep).map((phrase) => `(?i:${whole(phrase)})`);
-  const any = new RegExp([...phrases, ...longestFirst(values.keys()).map(whole)].join("|"), "gu");
+  const any = new RegExp([...phrases, ...longestFirst(left).map(whole)].join("|"), "gu");
   return texts.map((text) => between(text, (part) => part.replace(any, (v) => values.get(v) ?? v)));
 }

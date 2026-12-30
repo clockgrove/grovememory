@@ -346,7 +346,11 @@ export function decisionId(items: readonly Item[], given: string): string {
   );
   const ids = [...days.keys()];
   const found = findIds(ids, given);
-  if (found.length < 2) return readingsOf(items).nowOf(found[0] ?? given) ?? found[0] ?? given;
+  const { nowOf } = readingsOf(items);
+  const [first = given] = found;
+  const now = nowOf(first);
+  // A short id that was told before the second reading can begin the ids of both.
+  if (found.length < 2 || (now && found.every((id) => nowOf(id) === now))) return now ?? first;
   const short = shortIds(ids);
   throw new RefusedArgument(
     `"${given}" is the beginning of ${found.length} ids, so it is not known which decision is meant. Call again with one of: ${found.map((id) => `${short(id)} (said ${days.get(id)})`).join(", ")}.`,
