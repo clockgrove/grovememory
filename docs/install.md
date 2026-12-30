@@ -53,7 +53,7 @@ Update the plugin in your agent's plugin manager. If you added the [web app](web
 If you added the optional web app, [remove it](web-app.md#remove-it) first: Cloudflare goes on charging for it until you do.
 
 1. **The service and the hooks:** `grovememory uninstall`. Your memory stays on the computer. To erase it too, add `--delete-record`.
-2. **The plugin:** `/plugin uninstall grovememory@grovememory` in Claude Code, `copilot plugin uninstall grovememory` for Copilot CLI, or the plugin directory in Codex.
+2. **The plugin:** `/plugin uninstall grovememory@grovememory` in Claude Code, `copilot plugin uninstall grovememory` for Copilot CLI, or `codex plugin remove grovememory@grovememory` for Codex.
 3. **The program:** `npm uninstall -g @clockgrove/grovememory`.
 
 Step 1 lists each folder that is left, with its size and the command that removes it. Remove the plugin before you delete the settings folder. Your agents' own logs are never touched.

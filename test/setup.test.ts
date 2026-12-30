@@ -628,7 +628,7 @@ test("uninstall lists remaining settings by size and how to remove each part", a
   const out = h.cli(["uninstall"]);
   assert.match(
     out,
-    /What remains:\nClaude Code plugin: \/plugin uninstall grovememory@grovememory\nnpm package: npm uninstall --global @clockgrove\/grovememory\nSettings and keys \(4 bytes\).*rm -ri -- /,
+    /What remains:\nClaude Code plugin: \/plugin uninstall grovememory@grovememory\nCodex plugin: codex plugin remove grovememory@grovememory\nCopilot CLI plugin: copilot plugin uninstall grovememory\nnpm package: npm uninstall --global @clockgrove\/grovememory\nSettings and keys \(4 bytes\).*rm -ri -- /,
   );
   assert.ok(out.includes("'" + h.settings.replaceAll("'", "'\\''") + "'"));
   assert.equal(out.includes("after logout"), !mac);

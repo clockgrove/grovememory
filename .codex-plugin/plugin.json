@@ -6,5 +6,5 @@
   "repository": "https://github.com/clockgrove/grovememory",
   "license": "MIT",
   "skills": "./skills/",
-  "hooks": []
+  "hooks": {}
 }
