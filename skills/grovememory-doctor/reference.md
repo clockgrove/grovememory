@@ -11,7 +11,7 @@ Events are in `$GROVEMEMORY_USAGE_DIR/events/YYYY-MM-DD/<source>.ndjson`, by def
 3. `decision_ended`: it no longer holds, and the memory was right to leave it out.
 4. `told`: the hook passed it to a session. `served` and `searched` show what a tool call returned.
 
-A search or the hook's short list can miss a decision that is there. The repair is to read all pages of `grovememory session what_holds '{"project":"<repository name>"}'`.
+A search or the hook's short list can miss a decision that is there. The repair is to read all pages of `grovememory session what_holds`. Leave the project out: the decision can be filed under another one.
 
 ## Wrong
 
