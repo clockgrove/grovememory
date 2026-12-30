@@ -8,15 +8,29 @@
 [![Node](https://img.shields.io/node/v/@clockgrove/grovememory)](https://www.npmjs.com/package/@clockgrove/grovememory)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**GroveMemory tells your Claude Code sessions what you decided elsewhere and when you changed your mind.**
+**GroveMemory gives your coding agents one memory of what you decided, and of when you changed your mind.**
 
-Tell one session "Hold off publishing till I've looked at the prices." Another session preparing the release can see the hold, quote your words and check whether you've lifted it. You can still ask what the rule was yesterday.
+Tell one session "Hold off publishing till I've looked at the prices." Another session preparing the release sees the hold, can quote your words and knows whether you've lifted it. Nobody has to write it down, and you can still ask what the rule was yesterday.
 
-On the optional phone page, confirm a decision or retire it with a tap. [Run the local demo from source](CONTRIBUTING.md#preview-the-owners-page) with invented data.
+- **It learns from how you already work.** Decisions come from what you type to your agents, with your exact words kept beside each one.
+- **It keeps up when you change your mind.** A new decision replaces the old one, and the history stays.
+- **It speaks up by itself.** Connected sessions get what holds at the start and changes as they work.
+- **It stays yours.** The record is Markdown files on your computer.
+
+## Review it anywhere
+
+The optional web app runs in your own Cloudflare account, on a phone or a computer. Confirm, correct or retire a decision, search everything in force and see how much the memory helps.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/clockgrove/grovememory/main/docs/img/today-dark.png"><img src="https://raw.githubusercontent.com/clockgrove/grovememory/main/docs/img/today-light.png" width="250" alt="Today asks whether the hold on publishing Harbor is still true, with the words it came from"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/clockgrove/grovememory/main/docs/img/decisions-dark.png"><img src="https://raw.githubusercontent.com/clockgrove/grovememory/main/docs/img/decisions-light.png" width="250" alt="Decisions lists what is in force, with project and date"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/clockgrove/grovememory/main/docs/img/score-dark.png"><img src="https://raw.githubusercontent.com/clockgrove/grovememory/main/docs/img/score-light.png" width="250" alt="Score shows 77 out of 100 and the four parts that make it up"></picture>
+
+## Works with
+
+| Agent | Learns your decisions | Tells sessions by itself | Answers when asked |
+| --- | --- | --- | --- |
+| Claude Code | Yes | Yes, with the [plugin](docs/hook.md) | Yes |
+| Any MCP client | | | Yes, over [stdio](docs/tools.md#direct-mcp-access) or [HTTP](docs/server.md) |
 
 ## How well it remembers
 
@@ -33,11 +47,7 @@ It is not first at everything. The full conversation is better at combining fact
 
 ## Quick start
 
-**Before you start**, GroveMemory reads only Claude Code logs, across **all local projects** by default. Connecting a session controls who hears updates. It doesn't limit collection. Even without a server, [hosted models see text](#what-stays-private) and can miss private details.
-
-Budget about **$4.27 per 1,000 new messages** for [reading and name checks](docs/measuring.md#the-list-of-what-holds). The phone page needs a dedicated pairing of **one computer with one server**. The default server adds [about $61-$166 a month](#what-it-costs) before allowances and overages.
-
-Meet the [requirements](#requirements) first. Install the CLI and start interactive setup in a terminal.
+You need [Node.js 26, Claude Code, the GitHub CLI and a model key](#requirements). Install the CLI and run the guided setup in a terminal.
 
 ```sh
 npm install -g @clockgrove/grovememory
@@ -55,7 +65,14 @@ In Claude Code, install the [plugin](https://code.claude.com/docs/en/plugins/ins
 ! grovememory connect on
 ```
 
-In another project session, connect the same way with `! grovememory connect on`. Ask "What did I decide about publishing?" The [server](docs/deploy.md) can wait until you want the phone page, digest or remote tools.
+In another project session, connect the same way with `! grovememory connect on`. Ask "What did I decide about publishing?" Add the [server](docs/deploy.md) whenever you want the web app, a daily digest or tools on another computer.
+
+**Good to know**
+
+- GroveMemory reads the Claude Code logs of **all projects on the computer**. Connecting a session decides who hears updates, not what is read.
+- [Hosted models see your text](#what-stays-private) after known secrets are removed, and private details can slip through.
+- Reading costs about [**$4.27 per 1,000 new messages**](#what-it-costs). The server is optional and adds about $61 to $166 a month.
+- One server serves one computer.
 
 ## Remove
 
@@ -120,7 +137,7 @@ Installation takes a few minutes and about 1.6 GB on disk. You can ignore npm’
 - [Hook](docs/hook.md) · Session updates
 - [Logs](docs/logs.md) · Which messages count
 - [Measurements](docs/measuring.md) · Accuracy and costs
-- [Page](docs/page.md) · Phone access
+- [Web app](docs/page.md) · Review from a phone or a computer
 - [Reading](docs/reading.md#by-itself) · Installation and service
 - [Record](docs/record.md) · Storage and erasure
 - [Redaction](docs/redaction.md) · What can get through

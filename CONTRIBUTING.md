@@ -16,9 +16,9 @@ ONNXRUNTIME_NODE_INSTALL=skip npm install -g "./$archive"
 grovememory setup
 ```
 
-## Preview the owner's page
+## Preview the web app
 
-Follow [Install from source](#install-from-source) through `pnpm install --frozen-lockfile`. Run `node src/page-local.ts` to preview the page with invented data. Use `--data much`, `none` or `stale` to vary the data and `--fail` to make every tap fail.
+Follow [Install from source](#install-from-source) through `pnpm install --frozen-lockfile`. Run `node src/page-local.ts` to preview it with invented data. Use `--data much`, `none` or `stale` to vary the data and `--fail` to make every tap fail.
 
 ## Issues
 

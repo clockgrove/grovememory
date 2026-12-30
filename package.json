@@ -4,7 +4,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "description": "Tells your Claude Code sessions what you decided elsewhere, and when you changed your mind. Quotes your own words, runs on your machine, with an optional phone page on Cloudflare.",
+  "description": "One memory of what you decided, for all your coding-agent sessions. Learns from what you type, keeps up when you change your mind and quotes your own words. Runs on your computer, with an optional web app on Cloudflare.",
   "keywords": [
     "memory",
     "agent-memory",
