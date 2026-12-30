@@ -317,7 +317,8 @@ export function findFormats(text: string): Found[] {
   );
   const found = [...privateLinks, ...opaque(text, spans), ...links.flatMap(inLink)];
   // Nobody says a digest and nothing else, but that is how a key is handed over when one is asked for.
-  const alone = /^\s*(?<value>[\da-f]{32,})\s*$/di.exec(text)?.indices?.groups?.value;
+  const alone = /^\s*(?<value>(?=[a-f]*\d)(?=\d*[a-f])[\da-f]{32,128})\s*$/di.exec(text)?.indices
+    ?.groups?.value;
   if (alone) found.push({ type: "secret", start: alone[0], end: alone[1] });
   for (const [type, pattern, holds] of FORMATS)
     for (const match of text.matchAll(pattern)) {
