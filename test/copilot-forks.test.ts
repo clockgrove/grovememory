@@ -66,6 +66,7 @@ test("Copilot saves each fork segment under its own switch in either order", asy
   await grow(original);
   assert.deepEqual(await saved(), []);
   await grow(branch);
+  assert.equal(await copyIn(path("leaf")), undefined);
   assert.deepEqual(summary(await saved()), expected.slice(0, 2));
   await grow(leaf);
   const messages = await saved();

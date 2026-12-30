@@ -1102,15 +1102,17 @@ function incomingFork(row: Row) {
   );
 }
 
-async function copilotParent(path: string, session: string, message: unknown) {
+// A copied marker names the owner of a segment even when it describes an earlier fork.
+// Only a marker for this session establishes the log's own parent.
+async function copilotParent(path: string, session: string, message: unknown, direct = false) {
   if (typeof message !== "string") return;
-  const match =
-    /^Forked from ".*?" \(([\w-]+)(…|\.\.\.)?\)(?: as ".*" \([\w-]+(?:…|\.\.\.)?\))?\.?$/s.exec(
-      message,
-    );
+  const match = /^Forked from ".*?" \(([\w-]+)(…|\.\.\.)?\)(?: as ".*" \(([^()]+)\))?\.?$/s.exec(
+    message,
+  );
   if (!match || !isSessionId(match[1])) return;
-  const prefix = match[1];
-  if (!match[2]) return prefix === session ? undefined : prefix;
+  const [, prefix, abbreviated, own] = match;
+  if (own && (!isSessionId(own) || (direct && own !== session))) return;
+  if (!abbreviated) return prefix === session || prefix === own ? undefined : prefix;
   const entries = await readdir(dirname(dirname(path)), { withFileTypes: true });
   const ids = entries.filter(
     ({ name }) => name !== session && isSessionId(name) && name.startsWith(prefix),
@@ -1149,7 +1151,7 @@ export async function copiedInto(
   path: string,
 ): Promise<{ copy: CopyOf | undefined; own: boolean }> {
   let copy: CopyOf | undefined;
-  let marker: { message: unknown; until: string } | undefined;
+  let marker: { of: string; until: string } | undefined;
   let pilot: string | undefined;
   let own = false;
   let started = Number.NaN;
@@ -1182,9 +1184,9 @@ export async function copiedInto(
     }
     if (pilot) {
       const time = Date.parse(row?.timestamp);
-      if (incomingFork(row)) {
-        // A nested fork can include an earlier marker in the copied events.
-        marker = { message: row.data.message, until: until ?? row.timestamp };
+      if (row?.type === "session.info" && row.data?.infoType === "fork") {
+        const of = await copilotParent(path, pilot, row.data.message, true);
+        if (of) marker = { of, until: until ?? row.timestamp };
       } else if (time > started) {
         own = true;
         break;
@@ -1201,8 +1203,7 @@ export async function copiedInto(
       copy = { session, of: forkedFrom.sessionId, until: time.toISOString() };
   }
   if (pilot && marker && Number.isFinite(Date.parse(marker.until))) {
-    const of = await copilotParent(path, pilot, marker.message);
-    if (of) copy = { session: pilot, of, until: new Date(marker.until).toISOString() };
+    copy = { session: pilot, of: marker.of, until: new Date(marker.until).toISOString() };
   }
   return { copy, own };
 }

@@ -25,11 +25,16 @@ const prompt = {
   timestamp: at(1),
   data: { content: "Plant plums.", clientTurnId: "first" },
 };
-const marker = (id: string) => ({
+const info = (message: string) => ({
   type: "session.info",
   timestamp: at(2),
-  data: { infoType: "fork", message: `Forked from "Plant plums." (${id}…)` },
+  data: { infoType: "fork", message },
 });
+/** What Copilot writes in a fork, and in its original. A title can hold anything. */
+const marker = (of: string, id: string) =>
+  info(`Forked from "Plant (red) "plums"" (${of}) as "Plant (red) "plums" (fork)" (${id}).`);
+const leaving = (id: string) =>
+  info(`Forked this session into "Plant (red) "plums" (fork)" (${id}).`);
 
 async function garden(t: TestContext, pilot = false) {
   const home = await mkdtemp(join(tmpdir(), "fruit-"));
@@ -57,7 +62,7 @@ async function garden(t: TestContext, pilot = false) {
         id,
         { type: "session.start", timestamp, data: { sessionId: id, context: {} } },
         prompt,
-        ...(of ? [marker(of)] : []),
+        ...(of ? [marker(of, id)] : []),
       );
     const history =
       of && !legacy
@@ -272,9 +277,9 @@ test("Copilot nearest explicit switch follows the last of two fork markers", asy
     "leaf",
     { type: "session.start", timestamp: at(4), data: { sessionId: "leaf", context: {} } },
     prompt,
-    marker("tree"),
+    marker("tree", "twig"),
     next,
-    { ...marker("twig"), timestamp: at(4) },
+    { ...marker("twig", "leaf"), timestamp: at(4) },
   );
   await connect(settings, "tree", false);
   await connect(settings, "twig", true);
@@ -294,12 +299,12 @@ test("Copilot growing forks wait for a local event before saving the parent", as
   });
   assert.equal(await save(), false);
 
-  await append("leaf", prompt, marker("tree"));
+  await append("leaf", prompt, marker("tree", "twig"));
   assert.equal(await save(), false);
   await append(
     "leaf",
     { ...prompt, id: "pear", timestamp: at(3) },
-    { ...marker("twig"), timestamp: at(5) },
+    { ...marker("twig", "leaf"), timestamp: at(5) },
   );
   assert.equal(await save(), false);
   assert.deepEqual(await record.items(), []);
@@ -318,7 +323,7 @@ test("Copilot growing forks wait for a local event before saving the parent", as
 
 test("Copilot stops looking for markers after a newer local event", async (t) => {
   const { path, append } = await garden(t, true);
-  await append("tree", { ...prompt, timestamp: at(2) }, marker("twig"));
+  await append("tree", { ...prompt, timestamp: at(2) }, marker("twig", "tree"));
   await append("twig", prompt);
   assert.equal(await copyIn(path("tree")), undefined);
 });
@@ -401,14 +406,21 @@ test("copied and referenced turns save once and keep their answers", async (t) =
     assert.equal(messages.find((m) => m.text === text)?.answering, "Try the sunny plot 🌱.");
 });
 
-test("fork markers resolve unique ids and reject unsafe or ambiguous parents", async (t) => {
+test("a fork names its original, which is no copy of its forks, and an unsafe id is refused", async (t) => {
   const { start, path, append } = await garden(t, true);
-  await start("twig", "tre");
-  assert.equal((await copyIn(path("twig")))?.of, "tree");
-  await start("trellis");
-  assert.equal(await copyIn(path("twig")), undefined);
-  await append("twig", marker("tree"), marker("../tree"));
-  assert.equal(await copyIn(path("twig")), undefined);
+  const original = async (id: string) => (await copyIn(path(id)))?.of;
+  await start("twig", "tree");
+  await append("tree", leaving("twig"));
+  assert.equal(await original("twig"), "tree");
+  assert.equal(await original("tree"), undefined);
+  // A fork of a fork repeats the rows about both.
+  await append("twig", leaving("bud"));
+  await start("bud", "tree");
+  await append("bud", marker("tree", "twig"), leaving("bud"), marker("twig", "bud"));
+  assert.equal(await original("twig"), "tree");
+  assert.equal(await original("bud"), "twig");
+  await start("leaf", "../tree");
+  assert.equal(await original("leaf"), undefined);
   const codex = await garden(t);
   await codex.start("twig", "../tree", true);
   assert.equal(await copyIn(codex.path("twig")), undefined);
