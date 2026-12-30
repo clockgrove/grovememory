@@ -215,7 +215,7 @@ test("a long paste keeps its opening and a pointer, and the words around it", as
     "a.jsonl",
     typed(`look at this:\n${paste(`first line ${"x".repeat(5000)}`)}\nis it right?`),
     typed(paste("a short one"), { textNotTyped: true }),
-    typed(`${"y".repeat(3999)}\u{1F33B} and more`),
+    typed(`${"y".repeat(1999)}\u{1F33B}${"y".repeat(2000)} and more`),
   );
   const [long, short, unmarked] = await read();
   assert.match(
@@ -224,7 +224,7 @@ test("a long paste keeps its opening and a pointer, and the words around it", as
   );
   assert.equal(long?.pointer, "Claude Code session shed, row u1");
   assert.deepEqual([short?.text, short?.pointer], ["[pasted] a short one", undefined]);
-  assert.match(unmarked?.text ?? "", /^y{3999}\n\[cut from 4010 characters\]$/);
+  assert.match(unmarked?.text ?? "", /^y{1999}\n\[cut from 4010 characters\]\ny{1991} and more$/);
   assert.ok(unmarked?.pointer);
 });
 

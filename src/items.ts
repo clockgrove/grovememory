@@ -82,7 +82,7 @@ const Message = z.strictObject({
   /** The program the session ran in, and the model that said what the message was answering. */
   agent: z.string().optional(),
   model: z.string().optional(),
-  /** Where the whole message is, when `text` is only its opening. */
+  /** Where the whole message is, when `text` is shortened. */
   pointer: z.string().optional(),
 });
 

@@ -5,6 +5,7 @@
  * Nothing leaves here unredacted: the record redacts what `src/save-logs.ts` adds, and `readLogs`
  * needs a step of its own.
  */
+import { type LongMessage, messageText } from "./long-message.ts";
 import { isSessionId } from "./ids.ts";
 import { CopilotLog } from "./copilot-logs.ts";
 import { CodexLog } from "./codex-logs.ts";
@@ -22,7 +23,7 @@ import { type Copy, type Message, projectName } from "./items.ts";
 import { endsLine, markLines, startsLine } from "./lines.ts";
 import type { MemoryRecord } from "./record.ts";
 
-export type NewMessage = Omit<Message, "receivedAt">;
+export type NewMessage = Omit<Message, "receivedAt"> & LongMessage;
 /** Gives the message back with everything private removed, or throws. */
 export type Redact = (message: NewMessage) => Promise<NewMessage>;
 
@@ -103,7 +104,6 @@ type Count = (what: string) => void;
 
 /** How much of a paste and of a message is kept. What it was answering is kept whole: a later step reads options and proposals there. */
 const PASTE = 500;
-const MESSAGE = 4000;
 
 // biome-ignore lint/suspicious/noExplicitAny: a log row has no published shape; every use checks it.
 type Row = any;
@@ -314,7 +314,7 @@ const opening = (text: string, size: number) =>
 interface Words {
   /** Before uploads, pastes and long messages are shortened. */
   typed: string;
-  text: string;
+  body: { text: string } & LongMessage;
   cut: boolean;
   /** False when there is only a picture or a file. */
   any: boolean;
@@ -423,16 +423,13 @@ function wordsOf(content: Row, legacy = false, claude = true): Words {
     : // By parts, so that nothing in a paste can take away where it ends.
       pastes(whole, PASTE, (part) => nameUploads(withoutReminders(part, claude)));
   const { pasted } = read;
-  let { cut } = read;
   const any = pasted || typed.replace(UPLOAD, "").trim() !== "";
-  let text = read.shorter.trim();
-  if (text.length > MESSAGE) {
-    cut = true;
-    text = `${opening(text, MESSAGE)}\n[cut from ${text.length} characters]`;
-  }
   const pictures = blocks.filter((block) => block.type === "image").length;
-  if (pictures) text += `\n[${pictures === 1 ? "picture" : `${pictures} pictures`} attached]`;
-  return { typed, text, cut, any, pasted };
+  const note = pictures
+    ? `\n[${pictures === 1 ? "picture" : `${pictures} pictures`} attached]`
+    : "";
+  const { cut, ...body } = messageText(read.shorter.trim(), note);
+  return { typed, body, cut: read.cut || cut, any, pasted };
 }
 
 /**
@@ -959,7 +956,7 @@ export async function* find(
       const wordsForRow = (content: Row) => {
         if (useOriginal) {
           const original = wordsOf(content, true, !reader);
-          if (useOriginal(base.id, original.text)) return original;
+          if (useOriginal(base.id, original.body.text)) return original;
         }
         return wordsOf(content, false, !reader);
       };
@@ -1072,10 +1069,10 @@ export async function* find(
             count("commands with no words");
             continue;
           }
-          const { typed, text, cut } = wordsForRow(
+          const { typed, cut, body } = wordsForRow(
             `${shell === undefined ? command : "!"} ${words.trim()}`,
           );
-          const message = { id: base.id, text, ...answering, ...(cut && { pointer }) };
+          const message = { id: base.id, ...body, ...answering, ...(cut && { pointer }) };
           const way = shell === undefined ? "command" : "shell";
           const found = await once(message, way, !row.clientPlatform, typed);
           if (found) yield found;
@@ -1087,7 +1084,7 @@ export async function* find(
         continue;
       }
 
-      const { typed, text, cut, any, pasted } = wordsForRow(content);
+      const { typed, cut, any, pasted, body } = wordsForRow(content);
       if (!any) {
         count("pictures or files alone");
         continue;
@@ -1101,7 +1098,7 @@ export async function* find(
       const terminal =
         row.promptSource === "typed" ||
         (row.promptSource === "queued" && !row.queueSkipSlashCommands);
-      const message = { id: base.id, text, ...answering, ...(cut && { pointer }) };
+      const message = { id: base.id, ...body, ...answering, ...(cut && { pointer }) };
       const found = await once(message, queued ? "mid-turn" : "typed", terminal, typed);
       if (found) yield found;
     }
