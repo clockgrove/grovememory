@@ -9,6 +9,7 @@
  * The hook asks this for every session there is, so nothing big is loaded here before it is needed.
  */
 import { shellSession as here } from "./agents.ts";
+import { writeFailure } from "./sandbox.ts";
 import { writeWhole } from "./whole-file.ts";
 import { access, mkdir, readdir, readFile, rm, utimes } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -168,11 +169,11 @@ export async function connected(settings: string) {
   return found;
 }
 
-if (import.meta.main) {
+export async function runConnect(args: string[]) {
   const { GROVEMEMORY_CONFIG_DIR: settings } = process.env;
   try {
     if (!settings) throw new Error("GROVEMEMORY_CONFIG_DIR is not set.");
-    const [what, ...given] = parseArgs({ allowPositionals: true }).positionals;
+    const [what, ...given] = parseArgs({ args, allowPositionals: true }).positionals;
     if (what !== undefined && what !== "on" && what !== "off")
       throw new Error("Use it with `on` or `off` and the ids of sessions, or with nothing.");
     const sessions = given.length ? given : here ? [here] : [];
@@ -187,7 +188,9 @@ if (import.meta.main) {
         console.log((await import("./session-help.ts")).sessionHelp(settings));
     }
   } catch (error) {
-    console.error((error as Error).message);
+    console.error((settings && writeFailure(error, settings)) || (error as Error).message);
     process.exitCode = 1;
   }
 }
+
+if (import.meta.main) await runConnect(process.argv.slice(2));

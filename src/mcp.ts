@@ -71,6 +71,88 @@ const projectArgument = (own: string | undefined) =>
     .describe(
       `your project: the name of its repository, or of its folder when it has none. The answer then has what applies to it, what applies everywhere and what nobody has placed yet. ${own ? `Leave it out for ${own}, and give "${EVERY}" for every project` : "Leave it out for every project"}`,
     );
+/** Also validate session arguments before trying to reach a remote server. */
+export function toolInputs(own?: string) {
+  const project = projectArgument(own);
+  return {
+    what_holds: z.strictObject({
+      project,
+      show: z
+        .enum(["holding", "leaning", "stale", "unsure", "once", "brief"])
+        .default("holding")
+        .describe(
+          "leaning: what the person only leaned to. stale: what lasts until an event, with no word for some days on whether it has happened. unsure: what may be over, with why. once: what they told a session to do that one time. brief: what holds for one `project` now, shortened",
+        ),
+      at: z.iso
+        .datetime({
+          offset: true,
+          error: "Give a date with a time and zone, such as 2031-04-02T17:00:00Z.",
+        })
+        .optional()
+        .describe(
+          "a past time with its zone, such as 2031-04-02T17:00:00Z. Shows what the person had said by then, even if it was recorded later, so not always what a session could have known",
+        ),
+      briefId: z.string().optional().describe("for a later page of a brief, from Next page"),
+      ...paging,
+    }),
+    what_changed: z.strictObject({
+      project,
+      since: z
+        .string()
+        .describe("what follows `Cursor:` in an earlier answer of any of these tools, not a date"),
+      ...paging,
+    }),
+    statement_history: z.strictObject({
+      id: z
+        .string()
+        .describe(
+          "a decision's id, which the other tools give in square brackets: as given there, whole, or its beginning when no other decision begins so",
+        ),
+      format: z
+        .enum(["history", "aidr"])
+        .default("history")
+        .describe(
+          "aidr: one Markdown document in the AIDR 0.1 format, made from the record as it is now",
+        ),
+      ...paging,
+    }),
+    search_memory: z.strictObject({
+      project,
+      query: z.string().trim().min(1).describe("the subject, in plain words"),
+      once: z
+        .boolean()
+        .default(false)
+        .describe("true: also what they told a session to do that one time"),
+    }),
+    add_note: z.strictObject({
+      text: z
+        .string()
+        .trim()
+        .min(1)
+        .describe(
+          `the note; for a relayed one, say who it is from. With the other fields it has to fit in an answer of ${PAGE_CHARACTERS} characters`,
+        ),
+      basis: z
+        .enum(["inferred", "relayed"])
+        .describe("inferred: you concluded it. relayed: someone or something else told you"),
+      session: z.string().trim().min(1).describe("your session's id or name"),
+      model: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe("the model you are, if you were told; leave it out rather than guess"),
+      project: z
+        .string()
+        .refine((name) => name !== EVERY && projectName(name), "Give the project's name.")
+        .optional()
+        .describe(
+          "your project, as for what_holds; leave it out if the note is not about one, as nothing fills it in",
+        ),
+    }),
+  };
+}
+
 /** The arguments that were given. */
 const given = (args: Record<string, string | undefined>) =>
   Object.fromEntries(
@@ -181,6 +263,7 @@ interface ServerOptions {
   session?: string;
   isOn?: () => Promise<boolean>;
   savedProject?: (name: string) => string;
+  explainError?: (error: unknown) => string | undefined;
   saveWords?: (search: string, words: string, at: string) => Promise<void>;
 }
 
@@ -196,13 +279,14 @@ export function createServer({
   isOn,
   savedProject = (name) => name,
   saveWords,
+  explainError,
 }: ServerOptions): McpServer {
   if (own !== undefined && !projectName(own)) throw new Error("Give the project's name.");
   /** The project whose view a call gets. Undefined is every project. */
   const viewed = (asked = own) =>
     asked === undefined || asked === EVERY ? undefined : savedProject(projectName(asked));
   const mine = viewed();
-  const project = projectArgument(mine);
+  const inputs = toolInputs(mine);
   const viewLine = (name: string | undefined) =>
     name === undefined
       ? "View: every project."
@@ -243,6 +327,8 @@ export function createServer({
           why,
           ...(error instanceof RefusedArgument && { tracked: false }),
         });
+        const explanation = explainError?.(error);
+        if (explanation) throw new Error(explanation);
         throw error;
       }
     };
@@ -348,26 +434,7 @@ export function createServer({
       title: "What the person's decisions are",
       description:
         "Every decision of the person you work for that holds, from all their agent sessions: their choices, rules, permissions and holds, and facts about them and their work. Use it when you start work, and before you act on a decision you only remember. Each is one line under a heading for what it applies to: its id, the day they last said it, and a sentence that stands alone, written by the person or a model. One that lasts until an event names that event: once it has happened, the decision is over, unless it is marked DUE. DUE: its event has happened, and what it says to do then is to be done now. The line says what shows the event. It stays until that is shown as done too. IN PLACE: what was chosen has been carried out, so keep it so. ASK FIRST: it may hold you back and it is not sure that it still holds, so keep to it and ask the person. statement_history takes the ids as they are and gives the recorded message, what a decision replaced and what showed how it stands. Not in the list, and counted: orders for one occasion (`show: once`), what the person only leaned to (`show: leaning`), decisions until an event with no word for some days on whether it happened (`show: stale`), and those that may be over (`show: unsure`). Do not go by one of those: ask. `show: brief` gives the same list shortened, to carry through long work: a model joins decisions into lines that name them, so before you act on a line that matters, read its decisions with statement_history. The first brief after a change can take a minute. Give `at` to see what held at a past time. The list is complete over all its pages, so read every page. Give `project` to leave out what is only about other projects. It lacks messages that have not been processed yet, usually the latest ones. The line `Cursor` its head ends with is for what_changed.",
-      inputSchema: z.strictObject({
-        project,
-        show: z
-          .enum(["holding", "leaning", "stale", "unsure", "once", "brief"])
-          .default("holding")
-          .describe(
-            "leaning: what the person only leaned to. stale: what lasts until an event, with no word for some days on whether it has happened. unsure: what may be over, with why. once: what they told a session to do that one time. brief: what holds for one `project` now, shortened",
-          ),
-        at: z.iso
-          .datetime({
-            offset: true,
-            error: "Give a date with a time and zone, such as 2031-04-02T17:00:00Z.",
-          })
-          .optional()
-          .describe(
-            "a past time with its zone, such as 2031-04-02T17:00:00Z. Shows what the person had said by then, even if it was recorded later, so not always what a session could have known",
-          ),
-        briefId: z.string().optional().describe("for a later page of a brief, from Next page"),
-        ...paging,
-      }),
+      inputSchema: inputs.what_holds,
       annotations: readOnly,
     },
     counted("what_holds", async ({ at, project, show, briefId, ...paging }) => {
@@ -403,15 +470,7 @@ export function createServer({
       title: "What changed since you last looked",
       description:
         "Every difference in what holds between an earlier answer and now. Use it to catch up during long work, instead of reading what_holds again. Each entry says whether a decision starts, holds again, ends, has been reworded, has come due, or is not sure any more, and then how it stands now. One can also go stale with nothing new on record. Otherwise it goes by when the record learned something, not when the person said it. A decision that was both recorded and replaced in between is not listed; the one that replaced it is. No entries means that what holds is the same; messages not processed yet are not covered.",
-      inputSchema: z.strictObject({
-        project,
-        since: z
-          .string()
-          .describe(
-            "what follows `Cursor:` in an earlier answer of any of these tools, not a date",
-          ),
-        ...paging,
-      }),
+      inputSchema: inputs.what_changed,
       annotations: readOnly,
     },
     counted("what_changed", async ({ since, project, ...paging }) => {
@@ -433,20 +492,7 @@ export function createServer({
       description:
         "One decision with everything it replaced, narrowed, ended or said again and everything that did so to it, oldest first, each with the recorded message, what they agreed to, what showed how it stands, and which models checked that. Use it when you need to know why something holds or stopped holding, or when the person doubts an entry. Give `format: aidr` for the decision alone as an AI Decision Record. This keeps the original words. To share a decision without swearing, use the folder export. " +
         MARKS,
-      inputSchema: z.strictObject({
-        id: z
-          .string()
-          .describe(
-            "a decision's id, which the other tools give in square brackets: as given there, whole, or its beginning when no other decision begins so",
-          ),
-        format: z
-          .enum(["history", "aidr"])
-          .default("history")
-          .describe(
-            "aidr: one Markdown document in the AIDR 0.1 format, made from the record as it is now",
-          ),
-        ...paging,
-      }),
+      inputSchema: inputs.statement_history,
       annotations: readOnly,
     },
     counted("statement_history", async ({ id, format, ...paging }) =>
@@ -486,14 +532,7 @@ export function createServer({
       description:
         "Finds what the person said on a subject, best match first, including decisions that no longer hold. Each begins with how it stands: `NOW` before the decision that holds in its place, and `before` for what it replaced. Ask the person before you go by one that is unsure or stale. A `MESSAGE` is the recorded message, with what was read from it; statement_history has more on any decision. It also finds notes that sessions saved: a `NOTE` is a session's own words, never the person's, and decides nothing. Use it for a quick look at one subject, or to find an older discussion. It can miss, so never conclude from it that the person said nothing on a subject; what_holds is the complete list. With `project`, what is only about other projects is not searched, and is counted. A best match that is a message with orders for one occasion is shown and marked. Other orders for one occasion are left out and counted unless you give `once`. " +
         MARKS,
-      inputSchema: z.strictObject({
-        project,
-        query: z.string().trim().min(1).describe("the subject, in plain words"),
-        once: z
-          .boolean()
-          .default(false)
-          .describe("true: also what they told a session to do that one time"),
-      }),
+      inputSchema: inputs.search_memory,
       annotations: readOnly,
     },
     counted("search_memory", async ({ query, project, once }, from) => {
@@ -559,32 +598,7 @@ export function createServer({
       title: "Record your own note",
       description:
         "Saves a note under your session's name: something you concluded, or something you were told that is not already in the memory. Do not use it for what the person typed to you; that is recorded without you. Later sessions can find it with search_memory, labelled as your session's own words with its basis. No other tool shows it, so also tell the person anything they need to know. A note is never shown as the person's words, never appears in what_holds, and cannot replace, change or withdraw anything. To change a decision, the person has to say so. A note cannot be edited or erased with these tools, so leave out secrets and personal data.",
-      inputSchema: z.strictObject({
-        text: z
-          .string()
-          .trim()
-          .min(1)
-          .describe(
-            `the note; for a relayed one, say who it is from. With the other fields it has to fit in an answer of ${PAGE_CHARACTERS} characters`,
-          ),
-        basis: z
-          .enum(["inferred", "relayed"])
-          .describe("inferred: you concluded it. relayed: someone or something else told you"),
-        session: z.string().trim().min(1).describe("your session's id or name"),
-        model: z
-          .string()
-          .trim()
-          .min(1)
-          .optional()
-          .describe("the model you are, if you were told; leave it out rather than guess"),
-        project: z
-          .string()
-          .refine((name) => name !== EVERY && projectName(name), "Give the project's name.")
-          .optional()
-          .describe(
-            "your project, as for what_holds; leave it out if the note is not about one, as nothing fills it in",
-          ),
-      }),
+      inputSchema: inputs.add_note,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     counted("add_note", async ({ text, basis, session, model, project }) => {

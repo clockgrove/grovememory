@@ -13,7 +13,8 @@ import { z } from "zod";
 import { momentOf, timeZoneOf } from "./days.ts";
 import { previewHistory, type Estimate } from "./dream.ts";
 import { unknownCodexVersions } from "./check-codex.ts";
-import { agents, type Agent } from "./agents.ts";
+import { checkCodex, installRule, offerRule } from "./codex-rules.ts";
+import { agents, codex, type Agent } from "./agents.ts";
 import { environment, hook, read, save, settings, uninstallFlags } from "./installation.ts";
 import { searchModels } from "./search.ts";
 import { expectedService, LingerError, service } from "./service.ts";
@@ -47,13 +48,14 @@ function questions() {
   });
   input.on("SIGINT", () => input.close());
   const lines = input[Symbol.asyncIterator]();
-  const ask: Ask = async (prompt, secret = false) => {
+  const ask = async (prompt: string, secret = false, optional = false) => {
     hidden = secret;
     process.stdout.write(prompt + " ");
     const line = await lines.next();
     if (secret) console.log();
-    if (line.done || !line.value.trim()) throw new Error("No answer. Run " + repair + " again.");
-    return line.value.trim();
+    const answer = line.done ? "" : line.value.trim();
+    if (!optional && !answer) throw new Error("No answer. Run " + repair + " again.");
+    return answer;
   };
   return { ask, close: () => input.close() };
 }
@@ -237,6 +239,7 @@ export async function setup(check: boolean, models = searchModels) {
   let since = choice.pick({ since: true }).safeParse(previous).data?.since;
   let limit = choice.pick({ limit: true }).safeParse(previous).data?.limit;
   let keyStatus: string;
+  let allowSession = false;
   if (!check) {
     await mkdir(join(homedir(), ".grovememory"), { recursive: true, mode: 0o700 });
     for (const { folder } of installed) await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -255,6 +258,8 @@ export async function setup(check: boolean, models = searchModels) {
           else await save(config, JSON.stringify({ since, limit }) + "\n");
         }
       }
+      if (keyStatus === "ok" && installed.includes(codex))
+        allowSession = await offerRule((prompt) => input.ask(prompt, false, true));
     } finally {
       input.close();
     }
@@ -336,8 +341,13 @@ export async function setup(check: boolean, models = searchModels) {
     }
     report(agent.shortName + " hook", hooksReady);
     if (installLocal && !hooksReady) return stop(hookFix);
-    if (agent.name === "Codex" && hooksReady)
-      console.log("Review and trust the GroveMemory hooks in Codex when prompted.");
+    if (agent === codex) {
+      if (check) await checkCodex(hooksReady);
+      else if (hooksReady) {
+        if (allowSession) await installRule();
+        console.log("Review and trust the GroveMemory hooks in Codex when prompted.");
+      }
+    }
   }
   let serviceReady = false;
   const command =
