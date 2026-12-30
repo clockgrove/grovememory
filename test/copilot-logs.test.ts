@@ -31,7 +31,10 @@ test("the feeder saves only Copilot typing with the preceding reply, project and
       id: `event-${n}`,
       timestamp: time(n),
       type,
-      data: type === "user.message" ? { clientTurnId: "turn-" + n, ...data } : data,
+      data:
+        type === "user.message" && !("delivery" in data)
+          ? { clientTurnId: "turn-" + n, ...data }
+          : data,
       agentId,
     }) + "\n";
   const log = async (sessionId: string, start: object, rows: string) => {
@@ -46,6 +49,9 @@ test("the feeder saves only Copilot typing with the preceding reply, project and
   };
   const first = "Leave the pear trees.";
   const next = "Yes, keep them all.";
+  const queued = "Keep the plums too.";
+  const steering = "Only the red ones.";
+  const question = "Which plums?";
   const reply = "Even the saplings?";
   const main = await log(
     "fruit",
@@ -61,7 +67,12 @@ test("the feeder saves only Copilot typing with the preceding reply, project and
       row(5, "user.message", { content: "Injected.", source: "skill-garden" }) +
       row(6, "user.message", { content: "Continue.", isAutopilotContinuation: true }) +
       row(7, "user.message", { content: "Automatic.", hasSubmittedTask: false }) +
-      row(13, "user.message", { content: "Kickoff.", agentAuthored: true }) +
+      row(16, "user.message", { content: "Kickoff.", agentAuthored: true }) +
+      row(17, "user.message", {
+        content: "Automatic queue.",
+        agentAuthored: true,
+        delivery: "queued",
+      }) +
       row(8, "user.message", { content: "Delegate." }, "child"),
   );
   for (const [id, start] of Object.entries({
@@ -73,19 +84,25 @@ test("the feeder saves only Copilot typing with the preceding reply, project and
       start,
       row(9, "user.message", {
         content: "Cut everything.",
-        ...(id === "prompt" && { clientTurnId: undefined, parentAgentTaskId: "task-script" }),
+        ...(id === "prompt" && {
+          delivery: "idle",
+          agentMode: "interactive",
+          parentAgentTaskId: "task-script",
+        }),
       }),
     );
     assert.deepEqual((await messagesFrom(path, 0)).messages, []);
   }
   await writeFile(
     join(root, "fruit", "other.jsonl"),
-    row(12, "user.message", { content: "Other file." }),
+    row(18, "user.message", { content: "Other file." }),
   );
   assert.equal((await filesOf(liveLogs([]))).length, 3);
   assert.equal((await filesOf([root])).length, 3);
   assert.deepEqual((await messagesFrom(main, 0, { withoutTerminal: true })).messages, []);
-  const { models } = scripted({ writes: { [first]: [], [next]: [] } });
+  const { models } = scripted({
+    writes: { [first]: [], [queued]: [], [steering]: [], [next]: [] },
+  });
   const stop = new AbortController();
   const saved = Promise.withResolvers<void>();
   const record = new MemoryRecord(
@@ -115,7 +132,15 @@ test("the feeder saves only Copilot typing with the preceding reply, project and
     await appendFile(
       main,
       row(10, "session.context_changed", { cwd: garden }) +
-        row(11, "user.message", { content: next, parentAgentTaskId: "task-two", source: "user" }),
+        row(11, "user.message", { content: queued, delivery: "queued", agentMode: "interactive" }) +
+        row(12, "assistant.message", { content: question, model: "garden-model" }) +
+        row(13, "user.message", {
+          content: steering,
+          delivery: "steering",
+          agentMode: "interactive",
+        }) +
+        row(14, "assistant.message", { content: reply, model: "garden-model" }) +
+        row(15, "user.message", { content: next, parentAgentTaskId: "task-two", source: "user" }),
     );
     await running;
   } finally {
@@ -138,7 +163,9 @@ test("the feeder saves only Copilot typing with the preceding reply, project and
     ]),
     [
       [first, "fruit", "copilot", "orchard", time(1), undefined, undefined, undefined],
-      [next, "fruit", "copilot", "garden", time(11), reply, time(2), "garden-model"],
+      [queued, "fruit", "copilot", "garden", time(11), reply, time(2), "garden-model"],
+      [steering, "fruit", "copilot", "garden", time(13), question, time(12), "garden-model"],
+      [next, "fruit", "copilot", "garden", time(15), reply, time(14), "garden-model"],
     ],
   );
 });

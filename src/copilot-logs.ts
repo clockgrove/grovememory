@@ -32,8 +32,8 @@ export class CopilotLog {
       };
     if (
       type !== "user.message" ||
-      // Interactive turns carry a client ID. Background task IDs occur on both kinds.
-      !data.clientTurnId ||
+      // Idle scripted prompts lack a client ID, as do mid-turn corrections.
+      (!data.clientTurnId && data.delivery !== "queued" && data.delivery !== "steering") ||
       data.agentAuthored === true ||
       (data.source !== undefined && data.source !== "user") ||
       data.isAutopilotContinuation ||
