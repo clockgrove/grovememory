@@ -65,6 +65,9 @@ test("a short reply is found by what it answered, and any text by its words", as
   assert.deepEqual(reply?.item, items[0]);
   for (const word of ["walrus", "otter"])
     assert.deepEqual(ids(await index.search(items, word, { limit: 1 })), ["odd"]);
+  // A message quotes what another need not hold, and a pasted one does so hundreds of times.
+  const pasted = `hinges ${'"gate":"shut",'.repeat(400)}`;
+  assert.equal((await index.search(items, pasted)).length, 2);
   await index.close();
 });
 

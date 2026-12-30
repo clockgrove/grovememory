@@ -471,6 +471,9 @@ test("in a record of thousands, every short id finds its decision alone", () => 
   assert.ok(length < 20, `short ids average ${length} characters`);
   // In a new record the agent's name alone would soon begin a second one.
   assert.equal(shortIds(["copilot-1a2b3c4d-d1"])("copilot-1a2b3c4d-d1"), "copilot-1a2b3");
+  // Codex's ids begin with the time, so its first digits would too.
+  const timed = "codex-01a2b3c4-5d6e-7f80-9a1b-2c3d4e5f6071-d1";
+  assert.equal(shortIds([timed])(timed), "codex-01a2b3c4-5d6e");
   // An id that is not in the record is given whole.
   assert.equal(short("claude-none"), "claude-none");
 });

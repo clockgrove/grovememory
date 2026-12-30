@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { home } from "./helpers/setup.ts";
@@ -42,7 +42,10 @@ test("setup detects Codex alone, checks both after Claude joins and removes only
   assert.match(check, /Claude .*not detected/);
   assert.match(check, /Codex hook OK/);
   Object.assign(h.env, { CODEX_SANDBOX_NETWORK_DISABLED: "1" });
+  assert.match(h.setup("", 0, true), /Codex hook OK/);
+  await chmod(h.settings, 0o500);
   assert.match(h.setup("", 1, true), /^Codex's sandbox .*outside the sandbox\.\n$/);
+  await chmod(h.settings, 0o700);
   Object.assign(h.env, { CODEX_SANDBOX_NETWORK_DISABLED: "" });
   delete first.hooks.SessionStart[0].hooks[0].additionalContextLimit;
   await writeFile(file, JSON.stringify(first));

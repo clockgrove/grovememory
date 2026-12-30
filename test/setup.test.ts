@@ -416,7 +416,7 @@ test("setup 1 distinguishes refused keys from unreachable providers", async (t) 
   await writeFile(file, "sk-or-refused\n");
   assert.match(h.setup("", 1, true), /openrouter-key refused/);
   assert.equal(await text(file), "sk-or-refused\n");
-  assert.match(h.setup("sk-or-replaced\n"), /Ready/);
+  assert.match(h.setup("sk-or-replaced\n"), /Ready\. Run/);
   assert.equal(await text(file), "sk-or-replaced\n");
 });
 

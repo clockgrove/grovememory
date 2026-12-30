@@ -16,6 +16,7 @@ import { unknownCodexVersions } from "./check-codex.ts";
 import { checkCodex, installRule, offerRule, trusted } from "./codex-rules.ts";
 import { agents, codex, type Agent } from "./agents.ts";
 import { environment, hook, read, save, settings, uninstallFlags } from "./installation.ts";
+import { writable } from "./sandbox.ts";
 import { searchModels } from "./search.ts";
 import { expectedService, LingerError, service } from "./service.ts";
 
@@ -162,7 +163,8 @@ async function history(ask: Ask, roots: string[]) {
 }
 
 export async function setup(check: boolean, models = searchModels) {
-  if (check && process.env.CODEX_SANDBOX_NETWORK_DISABLED) {
+  // Codex sets the variable outside its sandbox too, where the settings can be written.
+  if (check && process.env.CODEX_SANDBOX_NETWORK_DISABLED && !(await writable(settings))) {
     console.error(
       "Codex's sandbox hides the service and the GitHub sign-in. Run the same command outside the sandbox.",
     );
@@ -335,11 +337,12 @@ export async function setup(check: boolean, models = searchModels) {
   report("Search models", !!ready, repair, "are missing or invalid");
   if (installLocal && !ready) return stop(modelFix);
   let codexTrusts = true;
+  let changed = false;
   for (const agent of installed) {
     let hooksReady = false;
     const hookFix = "Check the JSON and permissions of " + agent.label;
     try {
-      if (installLocal) await hook(agent, "install", roots);
+      if (installLocal && !(await hook(agent, "install", roots))) changed = true;
       hooksReady = await hook(agent, "check", roots);
     } catch {
       if (check) console.error(hookFix + ".");
@@ -386,9 +389,9 @@ export async function setup(check: boolean, models = searchModels) {
   if (ok)
     console.log(
       (codexTrusts ? "Ready." : "Ready, but not in Codex until you trust the hooks there.") +
-        (check
-          ? ""
-          : " Quit and reopen every agent that is open now. It hears nothing until then.") +
+        (changed
+          ? " Quit and reopen every agent that is open now. It hears nothing until then."
+          : "") +
         " Run grovememory connect on in your agent session.",
     );
   return ok;

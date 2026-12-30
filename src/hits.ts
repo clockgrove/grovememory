@@ -124,7 +124,8 @@ export async function searchHits(
 ) {
   const filtered = kept.size <= FILTERED;
   const query = {
-    words,
+    // GroveIndex finds only what holds each quoted phrase. A message quotes what need not be there.
+    words: words.replace(/["“”„‟«»]/g, " "),
     limit: filtered && !onceMessages?.size ? limit : MOST,
     ...(filtered && { filter: [{ field: "id", op: "in" as const, value: [...kept.keys()] }] }),
   };

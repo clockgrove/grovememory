@@ -101,7 +101,7 @@ const FORMATS: [Found["type"], RegExp, ((value: string) => boolean)?][] = [
     "secret",
     /(?<=hooks\.slack\.com\/services\/|discord(?:app)?\.com\/api\/webhooks\/)[\w/-]{20,}/g,
   ],
-  ["secret", /(?<=:\/\/\S*[?&~;,/](?:hmac|sig)=)[\w%-]{16,}/g],
+  ["secret", /(?<=:\/\/\S*?[?&~;,/](?:hmac|sig)=)[\w%-]{16,}/g],
   ["secret", /\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/g],
   // By the place it stands in
   ["secret", /:\/\/[^\s:@/]{0,64}:(?<value>[^\s@/]{3,})@/g, (value) => !isStandIn(value)],
@@ -124,7 +124,7 @@ const FORMATS: [Found["type"], RegExp, ((value: string) => boolean)?][] = [
   [
     "email",
     new RegExp(
-      String.raw`(?<![\p{L}\p{M}\p{N}_.%+-]|:\/\/[^\s/?]*)(?!git@|no-?reply@)[\p{L}\p{M}\p{N}_.%+-]+@(?!\d+\.\d+\.)[\p{L}\p{M}\p{N}-]+(?:\.${LABEL})*\.${TOP}`,
+      String.raw`(?<![\p{L}\p{M}\p{N}_.%+-])(?!git@|no-?reply@)[\p{L}\p{M}\p{N}_.%+-]+@(?<!:\/\/[^\s/?]{0,1000})(?!\d+\.\d+\.)[\p{L}\p{M}\p{N}-]+(?:\.${LABEL})*\.${TOP}`,
       "gu",
     ),
   ],
