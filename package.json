@@ -39,7 +39,7 @@
     "prepack": "node scripts/pack.ts"
   },
   "dependencies": {
-    "@clockgrove/groveindex": "1.5.1",
+    "@clockgrove/groveindex": "1.6.0",
     "@fontsource-variable/familjen-grotesk": "5.3.1",
     "@fontsource-variable/geist-mono": "5.3.1",
     "@modelcontextprotocol/sdk": "1.32.3",
