@@ -140,6 +140,7 @@ test("script reread withdraws words and decisions and restores both replaced and
     saidAt: late.saidAt,
     text: "Use pine for the gate.",
   });
+  await record.finishChanges();
   const before = await record.items();
   const held = (items: typeof before) =>
     heldEntries(items)

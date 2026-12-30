@@ -91,7 +91,7 @@ export type Changing = {
   (item: Item, record: MemoryRecord, again: boolean): (isWritten: boolean) => void;
   /** Invalidate a copy even when only the erased id can be read. */
   removing?: (id: string, record: MemoryRecord) => (isWritten: boolean) => void;
-  /** Wait for background copies to finish after erasure or repeat redaction. */
+  /** Wait for background copies to finish after a batch of changes. */
   over?: () => Promise<void>;
 };
 
@@ -177,6 +177,11 @@ export class MemoryRecord {
     });
   }
 
+  /** Wait for background copies made from this record's writes. */
+  async finishChanges(): Promise<void> {
+    await this.#changing?.over?.();
+  }
+
   /** Made once, only when claiming a server. A rejected record stays untouched. */
   async syncId(claim = false): Promise<string | undefined> {
     const saved = await this.#storage.read("record-id");
@@ -225,7 +230,7 @@ export class MemoryRecord {
       await this.#remove(id, path);
       changed?.(true);
     }
-    await this.#changing?.over?.();
+    await this.finishChanges();
     this.#swept = erased.length;
   }
 
@@ -342,7 +347,7 @@ export class MemoryRecord {
     // It may have been erased meanwhile, by a process that did not see it here yet.
     if (!(await this.#isErased(whole))) return whole;
     await this.#erase(whole);
-    await this.#changing?.over?.();
+    await this.finishChanges();
     return undefined;
   }
 
@@ -356,7 +361,7 @@ export class MemoryRecord {
     try {
       return await this.#redo(items);
     } finally {
-      await this.#changing?.over?.();
+      await this.finishChanges();
     }
   }
 

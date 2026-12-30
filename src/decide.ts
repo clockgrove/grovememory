@@ -138,28 +138,35 @@ export async function writeDecisions(
   models: Models,
   { readers = READERS, progress = new Progress(), feeder, selected }: Options = {},
 ): Promise<void> {
-  let items = await record.items();
-  if (selected) return read(items, record, search, models, { readers, progress, selected });
-  const run = (live?: ReadonlySet<string>) =>
-    read(items, record, search, models, { readers, progress, feeder }, live);
-  // The message keeps its priority through retries and restarts. Any saved
-  // reading, including a provisional one, completes that first turn.
-  const fresh = feeder ? unread(items).filter((one) => one.live) : [];
-  if (feeder && fresh.length) {
-    const arrivals = new Set(fresh.map(({ id }) => id));
-    const settled = new Set(
-      items.flatMap((one) => (one.kind === "reading" && !isLive(one) ? [one.message] : [])),
-    );
-    const backlog = items.some(
-      (one) => one.kind === "message" && !arrivals.has(one.id) && !settled.has(one.id),
-    );
-    if (feeder.savingHistory || backlog) {
-      await run(arrivals);
-      if (feeder.savingHistory || progress.ending?.aborted) return;
-      items = await record.items();
+  try {
+    let items = await record.items();
+    if (selected) {
+      await read(items, record, search, models, { readers, progress, selected });
+      return;
     }
+    const run = (live?: ReadonlySet<string>) =>
+      read(items, record, search, models, { readers, progress, feeder }, live);
+    // The message keeps its priority through retries and restarts. Any saved
+    // reading, including a provisional one, completes that first turn.
+    const fresh = feeder ? unread(items).filter((one) => one.live) : [];
+    if (feeder && fresh.length) {
+      const arrivals = new Set(fresh.map(({ id }) => id));
+      const settled = new Set(
+        items.flatMap((one) => (one.kind === "reading" && !isLive(one) ? [one.message] : [])),
+      );
+      const backlog = items.some(
+        (one) => one.kind === "message" && !arrivals.has(one.id) && !settled.has(one.id),
+      );
+      if (feeder.savingHistory || backlog) {
+        await run(arrivals);
+        if (feeder.savingHistory || progress.ending?.aborted) return;
+        items = await record.items();
+      }
+    }
+    if (!feeder?.savingHistory && !progress.ending?.aborted) await run();
+  } finally {
+    await record.finishChanges();
   }
-  if (!feeder?.savingHistory && !progress.ending?.aborted) await run();
 }
 
 async function read(

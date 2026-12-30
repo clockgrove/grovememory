@@ -58,18 +58,22 @@ export async function reread(
     print({ scripts, estimatedUsd: 0 });
     if (values.apply) {
       await source.finishErasing();
-      for (const message of scripts) {
-        if (excluded.has(message)) continue;
-        const hash = createHash("sha256").update(message).digest("hex");
-        await source.add({
-          id: `not-mine-${hash.slice(0, 32)}`,
-          kind: "reading",
-          message,
-          by: SCRIPT,
-          decisions: [],
-          text: "",
-          saidAt: new Date().toISOString(),
-        });
+      try {
+        for (const message of scripts) {
+          if (excluded.has(message)) continue;
+          const hash = createHash("sha256").update(message).digest("hex");
+          await source.add({
+            id: `not-mine-${hash.slice(0, 32)}`,
+            kind: "reading",
+            message,
+            by: SCRIPT,
+            decisions: [],
+            text: "",
+            saidAt: new Date().toISOString(),
+          });
+        }
+      } finally {
+        await source.finishChanges();
       }
     }
     if (!selected.length) return;
