@@ -756,6 +756,31 @@ test("dialog preserves commas in the free answer after a choice", async () => {
   assert.deepEqual(await texts(), ["[picked] Docs\nleave the trim, please, as it is"]);
 });
 
+test("redacting again keeps a saved opening of 4000 units", async () => {
+  const { redactAgain } = await import("../src/redact-again.ts");
+  const text = "a".repeat(3000) + " Keep the elm. " + "b".repeat(2100);
+  await log("a.jsonl", typed(text));
+  const [message] = await read();
+  assert.ok(message);
+  const old = text.slice(0, 4000) + `\n[cut from ${text.length} characters]`;
+  const record = recordHere();
+  // The earlier reader had no extra context for a second cut.
+  await record.add({ ...structuredClone(message), text: old });
+  assert.deepEqual(await saved(), [old]);
+  assert.deepEqual(await redactAgain(record, [dir], dir), { changed: 0, failures: {} });
+  assert.deepEqual(await saved(), [old]);
+  const changed = new MemoryRecord(
+    new LocalFolder(join(dir, "record")),
+    testRedactor({ remove: ["elm"] }),
+  );
+  assert.deepEqual(await redactAgain(changed, [dir], dir), { changed: 1, failures: {} });
+  assert.deepEqual(await redactAgain(changed, [dir], dir), { changed: 0, failures: {} });
+  assert.deepEqual(
+    (await saved()).map((s) => s.replace(/\[private:[a-f0-9]{10}\]/, "elm")),
+    [old],
+  );
+});
+
 test("redacting again preserves old and new paste and dialog layouts", async () => {
   const { redactAgain } = await import("../src/redact-again.ts");
   const raw = 'use this <pasted_content id="a">oak\nand elm</pasted_content id="a">';

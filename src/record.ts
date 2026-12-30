@@ -489,8 +489,8 @@ export class MemoryRecord {
     const fromRecord = WRITTEN_FROM_THE_RECORD.includes(item.kind) && named.length === ids.length;
     // The list or the models may see now what they missed in the record, so `redo` reads all.
     const readNames = known !== undefined || !fromRecord;
-    const redacted = await redactMessage(source ?? item, open, (fields) =>
-      this.#redactor.redact(fields, { readNames, known: mine }),
+    const redacted = await redactMessage(source ?? item, open, (fields, formats) =>
+      this.#redactor.redact(fields, { readNames, known: mine, formats }),
     );
     const next = new Map(open.map((text, at) => [text, redacted[at] ?? ""]));
     if (item.kind === "extract") {

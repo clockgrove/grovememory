@@ -123,7 +123,11 @@ export class Redactor {
    */
   async redact(
     texts: readonly string[],
-    { readNames = true, known = new Map<string, string>() } = {},
+    {
+      readNames = true,
+      known = new Map<string, string>(),
+      formats = new Map<number, Found[]>(),
+    } = {},
   ): Promise<string[]> {
     const { key, keep, phrases, remove, names } = await this.#settings();
     /** The placeholder of a value, or nothing when the list keeps it. */
@@ -134,12 +138,12 @@ export class Redactor {
       return undefined;
     };
 
-    let done = texts.map((text) => {
+    let done = texts.map((text, index) => {
       let [out, last] = ["", 0];
       const before = [...text.matchAll(new RegExp(PLACEHOLDER, "g"))];
       const isDone = (start: number, end: number) =>
         before.some((match) => start < match.index + match[0].length && end > match.index);
-      for (const { type, start, end } of findFormats(text)) {
+      for (const { type, start, end } of formats.get(index) ?? findFormats(text)) {
         const value = text.slice(start, end);
         const placeholder = isDone(start, end) ? undefined : mark(type, value);
         if (!placeholder) continue;

@@ -5,7 +5,7 @@
  * Nothing leaves here unredacted: the record redacts what `src/save-logs.ts` adds, and `readLogs`
  * needs a step of its own.
  */
-import { type LongMessage, messageText } from "./long-message.ts";
+import { type LongMessage, messageText, opening } from "./long-message.ts";
 import { isSessionId } from "./ids.ts";
 import { CopilotLog } from "./copilot-logs.ts";
 import { CodexLog } from "./codex-logs.ts";
@@ -306,11 +306,6 @@ async function repositoryAt(folder: string): Promise<string | undefined> {
   return from === homedir() ? undefined : from;
 }
 
-// A cut never leaves half of a character that takes two units. It is copied, as a slice would keep all
-// that it was cut from in memory for as long as itself.
-const opening = (text: string, size: number) =>
-  Buffer.from(text.slice(0, size).replace(/[\uD800-\uDBFF]$/, "")).toString();
-
 interface Words {
   /** Before uploads, pastes and long messages are shortened. */
   typed: string;
@@ -410,7 +405,12 @@ const withoutReminders = (text: string, claude: boolean) =>
 const nameUploads = (text: string) => text.replace(UPLOAD, "[file attached: $1]");
 
 /** The words of a message, with each picture and file named and a long paste cut to its opening. */
-function wordsOf(content: Row, legacy = false, claude = true): Words {
+function wordsOf(
+  content: Row,
+  legacy = false,
+  claude = true,
+  matchesSaved?: (text: string) => boolean,
+): Words {
   const blocks: Row[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
   const whole = blocks
     .filter((block) => block.type === "text")
@@ -428,7 +428,7 @@ function wordsOf(content: Row, legacy = false, claude = true): Words {
   const note = pictures
     ? `\n[${pictures === 1 ? "picture" : `${pictures} pictures`} attached]`
     : "";
-  const { cut, ...body } = messageText(read.shorter.trim(), note);
+  const { cut, ...body } = messageText(read.shorter.trim(), note, matchesSaved);
   return { typed, body, cut: read.cut || cut, any, pasted };
 }
 
@@ -954,11 +954,12 @@ export async function* find(
         agent,
       } as const;
       const wordsForRow = (content: Row) => {
-        if (useOriginal) {
-          const original = wordsOf(content, true, !reader);
-          if (useOriginal(base.id, original.body.text)) return original;
+        const matches = useOriginal && ((text: string) => useOriginal(base.id, text));
+        if (matches) {
+          const original = wordsOf(content, true, !reader, matches);
+          if (matches(original.body.text)) return original;
         }
-        return wordsOf(content, false, !reader);
+        return wordsOf(content, false, !reader, matches);
       };
       const pointer: string = reader ? row.pointer : `Claude Code session ${session}, row ${uuid}`;
       /** Undefined for a copy, in a resumed or forked session, of a message already found. */

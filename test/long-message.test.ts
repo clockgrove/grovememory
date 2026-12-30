@@ -15,6 +15,7 @@ async function logged(
   text: string,
   agent: "claude-code" | "codex" | "copilot" = "claude-code",
   names: string[] = [],
+  remove: string[] = [],
 ) {
   const root = await mkdtemp(join(tmpdir(), "gate-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -65,7 +66,7 @@ async function logged(
   const [message] = messages;
   assert.ok(message);
   assert.equal(message.agent, agent);
-  const redactor = testRedactor({ names });
+  const redactor = testRedactor({ names, remove });
   const record = new MemoryRecord(new LocalFolder(join(root, "record")), redactor);
   return {
     news: async () => (await handOver(messages, redactor)).text,
@@ -144,5 +145,29 @@ test("unchanged text and no pointer through 4000 units", async (t) => {
     const saved = await (await logged(t, text)).save();
     assert.equal(saved.text, text);
     assert.equal(saved.pointer, undefined);
+  }
+});
+
+test("shrinking secrets never expose the outer edges of name context", async (t) => {
+  const person = "Quill Fernwood";
+  const key = "-----BEGIN PRIVATE KEY-----" + "z".repeat(1650) + "-----END PRIVATE KEY-----";
+  const left = (first + "\n" + key + "\n").padEnd(2294, "x") + " ";
+  const right = " " + ("\n" + key + "\n" + last).padStart(2293, "y");
+  const text = left + person + " middle " + person + right;
+  const log = await logged(t, text, "codex", [], [person]);
+  for (const result of [(await log.save()).text, await log.news()]) {
+    assert.ok(result.includes(first) && result.includes(last));
+    assert.equal(result.match(/\[secret:[a-f0-9]{10}\]/g)?.length, 2);
+    assert.doesNotMatch(result, /Quill|rnwood/);
+  }
+});
+
+test("a distant label still protects a credential inside the retained end", async (t) => {
+  const edge = "x".repeat(1900);
+  const text = "m".repeat(3500) + " password=" + " ".repeat(700) + "acorn7hazelnut " + edge;
+  const log = await logged(t, text, "copilot");
+  for (const result of [(await log.save()).text, await log.news()]) {
+    assert.doesNotMatch(result, /acorn|hazelnut/);
+    assert.match(result, /\[secret:[a-f0-9]{10}\] x{1900}/);
   }
 });

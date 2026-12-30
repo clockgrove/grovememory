@@ -1,4 +1,4 @@
-import { findFormats } from "./formats.ts";
+import { findFormats, type Found } from "./formats.ts";
 import { lineStart, startsLine } from "./lines.ts";
 import { NAME_OVERLAP } from "./names.ts";
 import { PLACEHOLDER } from "./redact.ts";
@@ -6,10 +6,15 @@ import { PLACEHOLDER } from "./redact.ts";
 const HALF = 2000;
 const MARK = "[pasted] ";
 
+interface Part {
+  text: string;
+  formats?: Found[];
+}
+
 // Only on the way from a log to redaction. Object spreads keep it, JSON and the item schema don't.
 const original = Symbol("around the message cuts");
 export interface LongMessage {
-  [original]?: { length: number; pictures: string; parts: string[] };
+  [original]?: { length: number; pictures: string; parts: Part[] };
 }
 
 function tail(text: string, from: number) {
@@ -22,9 +27,10 @@ function tail(text: string, from: number) {
   return mark + text.slice(from).replace(/^[\uDC00-\uDFFF]/, "");
 }
 
-function head(text: string, until: number) {
-  return text.slice(0, until).replace(/[\uD800-\uDBFF]$/, "");
-}
+// A cut never leaves half of a character that takes two units. It is copied, as a slice would keep all
+// that it was cut from in memory for as long as itself.
+export const opening = (text: string, size: number) =>
+  Buffer.from(text.slice(0, size).replace(/[\uD800-\uDBFF]$/, "")).toString();
 
 function outsidePlaceholder(text: string, cut: number, side: "left" | "right") {
   for (const match of text.matchAll(new RegExp(PLACEHOLDER, "g"))) {
@@ -34,14 +40,24 @@ function outsidePlaceholder(text: string, cut: number, side: "left" | "right") {
   return cut;
 }
 
-function ends(length: number, first: string, last?: string) {
+function ends(length: number, parts: Part[], first: string, last?: string) {
+  // Replacements can shrink either end. Never spend the name finder's overlap
+  // on output, even when the remaining text would fit in full.
+  const reserve = (part?: Part) => Math.max(0, (part?.text.length ?? 0) - HALF);
   const end = last ?? first;
   const middle = last === undefined ? Math.ceil(first.length / 2) : first.length;
-  const right = Math.max(0, end.length - HALF, last === undefined ? middle : 0);
+  const right = Math.max(0, end.length - HALF, last === undefined ? middle : reserve(parts[1]));
   const kept = tail(end, outsidePlaceholder(end, right, "right"));
-  const left = Math.min(HALF, middle, 2 * HALF - kept.length);
+  const left = Math.max(
+    0,
+    Math.min(
+      HALF,
+      last === undefined ? middle : first.length - reserve(parts[0]),
+      2 * HALF - kept.length,
+    ),
+  );
   return (
-    head(first, outsidePlaceholder(first, left, "left")) +
+    opening(first, outsidePlaceholder(first, left, "left")) +
     `\n[cut from ${length} characters]\n` +
     kept
   );
@@ -49,25 +65,46 @@ function ends(length: number, first: string, last?: string) {
 
 /** Give the name finder its usual overlap at each cut. Check formats on the whole
  * message first, as even a key block longer than that overlap must disappear. */
-function aroundCuts(body: string) {
+function aroundCuts(body: string): Part[] {
   let left = HALF + NAME_OVERLAP;
   let right = body.length - left;
-  if (right <= left) return [Buffer.from(body).toString()];
-  for (const { start, end } of findFormats(body)) {
+  if (right <= left) return [{ text: Buffer.from(body).toString() }];
+  const formats = findFormats(body);
+  for (const { start, end } of formats) {
     // Even a short value can depend on a label far away in the discarded middle.
     if (start < left && end > HALF) left = start;
     if (start < body.length - HALF && end > right) right = end;
   }
   // Copy both slices so queued messages don't retain the omitted middle.
-  return [head(body, left), tail(body, right)].map((part) => Buffer.from(part).toString());
+  const first = opening(body, left);
+  const last = Buffer.from(tail(body, right)).toString();
+  // Account for a restored paste mark or a dropped surrogate in the tail.
+  const offset = body.length - last.length;
+  return [
+    { text: first, formats: formats.filter(({ end }) => end <= first.length) },
+    {
+      text: last,
+      formats: formats
+        .filter(({ start }) => start >= right)
+        .map(({ type, start, end }) => ({ type, start: start - offset, end: end - offset })),
+    },
+  ];
 }
 
-export function messageText(body: string, pictures: string) {
+export function messageText(
+  body: string,
+  pictures: string,
+  matchesSaved?: (text: string) => boolean,
+) {
   const length = body.length;
   if (length <= 2 * HALF) return { text: body + pictures, cut: false };
+  if (matchesSaved) {
+    const text = opening(body, 2 * HALF) + `\n[cut from ${length} characters]` + pictures;
+    if (matchesSaved(text)) return { text, cut: true };
+  }
   const parts = aroundCuts(body);
   return {
-    text: ends(length, parts[0] ?? "", parts[1]) + pictures,
+    text: ends(length, parts, parts[0]?.text ?? "", parts[1]?.text) + pictures,
     cut: true,
     [original]: { length, pictures, parts },
   };
@@ -77,13 +114,18 @@ export function messageText(body: string, pictures: string) {
 export async function redactMessage(
   message: { text: string } & LongMessage,
   fields: string[],
-  redact: (fields: string[]) => Promise<string[]>,
+  redact: (fields: string[], formats?: Map<number, Found[]>) => Promise<string[]>,
 ) {
   const full = message[original];
   const at = full ? fields.indexOf(message.text) : -1;
   if (!full || at < 0) return redact(fields);
-  const safe = await redact(fields.toSpliced(at, 1, ...full.parts));
+  const formats = new Map<number, Found[]>();
+  const texts = full.parts.map(({ text, formats: found }, index) => {
+    if (found) formats.set(at + index, found);
+    return text;
+  });
+  const safe = await redact(fields.toSpliced(at, 1, ...texts), formats);
   const [first = "", last] = safe.splice(at, full.parts.length);
-  safe.splice(at, 0, ends(full.length, first, last) + full.pictures);
+  safe.splice(at, 0, ends(full.length, full.parts, first, last) + full.pictures);
   return safe;
 }

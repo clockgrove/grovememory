@@ -151,7 +151,7 @@ export async function handOver(
     const [words = "", name, before] = await redactMessage(
       message,
       [message.text, title, answering],
-      (fields) => redactor.redact(fields, { readNames: false }),
+      (fields, formats) => redactor.redact(fields, { readNames: false, formats }),
     );
     const rendered = await shown(nameOf(id), {
       ...message,
