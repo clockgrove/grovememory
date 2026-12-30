@@ -195,6 +195,35 @@ test("Codex edits reference history without creating an origin", async (t) => {
   assert.equal(await sessionOfLog(path("tree_edit")), "tree");
 });
 
+test("Codex fork edits preserve the original shared cutoff", async (t) => {
+  const { path, start, append } = await garden(t);
+  await start("twig", "tree");
+  await append("tree", turn(3), ask(3, "Move the fence."));
+  await append("twig", turn(4), ask(4, "Where?"), answer(4, "By the gate."));
+  for (const [id, previous, rollout, day] of [
+    ["twig_first", "twig", "twig", 5],
+    ["twig_second", "twig_first", "first", 6],
+  ] as const) {
+    await append(
+      id,
+      {
+        type: "session_meta",
+        timestamp: at(day),
+        payload: {
+          id: "twig",
+          source: "cli",
+          timestamp: at(day),
+          forked_from_id: "tree",
+          history_base: { thread_id: rollout, end_byte_offset: (await stat(path(previous))).size },
+        },
+      },
+      turn(day),
+      ask(day, "How wide?"),
+    );
+    assert.deepEqual(await copyIn(path(id)), { session: "twig", of: "tree", until: at(1) });
+  }
+});
+
 test("Codex follows the edited rollout for a fork reply", async (t) => {
   const { path, append, logs } = await garden(t);
   await append(

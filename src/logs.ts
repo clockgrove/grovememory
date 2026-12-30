@@ -569,7 +569,7 @@ export async function parentLog(path: string, session: string, files?: string[])
     const name = session + ".jsonl";
     return files ? files.find((file) => basename(file) === name) : join(folder, name);
   }
-  return rolloutFile(path, session, { files });
+  return (await rolloutFile(path, session, { files }))?.path;
 }
 
 // A history position names a rollout. After an edit its name ends in <session>_<rollout>.
@@ -592,19 +592,28 @@ async function rolloutFile(
       continue;
     const reader = await readerAt(candidate);
     if (!(reader instanceof CodexLog) || !isSessionId(reader.session)) continue;
-    if (reader.session === id && name.endsWith("-" + id)) return candidate;
-    if (history && name.endsWith("-" + reader.session + "_" + id)) return candidate;
+    if (reader.session === id && name.endsWith("-" + id)) return { path: candidate, reader };
+    if (history && name.endsWith("-" + reader.session + "_" + id))
+      return { path: candidate, reader };
   }
 }
 
-/** Replay only the shared prefix into the answer reader. Never yield its prompts. */
-async function inheritedReply(path: string, reader: CodexLog, allows?: LogOptions["allows"]) {
+async function* rolloutHistory(path: string, reader: CodexLog) {
   const seen = new Set<string>();
   while (reader.history && !seen.has(reader.history.rollout)) {
     const { rollout, end } = reader.history;
     seen.add(rollout);
     const parent = await rolloutFile(path, rollout, { history: true });
     if (!parent) return;
+    yield { ...parent, end };
+    path = parent.path;
+    reader = parent.reader;
+  }
+}
+
+/** Replay only the shared prefix into the answer reader. Never yield its prompts. */
+async function inheritedReply(path: string, reader: CodexLog, allows?: LogOptions["allows"]) {
+  for await (const { path: parent, end } of rolloutHistory(path, reader)) {
     let original: CodexLog | undefined;
     let prompted = false;
     for await (const part of lines(parent, 0)) {
@@ -623,8 +632,6 @@ async function inheritedReply(path: string, reader: CodexLog, allows?: LogOption
       if (part.end === end) break;
     }
     if (!original || prompted || original.lastReply) return original?.lastReply;
-    reader = original;
-    path = parent;
   }
 }
 
@@ -1035,12 +1042,15 @@ async function copilotParent(path: string, session: string, message: unknown) {
   return ids.length === 1 && ids[0]?.isDirectory() ? ids[0].name : undefined;
 }
 
-// Start near the boundary so finding the shared time rarely needs the whole rollout.
 async function sharedTime(path: string, reader: CodexLog) {
-  if (!reader.history) return;
-  const { rollout, end } = reader.history;
-  const parent = await rolloutFile(path, rollout, { history: true });
-  if (!parent) return;
+  for await (const parent of rolloutHistory(path, reader)) {
+    // Edits point back into the fork itself until we reach the original session.
+    if (parent.reader.session !== reader.session) return timeAt(parent.path, parent.end);
+  }
+}
+
+// Start near the boundary so finding the shared time rarely needs the whole rollout.
+async function timeAt(parent: string, end: number) {
   for (let size = 4096; ; size *= 2) {
     const start = Math.max(0, end - size);
     for await (const part of lines(parent, start)) {
