@@ -646,9 +646,22 @@ async function* rows(
 ) {
   let reader = start ? await readerAt(path) : undefined;
   let firstPrompt = !start;
+  const segment: { row: Row; end: number; reader: CopilotLog; initial: boolean }[] = [];
+  let sawSegmentStart = start === 0;
+  let local = false;
+  let older = false;
+  let complete = from;
   let pending: { row: Row; end: number; reader: CodexLog } | undefined;
   for await (const { line, end, whole } of lines(path, start)) {
-    if (whole) reached(end);
+    // A scan can stop between copied prompts and the marker that names their owner.
+    if (!segment.length && complete > from) {
+      reached(complete);
+      complete = from;
+    }
+    if (whole) {
+      if (reader instanceof CopilotLog && !local) complete = end;
+      else reached(end);
+    }
     if (!line.trim()) continue;
     let row: Row;
     try {
@@ -659,8 +672,53 @@ async function* rows(
     }
     if (row === null || typeof row !== "object" || row.isSidechain) continue;
     reader ??= readerFor(row);
+    const offset = reader ? end - Buffer.byteLength(line) - Number(whole) : 0;
+    if (reader instanceof CopilotLog && reader.session && !local) {
+      if (forkNotice(row)) {
+        const message = row.data.message;
+        if (typeof message !== "string" || !message.startsWith("Forked from ")) continue;
+        const marker = copilotFork(message);
+        if (marker && marker.of !== reader.session) {
+          const sessionId = marker.of;
+          const parent = segment.some((item) => item.initial && item.row.type === "user")
+            ? await copilotHeader(path, sessionId)
+            : undefined;
+          for (const item of segment) {
+            item.row.forkedFrom = { sessionId };
+            item.row.sessionId = sessionId;
+            if (parent && item.initial) item.row.cwd = parent.initialCwd;
+            yield item;
+          }
+        } else count("damaged rows");
+        // A copied context change belongs only to the segment it came from.
+        reader.changedCwd = undefined;
+        sawSegmentStart = true;
+        segment.length = 0;
+        older = false;
+        continue;
+      }
+      const time = Date.parse(row.timestamp);
+      if (time > reader.started) {
+        local = true;
+        older = false;
+        yield* segment;
+        segment.length = 0;
+      } else {
+        const translated = reader.row(row, offset);
+        if (translated) {
+          older ||= time < reader.started;
+          segment.push({
+            row: translated,
+            end,
+            reader,
+            initial: sawSegmentStart && reader.changedCwd === undefined,
+          });
+        }
+        continue;
+      }
+    }
     if (reader) {
-      row = reader.row(row, end - Buffer.byteLength(line) - Number(whole), allows);
+      row = reader.row(row, offset, allows);
       // A review's own task_started follows its entry and identifies inherited turns.
       if (pending?.row.review?.copied) pending = undefined;
       if (!row) continue;
@@ -703,6 +761,11 @@ async function* rows(
       }
       pending = { row, end, reader };
     } else yield { row, end, reader };
+  }
+  // A first local prompt can share the timestamp of session.start.
+  if (!older) {
+    yield* segment;
+    if (complete > from) reached(complete);
   }
   if (pending) yield pending;
 }
@@ -1055,12 +1118,24 @@ export type CopyOf = Pick<Copy, "session" | "of" | "until">;
  */
 export const copyIn = async (path: string) => (await copiedInto(path)).copy;
 
-/** The original that Copilot's row about a fork names, if the row is about how `session` began. */
-function copilotParent(session: string, message: unknown) {
+function forkNotice(row: Row) {
+  return row?.type === "session.info" && row.data?.infoType === "fork";
+}
+
+// A copied marker can describe an earlier fork. Only its destination knows it as a direct parent.
+function copilotFork(message: unknown) {
   if (typeof message !== "string") return;
-  // `Forked from "<title>" (<id>) as "<title>" (<id>).` An original has a row on each of its forks too.
   const [, of, own] = /^Forked from ".*" \(([^()]+)\) as ".*" \(([^()]+)\)\.$/s.exec(message) ?? [];
-  return own === session && of !== session && isSessionId(of) ? of : undefined;
+  if (isSessionId(of) && isSessionId(own) && of !== own) return { of, own };
+}
+
+async function copilotHeader(path: string, session: string) {
+  const parent = await parentLog(path, session);
+  if (!parent) return;
+  const header = await readerAt(parent).catch((error) => {
+    if (!unavailableFolder(error)) throw error;
+  });
+  if (header instanceof CopilotLog && header.session === session) return header;
 }
 
 async function sharedTime(path: string, reader: CodexLog) {
@@ -1127,9 +1202,9 @@ export async function copiedInto(
     }
     if (pilot) {
       const time = Date.parse(row?.timestamp);
-      if (row?.type === "session.info" && row.data?.infoType === "fork") {
-        const of = copilotParent(pilot, row.data.message);
-        if (of) marker = { of, until: until ?? row.timestamp };
+      if (forkNotice(row)) {
+        const fork = copilotFork(row.data.message);
+        if (fork?.own === pilot) marker = { of: fork.of, until: until ?? row.timestamp };
       } else if (time > started) {
         own = true;
         break;
