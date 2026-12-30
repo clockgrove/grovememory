@@ -2,9 +2,13 @@
 
 `src/logs.ts` reads what the person typed from Claude Code, Codex and GitHub Copilot CLI logs. `src/save-logs.ts` saves it, and the record redacts each message as it is added.
 
+For Codex and Copilot CLI, the readers keep plain and multiline text, pastes, and text sent with images or during a turn. Resuming or forking a session does not save the same message twice.
+
 ## Codex
 
 The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It reads interactive `cli` and `vscode` sessions, including saved terminal side chats. It reads prompts in `user`, `goal` and `queue` turns and older turns without a trigger. It skips exec runs, subagents and automated prompts. `--without-terminal` skips `cli` and sessions whose originator is `codex_cli_rs` or `codex-tui`, even with a `vscode` source.
+
+The reader skips a `UserMessage` from another `thread_id`, such as the prompt started by `/review`. Older rows without a thread ID still count. Codex gives `/init` no special mark, so the reader skips prompts beginning exactly with “Generate a file named AGENTS.md that serves as a contributor guide for this repository.” A quotation after the person's own words still counts. Codex does not mark queued messages, so they use the usual preceding reply.
 
 Tests use invented messages in two Codex log formats.
 
@@ -18,6 +22,8 @@ Each prompt keeps the row time, session and project from the working directory. 
 ## GitHub Copilot CLI
 
 Under `COPILOT_HOME` (default `~/.copilot`), the feeder reads `session-state/<session id>/events.jsonl`. It uses the original `user.message` content and ignores `transformedContent`, which can include instructions added by Copilot. It keeps the timestamp, session and preceding assistant reply. The row's own id, which forks keep, identifies the message. After the copied events, a `session.info` fork marker names the parent. The reader uses the last such marker before the first non-marker event newer than `session.start`. The feeder waits for that event before saving the parent of a growing log, since copied events can include an earlier fork marker. An abbreviated id must identify a single other session folder. The project follows the working directory at session start and when it changes.
+
+A slash and a command name alone, such as `/init`, are skipped. The reader keeps `/plan paint the gate green` and `/etc/hosts is wrong`. For `queued` and `steering` messages it uses the last reply before the main `assistant.turn_start`, even if Copilot logs the message after a newer reply. With no earlier reply the answer is unknown. Without a turn marker it uses the preceding reply.
 
 When Copilot is idle, the reader requires a `clientTurnId` to distinguish typed prompts from `copilot -p` runs. Messages typed while Copilot works can lack that ID. The reader keeps them when `delivery` is `queued` or `steering`. It skips marked subagent turns and automated messages, including those marked `agentAuthored`. A background `parentAgentTaskId` can appear on typed messages too. Use `--without-terminal` to leave out Copilot CLI prompts altogether.
 

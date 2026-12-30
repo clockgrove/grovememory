@@ -1,11 +1,12 @@
 /**
  * Reads coding agents' session logs: what the person typed, or picked in a question dialog, as message
- * items. The log's own marks decide whose words a row holds, never the words themselves.
+ * items. The log readers exclude commands and generated prompts.
  *
  * Nothing leaves here unredacted: the record redacts what `src/save-logs.ts` adds, and `readLogs`
  * needs a step of its own.
  */
 import { isSessionId } from "./connect.ts";
+import { CopilotLog } from "./copilot-logs.ts";
 import { CodexLog } from "./codex-logs.ts";
 import { agents, readerFor } from "./agents.ts";
 import { inOrder } from "./order.ts";
@@ -786,6 +787,7 @@ export async function* find(
   for (const { path, from, start } of parts) {
     /** What the session said in this file, in order. */
     const said: { at: string; text: string; model?: string }[] = [];
+    let beforeTurn: number | undefined;
     /** The model that asked and when, by the id of the call. */
     const dialogs = new Map<string, { at: string; model?: string }>();
     let title: string | undefined;
@@ -798,6 +800,13 @@ export async function* find(
     };
 
     for await (const { row, end, reader } of rows(path, start, from, count, reached, allows)) {
+      const midTurn = reader instanceof CopilotLog && row.midTurn;
+      if (reader instanceof CopilotLog && row.type === "assistant.turn_start") {
+        // Queued input can be logged even after the turn finishes.
+        beforeTurn = said.length;
+        continue;
+      }
+      if (start && end > from && midTurn && beforeTurn === undefined) count(UNSEEN);
       // A tail can miss the turn attribution, or part of a multi-item answer.
       if (start && end > from && reader instanceof CodexLog) count(UNSEEN);
       if (
@@ -955,7 +964,12 @@ export async function* find(
       }
 
       const before =
-        reader instanceof CodexLog ? row.reply : said.findLast(({ at }) => at <= saidAt);
+        reader instanceof CodexLog
+          ? row.reply
+          : said.findLast(
+              ({ at }, index) =>
+                at <= saidAt && (!midTurn || beforeTurn === undefined || index < beforeTurn),
+            );
       const answering = before && answeringOf(before);
       const origin = marks.origin?.kind;
       if (row.isCompactSummary) {

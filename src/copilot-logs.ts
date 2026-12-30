@@ -15,7 +15,9 @@ export class CopilotLog {
   }
 
   row({ type, id, agentId, checkpoint, timestamp, data }: Row, offset: number) {
-    if (!this.session || !data || agentId || checkpoint) return;
+    if (!this.session || agentId || checkpoint) return;
+    if (type === "assistant.turn_start") return { type };
+    if (!data) return;
     if (type === "session.context_changed" || type === "session.resume") {
       const cwd = type === "session.resume" ? data.context?.cwd : data.cwd;
       if (typeof cwd === "string") this.cwd = cwd;
@@ -30,10 +32,12 @@ export class CopilotLog {
         type: "assistant",
         message: { model: typeof data.model === "string" ? data.model : undefined, content },
       };
+    const midTurn = data.delivery === "queued" || data.delivery === "steering";
     if (
       type !== "user.message" ||
+      /^\/[\p{L}\p{N}_-]+$/u.test(data.content.trim()) ||
       // Idle scripted prompts lack a client ID, as do mid-turn corrections.
-      (!data.clientTurnId && data.delivery !== "queued" && data.delivery !== "steering") ||
+      (!data.clientTurnId && !midTurn) ||
       data.agentAuthored === true ||
       (data.source !== undefined && data.source !== "user") ||
       data.isAutopilotContinuation ||
@@ -43,6 +47,7 @@ export class CopilotLog {
     return {
       ...base,
       type: "user",
+      midTurn,
       // Every event has an id, which a fork keeps.
       uuid: id && createHash("sha256").update(String(id)).digest("hex").slice(0, 32),
       agent: "copilot",
