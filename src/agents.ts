@@ -43,7 +43,7 @@ const claude: Agent = {
   reader: () => undefined,
 };
 
-const codex: Agent = {
+export const codex: Agent = {
   name: "Codex",
   shortName: "Codex",
   binary: "codex",

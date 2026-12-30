@@ -15,36 +15,52 @@ import { openProjects, openRecord } from "./open.ts";
 import { type MemorySearch, openSearch } from "./search.ts";
 import { passWords } from "./search-words.ts";
 import { openUsage } from "./open-usage.ts";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 
-/** Opened by the first search, so the other tools never wait for the models or hold them. */
-let opening: Promise<MemorySearch> | undefined;
-const search: Search = {
-  async search(items, words, options) {
-    opening ??= openSearch().catch((error) => {
-      opening = undefined; // the next search tries again
-      throw error;
-    });
-    return (await opening).search(items, words, options);
-  },
-};
+export async function serveLocal(
+  transport: Transport,
+  env: NodeJS.ProcessEnv,
+  explainError?: (error: unknown) => string | undefined,
+) {
+  /** Opened by the first search, so the other tools never wait for the models or hold them. */
+  let opening: Promise<MemorySearch> | undefined;
+  const search: Search = {
+    async search(items, words, options) {
+      opening ??= openSearch(env).catch((error) => {
+        opening = undefined; // the next search tries again
+        throw error;
+      });
+      return (await opening).search(items, words, options);
+    },
+  };
 
-const { GROVEMEMORY_INDEX_DIR, GROVEMEMORY_ARBITER, GROVEMEMORY_PROJECT } = process.env;
-const { GROVEMEMORY_CONFIG_DIR: settings } = process.env;
-const usage = openUsage("server");
-const isOn = async () =>
-  !settings ||
-  (!(await isOff(settings)) && (!session || (await switches(settings)).allows(session)));
-await createServer({
-  timeZone: () => timeZoneOf(),
-  record: openRecord(process.env, undefined, usage?.refused),
-  search: GROVEMEMORY_INDEX_DIR ? search : undefined,
-  arbiter: GROVEMEMORY_ARBITER,
-  briefs: openBriefs(),
-  own: GROVEMEMORY_PROJECT || undefined,
-  usage,
-  session,
-  isOn,
-  saveWords: passWords,
-  savedProject: await openProjects(process.env),
-}).connect(new StdioServerTransport());
-if (usage && (await isOn())) await usage.add({ kind: "health" });
+  const { GROVEMEMORY_INDEX_DIR, GROVEMEMORY_ARBITER, GROVEMEMORY_PROJECT } = env;
+  const { GROVEMEMORY_CONFIG_DIR: settings } = env;
+  const usage = openUsage("server", env);
+  const isOn = async () =>
+    !settings ||
+    (!(await isOff(settings)) && (!session || (await switches(settings)).allows(session)));
+  const server = createServer({
+    explainError,
+    timeZone: () => timeZoneOf(),
+    record: openRecord(env, undefined, usage?.refused),
+    search: GROVEMEMORY_INDEX_DIR ? search : undefined,
+    arbiter: GROVEMEMORY_ARBITER,
+    briefs: openBriefs(),
+    own: GROVEMEMORY_PROJECT || undefined,
+    usage,
+    session,
+    isOn,
+    saveWords: passWords,
+    savedProject: await openProjects(env),
+  });
+  await server.connect(transport);
+  if (usage && (await isOn())) await usage.add({ kind: "health" });
+
+  return async () => {
+    await server.close();
+    await (await opening)?.close();
+  };
+}
+
+if (import.meta.main) await serveLocal(new StdioServerTransport(), process.env);

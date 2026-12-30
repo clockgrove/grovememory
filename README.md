@@ -42,7 +42,7 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-Setup asks for your key, how far back to read and the most it may spend in a day. Then it downloads the search models, adds hooks to your agents' settings and starts a background service. `grovememory uninstall` takes the hooks and the service out again.
+Setup asks for your key, how far back to read and the most it may spend in a day. Then it downloads the search models, adds hooks to your agents' settings and starts a background service. For Codex, it offers to [allow session tools outside the sandbox](docs/hook.md) without asking each time. The default is no. `grovememory uninstall` removes the hooks, service and optional rule.
 
 Connect the sessions that should share the memory:
 

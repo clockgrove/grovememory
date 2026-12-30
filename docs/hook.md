@@ -9,7 +9,17 @@ A session keeps acting on what it read, though the person has since changed it i
 
 **In GitHub Copilot CLI**, setup manages `$COPILOT_HOME/hooks/grovememory.json` (default `~/.copilot/hooks/grovememory.json`). The `sessionStart` hook marks the place in the logs. Copilot accepts added text on `userPromptSubmitted` and `postToolUse`, so the first prompt carries what holds, shell instructions and any news since startup. After `preCompact`, the next prompt or tool result repeats what holds and the shell instructions along with any news. A tool result can also carry this context if `sessionStart` finishes after the first prompt. Later prompts and tool results carry news in `additionalContext`. Uninstall removes the commands marked `GROVEMEMORY_COPILOT_MANAGED=1`. The optional plugin supplies the three skills.
 
-**In Codex**, setup adds command hooks to `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`). Review and trust them in Codex. The plugin supplies the skills. The managed hook returns `hookSpecificOutput.additionalContext` for `SessionStart`, `UserPromptSubmit` and `PostToolUse` when there is something to tell a connected session. Setup sets `additionalContextLimit` to `0` on these handlers so Codex passes the full delivery to the model. GroveMemory still limits how much it sends. Claude Code uses `PostToolBatch` for the last of these. Uninstall removes only the entries marked `GROVEMEMORY_CODEX_MANAGED=1` in Codex.
+**In Codex**, setup adds command hooks to `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`). Review and trust them in Codex. The plugin supplies the skills. The managed hook returns `hookSpecificOutput.additionalContext` for `SessionStart`, `UserPromptSubmit` and `PostToolUse` when there is something to tell a connected session. Setup sets `additionalContextLimit` to `0` on these handlers so Codex passes the full delivery to the model. GroveMemory still limits how much it sends. Claude Code uses `PostToolBatch` for the last of these. In `hooks.json`, uninstall removes only entries marked `GROVEMEMORY_CODEX_MANAGED=1`.
+
+**In the Codex sandbox**, a connected session can run `grovememory session what_holds` and `grovememory session statement_history '{"id":"green"}'` against a read-only local record. Substitute a decision id from the first answer. Both commands run in one process with no input from stdin. Search updates the index, adding a note writes to the record, and `grovememory connect on` and `off` write to settings. Calls to a server need network access. When blocked, request approval to run the same command outside the sandbox.
+
+To allow session tools without repeated approval, run `grovememory setup` and answer yes to the Codex sandbox question (default no). Setup shows this rule before saving it in `$CODEX_HOME/rules/grovememory.rules`:
+
+```text
+prefix_rule(pattern = ["grovememory", "session"], decision = "allow")
+```
+
+The rule applies to every command starting with `grovememory session`, including reads. It does not cover `connect`, `setup` or `uninstall`. With moved settings, a leading assignment such as `GROVEMEMORY_CONFIG_DIR=/path/to/settings grovememory session what_holds` prevents a match. Request approval separately for that command. Run `grovememory setup --check` to check the rule and hook trust. Trust the hooks separately in Codex. Uninstall removes the rule file.
 
 **With the Claude Code plugin**, put the installed `grovememory` on PATH. The plugin checks for setup (`feeder.json`) and gives one line of guidance at session start if setup or the executable is missing. It passes each event to `grovememory hook`, which gives connected sessions their [tool commands](tools.md). No MCP registration is needed.
 

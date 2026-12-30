@@ -1,9 +1,12 @@
 /** One tool call from a connected session. Never take the session id from an argument. */
 import { shellAgent, shellSession as session } from "./agents.ts";
 import { readFile, stat } from "node:fs/promises";
-import { extname, isAbsolute, join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { toolInputs } from "./mcp.ts";
+import { outside, writable, writeFailure } from "./sandbox.ts";
+import { serveLocal } from "./stdio.ts";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { isConnected, isOff, switches } from "./connect.ts";
 import { projectName } from "./items.ts";
@@ -22,19 +25,61 @@ async function setting(folder: string, name: string) {
   }
 }
 
+function connectionFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code } = error as NodeJS.ErrnoException;
+  switch (code) {
+    case "ERR_ACCESS_DENIED":
+    case "EACCES":
+    case "EPERM":
+    case "ENOTFOUND":
+    case "EAI_AGAIN":
+    case "ECONNREFUSED":
+    case "ECONNRESET":
+    case "ENETDOWN":
+    case "ENETUNREACH":
+    case "EHOSTUNREACH":
+    case "ETIMEDOUT":
+    case "UND_ERR_CONNECT_TIMEOUT":
+      return true;
+    default:
+      return connectionFailure(error.cause);
+  }
+}
+
 async function call(folder: string, id: string, given: string[], home?: string) {
   const [name, json = "{}", ...extra] = given;
-  if (!name || extra.length) {
-    console.error(sessionHelp(folder));
+  function fail(message: string) {
+    console.error(message);
     process.exitCode = 1;
-    return;
   }
-  const args = JSON.parse(json);
-  if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error();
+  if (!name || extra.length) return fail(sessionHelp(folder));
+  const inputs = toolInputs();
+  const tool = JSON.stringify(name);
+  if (!Object.hasOwn(inputs, name)) return fail(`Unknown GroveMemory tool ${tool}.`);
+  let args;
+  try {
+    args = JSON.parse(json);
+  } catch {
+    return fail(`Invalid JSON argument for ${tool}.`);
+  }
+  if (!args || typeof args !== "object" || Array.isArray(args))
+    return fail(`Give ${tool} a JSON object as its argument.`);
   if (name === "add_note") args.session = id;
+  const checked = inputs[name as keyof typeof inputs].safeParse(args);
+  if (!checked.success) {
+    const issue = checked.error.issues[0];
+    if (!issue) return fail(`Invalid arguments for ${tool}.`);
+    const field = issue.path[0];
+    return fail(
+      `Invalid argument${field ? " " + String(field) : ""} for ${tool}. ${issue.message}`,
+    );
+  }
 
   const address = override ?? (await setting(folder, "server"));
   const client = new Client({ name: "grovememory-session", version: "1" });
+  let unreachable: string | undefined;
+  let closeLocal: (() => Promise<void>) | undefined;
   let key: string | undefined;
   try {
     if (address) {
@@ -55,6 +100,14 @@ async function call(folder: string, id: string, given: string[], home?: string) 
       }
       await client.connect(
         new StreamableHTTPClientTransport(url, {
+          async fetch(input, init) {
+            try {
+              return await fetch(input, init);
+            } catch (error) {
+              unreachable = connectionFailure(error) ? url.hostname : undefined;
+              throw error;
+            }
+          },
           requestInit: {
             headers: { "GroveMemory-Session": id, Authorization: `Bearer ${key}` },
             redirect: "error",
@@ -82,14 +135,18 @@ async function call(folder: string, id: string, given: string[], home?: string) 
       const index =
         process.env.GROVEMEMORY_INDEX_DIR ??
         ((await setting(folder, "index-dir")) || (home ? join(home, "index") : ""));
-      await client.connect(
-        new StdioClientTransport({
-          command: process.execPath,
-          args: [join(import.meta.dirname, "stdio" + extname(import.meta.filename))],
-          env: { ...process.env, GROVEMEMORY_DIR: record, GROVEMEMORY_INDEX_DIR: index },
-          stderr: "ignore",
-        }),
-      );
+      const target = name === "search_memory" ? index : name === "add_note" ? record : "";
+      if (target && isAbsolute(target) && !(await writable(target))) return fail(outside(target));
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        GROVEMEMORY_DIR: record,
+        GROVEMEMORY_INDEX_DIR: index,
+      };
+      const usage = process.env.GROVEMEMORY_USAGE_DIR;
+      if (usage && !(await writable(join(usage, "events")))) env.GROVEMEMORY_USAGE_DIR = "";
+      const [caller, server] = InMemoryTransport.createLinkedPair();
+      closeLocal = await serveLocal(server, env, (error) => writeFailure(error, target || folder));
+      await client.connect(caller);
     }
     // A cold local search downloads the models and indexes the record before answering.
     const result = await client.callTool(
@@ -104,8 +161,12 @@ async function call(folder: string, id: string, given: string[], home?: string) 
       console.error(answer);
       process.exitCode = 1;
     } else console.log(answer);
+  } catch (error) {
+    if (!unreachable) throw error;
+    fail(outside(unreachable));
   } finally {
     await client.close();
+    await closeLocal?.();
   }
 }
 

@@ -55,7 +55,8 @@ export async function main([name, ...args]: string[], platform: NodeJS.Platform)
       );
       process.exit(1);
     }
-    if (!managesService) await mkdir(home, { recursive: true, mode: 0o700 });
+    if (!managesService && name !== "session" && name !== "connect")
+      await mkdir(home, { recursive: true, mode: 0o700 });
     env.GROVEMEMORY_CLI = "1";
     env.GROVEMEMORY_CONFIG_DIR ??= join(home, "settings");
     env.GROVEMEMORY_USAGE_DIR ??= join(home, "usage");
@@ -65,6 +66,9 @@ export async function main([name, ...args]: string[], platform: NodeJS.Platform)
     if (name === "session") {
       const { runSession } = await import("./session.ts");
       await runSession(args, home);
+    } else if (name === "connect") {
+      const { runConnect } = await import("./connect.ts");
+      await runConnect(args);
     } else {
       env.GROVEMEMORY_DIR ??= join(home, "record");
       env.GROVEMEMORY_INDEX_DIR ??= join(home, "index");
