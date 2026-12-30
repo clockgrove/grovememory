@@ -167,8 +167,8 @@ importers:
   .:
     dependencies:
       '@clockgrove/groveindex':
-        specifier: 1.5.0
-        version: 1.5.0(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)
+        specifier: 1.5.1
+        version: 1.5.1(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)
       '@fontsource-variable/familjen-grotesk':
         specifier: 5.3.1
         version: 5.3.1
@@ -209,9 +209,6 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.12
         version: 2.6.12
-      '@clockgrove/groveindex-1-4':
-        specifier: npm:@clockgrove/groveindex@1.4.0
-        version: '@clockgrove/groveindex@1.4.0(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)'
       '@cloudflare/workers-types':
         specifier: 5.20261223.1
         version: 5.20261223.1
@@ -250,8 +247,8 @@ packages:
     resolution: {integrity: sha512-W8qHobioYECJiH7Z6VvkFhkvpFKvN0Uup4MMYvSdWypZvHyd2bmeRwjpI/UWPHOUbYgU6RzoW39pr5YTkloj5Q==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/client-s3@3.1194.0':
-    resolution: {integrity: sha512-scABXLy7luUoFY8c7hDxul38lhfheavePbECFINiLfPQENA22aThyR8dAE5KL6P+p6XrlsO1Tu4uWRCuWsgY/Q==}
+  '@aws-sdk/client-s3@3.1196.0':
+    resolution: {integrity: sha512-IeUUVp6eCWlPe14ZZlXlPYAvJC83VJxpFflzdJBqWHkQJ/p7WAfqpY31c8xA2onPlg//xNS/FnkvtEeAG/3rhA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/core@3.982.2':
@@ -290,8 +287,8 @@ packages:
     resolution: {integrity: sha512-bZLZZxkuDh0hmBQPKl+1PQTCMV+FhAo7zKt3VNQ1aJuKb6NN5kZUJMVK/LQgo9KEtBbRj7b4ISky3PGqPcd6bA==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/lib-storage@3.1194.0':
-    resolution: {integrity: sha512-1bnNRBm6vTDyamGIK+OO0rDW5TF1BI0QTAYS6jzCzc76SqL7V3XNQOEjdtHdiYXKZhS9vAcquWr9KbjFrtJNHw==}
+  '@aws-sdk/lib-storage@3.1196.0':
+    resolution: {integrity: sha512-9+s7BTV2EwXz0Pl9eGZw8Nls4D0XJrzTdH6iL8SmWffxql5tK9M06vlNrAxg/XbOCcUiYF1vgW7mghKP6WhX+g==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/middleware-sdk-s3@3.972.99':
@@ -302,8 +299,8 @@ packages:
     resolution: {integrity: sha512-WMKqcts+bR+F6tWUuQD7k/B1W5swrHzB2sB0zrq+CqweUd6yLYsAPVHXXAeDZ43/yir0pJiWmmSZAb384JZ55g==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/s3-request-presigner@3.1194.0':
-    resolution: {integrity: sha512-HdGZ8zAS3UJDEgaUCIArNvoBVk8CrOtqTTjQveApz3XPY0mX0ay36u5ZUm8RViMbhF9OBbj2oYiAT67shOuxhA==}
+  '@aws-sdk/s3-request-presigner@3.1196.0':
+    resolution: {integrity: sha512-m6ulujOtMkvcK+I3mDp5eUtpuxidEZGXo0R7OS3LBSRw/Q9jkZflCoBHbbA1lUpaDH3KDVq8izdEAHsJmQTjxA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/signature-v4-multi-region@3.996.53':
@@ -398,8 +395,8 @@ packages:
   '@borewit/text-codec@0.2.3':
     resolution: {integrity: sha512-49CycTz1aAZmvFcwkeFyhud1HUmRIB5Tabf7ALV+VA4Iu85MTfz2cUwzPagMFAdVBvrWdkCxG67I30tUwwpKsw==}
 
-  '@clockgrove/groveconvert@1.11.1':
-    resolution: {integrity: sha512-eaXJQ5/hPuP7xKDluG4EwEOd22GADVis5xRB/xIx+1IjQgJ2hsTlV5dVs4Vq9ie31eQ4S8kPNwd2sf+7LiQ9TQ==}
+  '@clockgrove/groveconvert@1.11.3':
+    resolution: {integrity: sha512-t6NHqF1HNUiJKK8491Tj+S7AwNMErkviBTcC2dhcPa/aS5lBcLLKMBJI7V+8iTo83Ni+XTro6YrUeNEzLN5CcA==}
     engines: {node: '>=26'}
     hasBin: true
     peerDependencies:
@@ -438,8 +435,8 @@ packages:
       sherpa-onnx-node:
         optional: true
 
-  '@clockgrove/groveindex@1.4.0':
-    resolution: {integrity: sha512-ALfvwEhWeQ9PUm++0UFTz+lCEbSJnsOGBO+5CZIfPXYzRSIIGBFsQuA+KgcLD1bxc2Nl+Jy6uiUXLwGZEqzwAg==}
+  '@clockgrove/groveindex@1.5.1':
+    resolution: {integrity: sha512-LJUfHli1NdLcc6rETZIlu+SIlkqUcVBTVH9LhpPot9lsNbVQYEy/EDTxKJS91Pe3QPFxDbQwLdMgGfzYzyMsNg==}
     engines: {node: '>=26'}
     hasBin: true
     peerDependencies:
@@ -478,52 +475,11 @@ packages:
       voyage-ai-provider:
         optional: true
 
-  '@clockgrove/groveindex@1.5.0':
-    resolution: {integrity: sha512-GI7YneP8bvVELsGT5m9uudADcSUoJNSIAY0tpsLZi/6C8Nz5F8eSDTP2GP/k3ZNDCl5oeyOaMp3Z/OwuL/IhhA==}
-    engines: {node: '>=26'}
-    hasBin: true
-    peerDependencies:
-      '@ai-sdk/cohere': ^4.0.101
-      '@ai-sdk/gateway': ^4.0.163
-      '@ai-sdk/google': ^4.0.146
-      '@ai-sdk/openai': ^4.0.141
-      '@aws-sdk/client-bedrock-runtime': ^3.1194.0
-      '@aws-sdk/credential-provider-ini': ^3.974.2
-      '@mistralai/mistralai': ^4.2.0
-      '@openrouter/sdk': ^1.5.261
-      ai: ^7.1.1
-      twelvelabs-js: ^1.3.8
-      voyage-ai-provider: ^5.0.0
-    peerDependenciesMeta:
-      '@ai-sdk/cohere':
-        optional: true
-      '@ai-sdk/gateway':
-        optional: true
-      '@ai-sdk/google':
-        optional: true
-      '@ai-sdk/openai':
-        optional: true
-      '@aws-sdk/client-bedrock-runtime':
-        optional: true
-      '@aws-sdk/credential-provider-ini':
-        optional: true
-      '@mistralai/mistralai':
-        optional: true
-      '@openrouter/sdk':
-        optional: true
-      ai:
-        optional: true
-      twelvelabs-js:
-        optional: true
-      voyage-ai-provider:
-        optional: true
-
-  '@clockgrove/grovestore@1.3.14':
-    resolution: {integrity: sha512-PpYAlBFATET7s/VfrVJjqZPrfczwyqVrrh7fQNMO/+MEHrIXzGqB2smJthx4X4rzp3Yb0/bphsN3mpbf3IJ6mQ==}
+  '@clockgrove/grovestore@1.4.0':
+    resolution: {integrity: sha512-raNAdOeDmvx2r6nUgIbGzn+vWxMpsP7pAmRP4v2zh/LT49AE/rbwdQmGvASEWgxO9IQaAdPG1HlVu1NmtLCPdw==}
     engines: {node: '>=24'}
     hasBin: true
     peerDependencies:
-      '@anthropic-ai/claude-agent-sdk': ^0.3.353
       '@aws-sdk/client-s3': ^3.1194.0
       '@aws-sdk/credential-provider-ini': ^3.974.2
       '@aws-sdk/credential-provider-node': ^3.973.2
@@ -533,17 +489,10 @@ packages:
       '@azure/storage-blob': ^12.34.0
       '@google-cloud/storage': ^9.1.0
       '@modelcontextprotocol/sdk': ^1.32.3
-      '@openai/agents': ^0.24.0
       '@vercel/blob': ^3.0.1
-      ai: ^7.1.16
       google-auth-library: ^11.4.1
-      react: ^19.3.1
-      svelte: ^5.63.0
-      vue: ^3.5.48
       zod: ^4.6.7
     peerDependenciesMeta:
-      '@anthropic-ai/claude-agent-sdk':
-        optional: true
       '@aws-sdk/client-s3':
         optional: true
       '@aws-sdk/credential-provider-ini':
@@ -562,19 +511,9 @@ packages:
         optional: true
       '@modelcontextprotocol/sdk':
         optional: true
-      '@openai/agents':
-        optional: true
       '@vercel/blob':
         optional: true
-      ai:
-        optional: true
       google-auth-library:
-        optional: true
-      react:
-        optional: true
-      svelte:
-        optional: true
-      vue:
         optional: true
       zod:
         optional: true
@@ -1781,8 +1720,8 @@ packages:
   character-entities@2.0.2:
     resolution: {integrity: sha512-shx7oQ0Awen/BRIdkjkvz54PnEEI/EjwXDSIZp86/KKdbafHh1Df/RYGBhn4hbe2+uKC9FnT5UCEdyPz3ai9hQ==}
 
-  chardet@2.2.0:
-    resolution: {integrity: sha512-rddelWYNPRrXq6PtNEN2S3f6t9ILzvqaN5pVgi4kqt9jHQaXIial9PznB5iSPVlQSLNaaH22ItWz3EJtQ10+OA==}
+  chardet@2.2.3:
+    resolution: {integrity: sha512-UB6D/2JZKb4nm80yAIxutimuzzAVbujZSxxjMHhNI3OlLItLAfbiBat/ueMage7BPXDeif9GEf36B5XJaULCrg==}
 
   charenc@0.0.2:
     resolution: {integrity: sha512-yrLQ/yVUFXkzg7EDQsPieE/53+0RlaWTs+wBrvW36cyilJ2SaDWfl4Yj7MtLTXleV9uEKefbAGUPv2/iWSooRA==}
@@ -2164,8 +2103,8 @@ packages:
     resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
-  hono@5.0.3:
-    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
+  hono@5.0.5:
+    resolution: {integrity: sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw==}
     engines: {node: '>=22.12.0'}
 
   html-void-elements@3.0.0:
@@ -2559,8 +2498,8 @@ packages:
     resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
     engines: {node: '>=14.19.0'}
 
-  postal-mime@4.2.1:
-    resolution: {integrity: sha512-uFQnu6TPJe5IGzj3ZIjzAYCk7qnVYM3KFvo0JpRFftJKtxJcUSMgTaWsIXDakTKfN71fUULhjNNVbNonim5f0Q==}
+  postal-mime@4.3.1:
+    resolution: {integrity: sha512-O254tjdWcKUUEtZ6M0/PlXnxIoPMjDMfOnxiKS6Ag8/BPqPQUFuZ7O6HJRG8/0fItz6pZH5pwL/2w28osfe2fQ==}
     engines: {node: '>=20'}
 
   property-information@7.2.0:
@@ -2586,8 +2525,8 @@ packages:
     resolution: {integrity: sha512-K5zQjDllxWkf7Z5xJdV0/B0WTNqx6vxG70zJE4N0kBs4LovmEYWJzQGxC9bS9RAKu3bgM40lrd5zoLJ12MQ5BA==}
     engines: {node: '>= 0.10'}
 
-  read-excel-file@9.3.30:
-    resolution: {integrity: sha512-F+4kZcf8AxMAPWRbs3KmoEXhch0ZcLZxhmqdxYdalZtGDW59Al5LA6CCHvds04HdNEf8mOsyeBBpPdIxN4UuDw==}
+  read-excel-file@9.3.33:
+    resolution: {integrity: sha512-O49u8LG5a/q0J4m1s5uzKG42m4cbWlBhMwtnO2E6KxdVsB3fZPNZ22KnAlV0bWOjk/mGo6SsgwbdRPYRBwTQog==}
     engines: {node: '>=18'}
 
   readable-stream@3.6.2:
@@ -2993,7 +2932,7 @@ snapshots:
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
-  '@aws-sdk/client-s3@3.1194.0':
+  '@aws-sdk/client-s3@3.1196.0':
     dependencies:
       '@aws-sdk/checksums': 3.1003.0
       '@aws-sdk/core': 3.982.2
@@ -3103,9 +3042,9 @@ snapshots:
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
-  '@aws-sdk/lib-storage@3.1194.0':
+  '@aws-sdk/lib-storage@3.1196.0':
     dependencies:
-      '@aws-sdk/client-s3': 3.1194.0
+      '@aws-sdk/client-s3': 3.1196.0
       '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       buffer: 5.6.0
@@ -3133,7 +3072,7 @@ snapshots:
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
-  '@aws-sdk/s3-request-presigner@3.1194.0':
+  '@aws-sdk/s3-request-presigner@3.1196.0':
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/signature-v4-multi-region': 3.996.53
@@ -3215,7 +3154,7 @@ snapshots:
 
   '@borewit/text-codec@0.2.3': {}
 
-  '@clockgrove/groveconvert@1.11.1(@huggingface/transformers@4.3.2(@types/node@24.19.5))(ai@7.1.20(zod@4.6.7))(sherpa-onnx-node@2.0.4)(supports-color@10.2.2)':
+  '@clockgrove/groveconvert@1.11.3(@huggingface/transformers@4.3.2(@types/node@24.19.5))(ai@7.1.20(zod@4.6.7))(sherpa-onnx-node@2.0.4)(supports-color@10.2.2)':
     dependencies:
       '@firecrawl/anydoc-wasm': 0.2.5
       '@firecrawl/pdf-inspector-wasm': 1.27.2
@@ -3223,7 +3162,7 @@ snapshots:
       '@llamaindex/liteparse': 2.26.0
       '@mozilla/readability': 0.6.0
       '@tesseract.js-data/eng': 1.0.0
-      chardet: 2.2.0
+      chardet: 2.2.3
       decode-named-character-reference: 1.3.0
       exifr: 7.1.3
       fflate: 0.8.4
@@ -3243,8 +3182,8 @@ snapshots:
       micromark-util-decode-numeric-character-reference: 2.0.2
       micromark-util-types: 2.0.3
       papaparse: 5.7.2
-      postal-mime: 4.2.1
-      read-excel-file: 9.3.30
+      postal-mime: 4.3.1
+      read-excel-file: 9.3.33
       rtf-stream-parser: 4.0.0
       saxen: 12.1.0
       semver: 7.8.6
@@ -3256,14 +3195,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@clockgrove/groveindex@1.4.0(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)':
+  '@clockgrove/groveindex@1.5.1(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)':
     dependencies:
-      '@aws-sdk/client-s3': 3.1194.0
-      '@aws-sdk/lib-storage': 3.1194.0
-      '@aws-sdk/s3-request-presigner': 3.1194.0
-      '@clockgrove/groveconvert': 1.11.1(@huggingface/transformers@4.3.2(@types/node@24.19.5))(ai@7.1.20(zod@4.6.7))(sherpa-onnx-node@2.0.4)(supports-color@10.2.2)
-      '@clockgrove/grovestore': 1.3.14(@aws-sdk/client-s3@3.1194.0)(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@aws-sdk/lib-storage@3.1194.0)(@aws-sdk/s3-request-presigner@3.1194.0)(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7))(ai@7.1.20(zod@4.6.7))(zod@4.6.7)
-      '@hono/node-server': 2.1.13(hono@5.0.3)
+      '@aws-sdk/client-s3': 3.1196.0
+      '@aws-sdk/lib-storage': 3.1196.0
+      '@aws-sdk/s3-request-presigner': 3.1196.0
+      '@clockgrove/groveconvert': 1.11.3(@huggingface/transformers@4.3.2(@types/node@24.19.5))(ai@7.1.20(zod@4.6.7))(sherpa-onnx-node@2.0.4)(supports-color@10.2.2)
+      '@clockgrove/grovestore': 1.4.0(@aws-sdk/client-s3@3.1196.0)(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@aws-sdk/lib-storage@3.1196.0)(@aws-sdk/s3-request-presigner@3.1196.0)(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
+      '@hono/node-server': 2.1.13(hono@5.0.5)
       '@huggingface/tokenizers': 0.2.0
       '@huggingface/transformers': 4.3.2(@types/node@24.19.5)
       '@lancedb/lancedb': 0.42.1(@types/node@24.19.5)(apache-arrow@21.2.0)
@@ -3275,64 +3214,7 @@ snapshots:
       commander: 15.1.0
       feedsmith: 3.1.0
       fflate: 0.8.4
-      hono: 5.0.3
-      htmlparser2: 12.0.0
-      jose: 6.3.1
-      playwright-core: 1.66.1
-      pngjs: 7.0.0
-      robots-parser: 3.1.2
-      sharp: 0.35.6(@types/node@24.19.5)
-      sherpa-onnx-node: 2.0.4
-      yaml: 2.9.1
-      zod: 4.6.7
-    optionalDependencies:
-      '@ai-sdk/gateway': 4.0.180(zod@4.6.7)
-      '@aws-sdk/credential-provider-ini': 3.974.2
-      ai: 7.1.20(zod@4.6.7)
-    transitivePeerDependencies:
-      - '@ai-sdk/openai-compatible'
-      - '@anthropic-ai/claude-agent-sdk'
-      - '@aws-sdk/client-textract'
-      - '@aws-sdk/credential-provider-node'
-      - '@azure-rest/ai-document-intelligence'
-      - '@azure/identity'
-      - '@azure/storage-blob'
-      - '@cfworker/json-schema'
-      - '@google-cloud/documentai'
-      - '@google-cloud/storage'
-      - '@openai/agents'
-      - '@types/node'
-      - '@vercel/blob'
-      - context.dev
-      - encoding
-      - google-auth-library
-      - libheif-js
-      - react
-      - reductoai
-      - supports-color
-      - svelte
-      - vue
-
-  '@clockgrove/groveindex@1.5.0(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)':
-    dependencies:
-      '@aws-sdk/client-s3': 3.1194.0
-      '@aws-sdk/lib-storage': 3.1194.0
-      '@aws-sdk/s3-request-presigner': 3.1194.0
-      '@clockgrove/groveconvert': 1.11.1(@huggingface/transformers@4.3.2(@types/node@24.19.5))(ai@7.1.20(zod@4.6.7))(sherpa-onnx-node@2.0.4)(supports-color@10.2.2)
-      '@clockgrove/grovestore': 1.3.14(@aws-sdk/client-s3@3.1194.0)(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@aws-sdk/lib-storage@3.1194.0)(@aws-sdk/s3-request-presigner@3.1194.0)(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7))(ai@7.1.20(zod@4.6.7))(zod@4.6.7)
-      '@hono/node-server': 2.1.13(hono@5.0.3)
-      '@huggingface/tokenizers': 0.2.0
-      '@huggingface/transformers': 4.3.2(@types/node@24.19.5)
-      '@lancedb/lancedb': 0.42.1(@types/node@24.19.5)(apache-arrow@21.2.0)
-      '@modelcontextprotocol/sdk': 1.32.3(supports-color@10.2.2)(zod@4.6.7)
-      '@napi-rs/lzma': 1.5.3
-      ajv: 8.20.0
-      ajv-formats: 3.0.1
-      apache-arrow: 21.2.0
-      commander: 15.1.0
-      feedsmith: 3.1.0
-      fflate: 0.8.4
-      hono: 5.0.3
+      hono: 5.0.5
       htmlparser2: 12.0.0
       jose: 6.3.1
       playwright-core: 1.66.1
@@ -3349,7 +3231,6 @@ snapshots:
       ai: 7.1.20(zod@4.6.7)
     transitivePeerDependencies:
       - '@ai-sdk/openai-compatible'
-      - '@anthropic-ai/claude-agent-sdk'
       - '@aws-sdk/client-textract'
       - '@aws-sdk/credential-provider-node'
       - '@azure-rest/ai-document-intelligence'
@@ -3358,28 +3239,23 @@ snapshots:
       - '@cfworker/json-schema'
       - '@google-cloud/documentai'
       - '@google-cloud/storage'
-      - '@openai/agents'
       - '@types/node'
       - '@vercel/blob'
       - context.dev
       - encoding
       - google-auth-library
       - libheif-js
-      - react
       - reductoai
       - supports-color
-      - svelte
-      - vue
 
-  '@clockgrove/grovestore@1.3.14(@aws-sdk/client-s3@3.1194.0)(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@aws-sdk/lib-storage@3.1194.0)(@aws-sdk/s3-request-presigner@3.1194.0)(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7))(ai@7.1.20(zod@4.6.7))(zod@4.6.7)':
+  '@clockgrove/grovestore@1.4.0(@aws-sdk/client-s3@3.1196.0)(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@aws-sdk/lib-storage@3.1196.0)(@aws-sdk/s3-request-presigner@3.1196.0)(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)':
     optionalDependencies:
-      '@aws-sdk/client-s3': 3.1194.0
+      '@aws-sdk/client-s3': 3.1196.0
       '@aws-sdk/credential-provider-ini': 3.974.2
       '@aws-sdk/credential-provider-node': 3.973.2
-      '@aws-sdk/lib-storage': 3.1194.0
-      '@aws-sdk/s3-request-presigner': 3.1194.0
+      '@aws-sdk/lib-storage': 3.1196.0
+      '@aws-sdk/s3-request-presigner': 3.1196.0
       '@modelcontextprotocol/sdk': 1.32.3(supports-color@10.2.2)(zod@4.6.7)
-      ai: 7.1.20(zod@4.6.7)
       zod: 4.6.7
 
   '@cloudflare/kv-asset-handler@0.5.1': {}
@@ -3531,9 +3407,9 @@ snapshots:
     dependencies:
       hono: 4.13.28
 
-  '@hono/node-server@2.1.13(hono@5.0.3)':
+  '@hono/node-server@2.1.13(hono@5.0.5)':
     dependencies:
-      hono: 5.0.3
+      hono: 5.0.5
 
   '@huggingface/jinja@0.5.13': {}
 
@@ -4282,7 +4158,7 @@ snapshots:
 
   character-entities@2.0.2: {}
 
-  chardet@2.2.0: {}
+  chardet@2.2.3: {}
 
   charenc@0.0.2:
     optional: true
@@ -4781,7 +4657,7 @@ snapshots:
 
   hono@4.13.28: {}
 
-  hono@5.0.3: {}
+  hono@5.0.5: {}
 
   html-void-elements@3.0.0: {}
 
@@ -5352,7 +5228,7 @@ snapshots:
 
   pngjs@7.0.0: {}
 
-  postal-mime@4.2.1: {}
+  postal-mime@4.3.1: {}
 
   property-information@7.2.0: {}
 
@@ -5389,7 +5265,7 @@ snapshots:
       iconv-lite: 0.7.3
       unpipe: 1.0.0
 
-  read-excel-file@9.3.30:
+  read-excel-file@9.3.33:
     dependencies:
       fflate: 0.8.4
       saxen: 12.1.0

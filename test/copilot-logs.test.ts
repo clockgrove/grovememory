@@ -86,7 +86,6 @@ test("the feeder saves only Copilot typing with the preceding reply, project and
         content: "Cut everything.",
         ...(id === "prompt" && {
           delivery: "idle",
-          agentMode: "interactive",
           parentAgentTaskId: "task-script",
         }),
       }),
