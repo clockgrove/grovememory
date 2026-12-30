@@ -530,7 +530,10 @@ test("connected switches survive offline taps and apply on the computer", async 
     if (on) {
       assert.match(prompt.stdout, /what_holds/);
       assert.match(tool.stdout, /The shed door is blue/);
-    } else assert.deepEqual([prompt.stdout, tool.stdout, tool.stderr], ["", "", ""]);
+    } else {
+      assert.deepEqual([prompt.stdout, tool.stdout], ["", ""]);
+      assert.match(tool.stderr, /switched GroveMemory off/);
+    }
   };
   const stop = new AbortController().signal;
   const feeder = openServer(settings, {
