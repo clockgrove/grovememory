@@ -102,7 +102,7 @@ interface Found {
 }
 type Count = (what: string) => void;
 
-/** How much of a paste and of a message is kept. What it was answering is kept whole: a later step reads options and proposals there. */
+/** How much of a marked paste is kept. What it was answering is kept whole: a later step reads options and proposals there. */
 const PASTE = 500;
 
 // biome-ignore lint/suspicious/noExplicitAny: a log row has no published shape; every use checks it.

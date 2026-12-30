@@ -52,10 +52,11 @@ function ends(length: number, first: string, last?: string) {
 function aroundCuts(body: string) {
   let left = HALF + NAME_OVERLAP;
   let right = body.length - left;
-  if (right <= left) return [body];
+  if (right <= left) return [Buffer.from(body).toString()];
   for (const { start, end } of findFormats(body)) {
-    if (start < left && end > left) left = start;
-    if (start < right && end > right) right = end;
+    // Even a short value can depend on a label far away in the discarded middle.
+    if (start < left && end > HALF) left = start;
+    if (start < body.length - HALF && end > right) right = end;
   }
   // Copy both slices so queued messages don't retain the omitted middle.
   return [head(body, left), tail(body, right)].map((part) => Buffer.from(part).toString());

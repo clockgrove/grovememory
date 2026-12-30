@@ -122,12 +122,21 @@ test("emoji across both cuts leave no half or replacement character", async (t) 
 test("private values crossing either cut leave no fragments", async (t) => {
   const person = "Quill Fernwood";
   const credential = "gidx_gate_" + "a".repeat(32) + "_" + "b".repeat(64);
-  for (const value of [person, credential]) {
+  const block = "-----BEGIN PRIVATE KEY-----" + "z".repeat(700) + "-----END PRIVATE KEY-----";
+  for (const value of [person, credential, block]) {
     const edge = "x".repeat(1992);
     const text = edge + " " + value + " " + "m".repeat(1500) + " " + value + " " + edge;
     const saved = await (await logged(t, text, "claude-code", [person])).save();
     assert.equal(saved.text, edge + " " + `\n[cut from ${text.length} characters]\n` + " " + edge);
   }
+  const edge = "x".repeat(1992);
+  const text = "m".repeat(3500) + " password=" + " ".repeat(400) + "acorn7hazelnut " + edge;
+  const log = await logged(t, text);
+  assert.equal(
+    (await log.save()).text,
+    "m".repeat(2000) + `\n[cut from ${text.length} characters]\n ` + edge,
+  );
+  assert.ok(!(await log.news()).includes("hazelnut"));
 });
 
 test("unchanged text and no pointer through 4000 units", async (t) => {
