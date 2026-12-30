@@ -5,8 +5,8 @@
 1. Check: Node.js 26 or later, Git, `gh auth status` signed in, and session logs of Claude Code, Codex or GitHub Copilot CLI. If there are no logs, have the person start the agent once with `claude`, `codex` or `copilot`.
 2. Tell the person: it takes a few minutes and about 1.6 GB on disk, and needs a funded Vercel AI Gateway or OpenRouter key. It reads the agent logs of every project on the computer, sends what they type to hosted models after known secrets are taken out, and costs about $4.27 for every 1,000 messages. It adds hooks to their agents' settings and a background service.
 3. Run `npm install -g @clockgrove/grovememory`. You can ignore npm's notice about install scripts that did not run. GroveMemory works without them.
-4. Have the person run `grovememory setup` in a terminal.
-5. Run `grovememory setup --check`. Fix what it names and check again until all is OK.
+4. Have the person run `grovememory setup` in a terminal. In Codex setup, leave the optional session rule to the person.
+5. Run `grovememory setup --check`. Fix reported problems and check again. The optional Codex rule can stay absent.
 
 On minimal Debian or Ubuntu systems, Node 26 needs `libatomic1`: `sudo apt install libatomic1`.
 
@@ -31,6 +31,6 @@ Run `npm install -g @clockgrove/grovememory`, have the person run `grovememory s
 ## Remove
 
 1. If the settings folder (by default `~/.grovememory/settings`) has a file named `server`, the web app is on Cloudflare and goes on costing money. Tell the person that `grovememory take-down` removes it and must run before step 4. Run it only if they ask.
-2. Run `grovememory uninstall`. It removes the service and the managed hooks. The memory, settings, keys and any server stay, and it lists each folder with the command that deletes it.
+2. Run `grovememory uninstall`. It removes the service, the managed hooks and the optional Codex rule. The memory, settings, keys and any server stay, and it lists each folder with the command that deletes it.
 3. Remove the plugin in the agent's plugin manager.
 4. Run `npm uninstall -g @clockgrove/grovememory`.

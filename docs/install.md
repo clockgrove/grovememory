@@ -19,13 +19,13 @@ grovememory setup
 
 It takes a few minutes. You can ignore npm's notice about install scripts that did not run. GroveMemory works without them.
 
-Setup asks three things:
+Setup asks for the following settings.
 
 1. **Your model key**, at a hidden prompt.
 2. **How far back to read.** Choose **now** to skip old messages. For older ones it shows the price first.
 3. **The most it may spend in a day.** Reading stops at that limit and goes on the next day.
 
-Then it downloads the search models (about 260 MB), adds its hooks to each agent's settings and starts the background service.
+Then it downloads the search models (about 260 MB), adds its hooks to each agent's settings and starts the background service. For Codex, it also offers to [allow session tools outside the sandbox](hook.md) without asking each time. The default is no.
 
 `grovememory setup --check` shows whether everything works. Run `grovememory setup` again to repair it, or after you add an agent.
 
@@ -52,7 +52,7 @@ Update the plugin in your agent's plugin manager. If you added the [web app](web
 
 If you added the optional web app, [remove it](web-app.md#remove-it) first: Cloudflare goes on charging for it until you do.
 
-1. **The service and the hooks:** `grovememory uninstall`. Your memory stays on the computer. To erase it too, add `--delete-record`.
+1. **The service, hooks and optional Codex rule:** `grovememory uninstall`. Your memory stays on the computer. To erase it too, add `--delete-record`.
 2. **The plugin:** `/plugin uninstall grovememory@grovememory` in Claude Code, `copilot plugin uninstall grovememory` for Copilot CLI, or `codex plugin remove grovememory@grovememory` for Codex.
 3. **The program:** `npm uninstall -g @clockgrove/grovememory`.
 
