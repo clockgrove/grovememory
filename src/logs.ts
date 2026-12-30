@@ -5,6 +5,7 @@
  * Nothing leaves here unredacted: the record redacts what `src/save-logs.ts` adds, and `readLogs`
  * needs a step of its own.
  */
+import { isSessionId } from "./connect.ts";
 import { CodexLog } from "./codex-logs.ts";
 import { agents, readerFor } from "./agents.ts";
 import { inOrder } from "./order.ts";
@@ -545,14 +546,83 @@ async function readerAt(path: string) {
   }
 }
 
+const rollout = (path: string) => basename(path).startsWith("rollout-");
+
+export async function sessionOfLog(path: string) {
+  if (basename(path) === "events.jsonl" && basename(dirname(dirname(path))) === "session-state")
+    return basename(dirname(path));
+  if (!rollout(path)) return basename(path, ".jsonl");
+  // The id can itself contain dashes.
+  const standard = /^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(.+)\.jsonl$/.exec(basename(path));
+  if (standard) return standard[1];
+  const reader = await readerAt(path);
+  return reader instanceof CodexLog ? reader.session : basename(path, ".jsonl");
+}
+
+/** Locate a parent in the same agent's logs, even across rollout dates. */
+export async function parentLog(path: string, session: string, files?: string[]) {
+  if (!isSessionId(session)) return;
+  const folder = dirname(path);
+  if (basename(path) === "events.jsonl" && basename(dirname(folder)) === "session-state")
+    return join(dirname(folder), session, "events.jsonl");
+  if (!rollout(path)) {
+    const name = session + ".jsonl";
+    return files ? files.find((file) => basename(file) === name) : join(folder, name);
+  }
+  const root = join(folder, "../../..");
+  const dated = basename(root) === "sessions";
+  const cwd = dated ? root : folder;
+  const pattern = (dated ? "????/??/??/" : "") + "rollout-*" + session + ".jsonl";
+  const candidates = files ?? glob(pattern, { cwd });
+  for await (const file of candidates) {
+    const candidate = files ? file : join(cwd, file);
+    if (!basename(candidate).endsWith("-" + session + ".jsonl") || !rollout(candidate)) continue;
+    const reader = await readerAt(candidate);
+    if (reader instanceof CodexLog && reader.session === session) return candidate;
+  }
+}
+
+/** Replay only the shared prefix into the answer reader. Never yield its prompts. */
+async function inheritedReply(path: string, reader: CodexLog, allows?: LogOptions["allows"]) {
+  const seen = new Set([reader.session]);
+  while (reader.history && !seen.has(reader.history.session)) {
+    const { session, end } = reader.history;
+    seen.add(session);
+    const parent = await parentLog(path, session);
+    if (!parent) return;
+    let original: CodexLog | undefined;
+    let prompted = false;
+    for await (const part of lines(parent, 0)) {
+      if (part.end > end) break;
+      let row: Row;
+      try {
+        row = JSON.parse(part.line);
+      } catch {
+        continue;
+      }
+      if (!original) {
+        const first = readerFor(row);
+        if (!(first instanceof CodexLog) || first.session !== session) return;
+        original = first;
+      } else if (row && original.row(row, 0, allows)) prompted = true;
+      if (part.end === end) break;
+    }
+    if (!original || prompted || original.lastReply) return original?.lastReply;
+    reader = original;
+    path = parent;
+  }
+}
+
 async function* rows(
   path: string,
   start: number,
+  from: number,
   count: Count,
   reached: (end: number) => void,
   allows?: LogOptions["allows"],
 ) {
   let reader = start ? await readerAt(path) : undefined;
+  let firstPrompt = !start;
   let pending: { row: Row; end: number; reader: CodexLog } | undefined;
   for await (const { line, end, whole } of lines(path, start)) {
     if (whole) reached(end);
@@ -572,6 +642,12 @@ async function* rows(
     }
 
     if (reader instanceof CodexLog) {
+      if (firstPrompt && end > from && !row.reply && reader.history) {
+        row.reply = await inheritedReply(path, reader, allows).catch((error) => {
+          if (!unavailableFolder(error)) throw error;
+        });
+      }
+      firstPrompt = false;
       // Hold one prompt so a legacy event and its completed item can arrive
       // in either order. Repeated identical prompts of the same kind are distinct.
       if (pending) {
@@ -699,7 +775,7 @@ export async function* find(
       if (places.length > LAST) places.shift();
     };
 
-    for await (const { row, end, reader } of rows(path, start, count, reached, allows)) {
+    for await (const { row, end, reader } of rows(path, start, from, count, reached, allows)) {
       // A tail can miss the turn attribution, or part of a multi-item answer.
       if (start && end > from && reader instanceof CodexLog) count(UNSEEN);
       if (
@@ -927,16 +1003,31 @@ export async function* find(
 export type CopyOf = Pick<Copy, "session" | "of" | "until">;
 
 /**
- * What the session of a log is a copy of, by the log's own marks: a copy starts with rows of its
- * original, each naming it. Undefined when it is no copy. It reads as far as the session's own rows.
+ * The log names its original in a rollout header, a Copilot fork event or copied Claude rows.
  */
 export const copyIn = async (path: string) => (await copiedInto(path)).copy;
+
+async function copilotParent(path: string, session: string, message: unknown) {
+  if (typeof message !== "string") return;
+  const match = /\(([\w-]+)(…|\.\.\.)?\)$/.exec(message);
+  if (!match || !isSessionId(match[1])) return;
+  const prefix = match[1];
+  if (!match[2]) return prefix;
+  const entries = await readdir(dirname(dirname(path)), { withFileTypes: true });
+  const ids = entries.filter(
+    ({ name }) => name !== session && isSessionId(name) && name.startsWith(prefix),
+  );
+  return ids.length === 1 && ids[0]?.isDirectory() ? ids[0].name : undefined;
+}
 
 /** The same, with whether the session has rows of its own yet. Until then more can be copied. */
 export async function copiedInto(
   path: string,
 ): Promise<{ copy: CopyOf | undefined; own: boolean }> {
   let copy: CopyOf | undefined;
+  let marker: { message: unknown; until: string } | undefined;
+  let pilot: string | undefined;
+  let until: string | undefined;
   for await (const { line } of lines(path, 0)) {
     let row: Row;
     try {
@@ -944,15 +1035,42 @@ export async function copiedInto(
     } catch {
       continue;
     }
-    if (readerFor(row)) return { copy, own: true };
+    if (row?.type === "session_meta") {
+      const meta = row.payload;
+      const session = meta?.id;
+      const of = meta?.forked_from_id ?? meta?.history_base?.thread_id;
+      const until = new Date(meta?.timestamp ?? row.timestamp);
+      if (isSessionId(session) && isSessionId(of) && Number.isFinite(until.getTime()))
+        copy = { session, of, until: until.toISOString() };
+      return { copy, own: true };
+    }
+    if (row?.type === "session.start" && !pilot) {
+      pilot = row.data?.sessionId;
+      if (!isSessionId(pilot)) return { copy, own: true };
+      continue;
+    }
+    if (pilot) {
+      if (row?.type === "session.info" && row.data?.infoType === "fork") {
+        // A nested fork can include an earlier marker in the copied events.
+        marker = { message: row.data.message, until: until ?? row.timestamp };
+      }
+      const time = Date.parse(row?.timestamp);
+      if (Number.isFinite(time)) until = new Date(time).toISOString();
+      continue;
+    }
+
     if (!row?.uuid) continue; // about the session, and not a part of it
     const { sessionId: session, forkedFrom, timestamp } = row;
     if (!forkedFrom?.sessionId) return { copy, own: true };
-    const until = new Date(timestamp);
-    if (session && !Number.isNaN(until.getTime()))
-      copy = { session, of: forkedFrom.sessionId, until: until.toISOString() };
+    const time = new Date(timestamp);
+    if (session && !Number.isNaN(time.getTime()))
+      copy = { session, of: forkedFrom.sessionId, until: time.toISOString() };
   }
-  return { copy, own: false };
+  if (pilot && marker && Number.isFinite(Date.parse(marker.until))) {
+    const of = await copilotParent(path, pilot, marker.message);
+    if (of) copy = { session: pilot, of, until: new Date(marker.until).toISOString() };
+  }
+  return { copy, own: !!pilot };
 }
 
 /** Every message in the folders of logs, redacted, in the order of the files. */

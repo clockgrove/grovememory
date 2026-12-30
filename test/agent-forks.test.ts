@@ -1,0 +1,259 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { connect, isConnected } from "../src/connect.ts";
+import { copyIn, messagesIn } from "../src/logs.ts";
+import { MemoryRecord } from "../src/record.ts";
+import { saveMessages } from "../src/save-logs.ts";
+import { createSaver } from "../src/saving.ts";
+import { LocalFolder } from "../src/storage.ts";
+import { feedRun } from "./helpers/feed.ts";
+import { testRedactor } from "./helpers/redactor.ts";
+
+const at = (n: number) => new Date(Date.UTC(2031, 3, n, 10)).toISOString();
+const event = (n: number, payload: object) => ({ timestamp: at(n), type: "event_msg", payload });
+const ask = (n: number, message: string) => event(n, { type: "user_message", message });
+const answer = (n: number, message: string) => event(n, { type: "agent_message", message });
+const turn = (n: number, start = n) =>
+  event(n, { type: "task_started", started_at: Date.parse(at(start)) / 1000 });
+const prompt = {
+  type: "user.message",
+  id: "plum",
+  timestamp: at(1),
+  data: { content: "Plant plums.", clientTurnId: "first" },
+};
+const marker = (id: string) => ({
+  type: "session.info",
+  timestamp: at(2),
+  data: { infoType: "fork", message: `Forked from "Plant plums." (${id}…)` },
+});
+
+async function garden(t: TestContext, pilot = false) {
+  const home = await mkdtemp(join(tmpdir(), "fruit-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const logs = join(home, pilot ? "session-state" : "sessions");
+  const settings = join(home, "settings");
+  const path = (id: string) =>
+    pilot
+      ? join(logs, id, "events.jsonl")
+      : join(
+          logs,
+          "2031",
+          "04",
+          id === "tree" ? "01" : "02",
+          `rollout-2031-04-02T10-00-00-${id}.jsonl`,
+        );
+  const append = async (id: string, ...rows: object[]) => {
+    await mkdir(dirname(path(id)), { recursive: true });
+    await appendFile(path(id), rows.map((row) => JSON.stringify(row) + "\n").join(""));
+  };
+  const start = async (id: string, of?: string, legacy = false) => {
+    const timestamp = at(of ? 2 : 1);
+    if (pilot)
+      return append(
+        id,
+        { type: "session.start", timestamp, data: { sessionId: id, context: {} } },
+        prompt,
+        ...(of ? [marker(of)] : []),
+      );
+    const history =
+      of && !legacy
+        ? {
+            forked_from_ordinal_exclusive: 4,
+            history_base: {
+              thread_id: of,
+              end_ordinal_exclusive: 4,
+              end_byte_offset: (await stat(path(of))).size,
+            },
+          }
+        : {};
+    await append(id, {
+      type: "session_meta",
+      timestamp,
+      payload: { timestamp, id, source: "cli", forked_from_id: of, ...history },
+    });
+  };
+  await start("tree");
+  if (!pilot)
+    await append("tree", turn(1), ask(1, "Plant plums."), answer(1, "Try the sunny plot 🌱."));
+  const connected = (id: string, folder = settings) =>
+    isConnected(
+      folder,
+      { session_id: id, copilot: pilot, transcript_path: pilot ? undefined : path(id) },
+      [logs],
+    );
+  return { home, settings, logs, path, start, append, connected };
+}
+
+for (const agent of ["Codex", "Copilot"]) {
+  const pilot = agent === "Copilot";
+  test(`${agent} first prompt continues the original news cursor`, async (t) => {
+    const { home, settings, logs, path, start } = await garden(t, pilot);
+    const other = join(home, "other");
+    await mkdir(other);
+    const news = (id: string, content: string) =>
+      appendFile(
+        join(other, "barn.jsonl"),
+        JSON.stringify({
+          type: "user",
+          sessionId: "barn",
+          uuid: id,
+          timestamp: new Date(Date.now() + 1000).toISOString(),
+          origin: { kind: "human" },
+          message: { content },
+        }) + "\n",
+      );
+    const run = (id: string, opening = false) =>
+      execFileSync(process.execPath, ["src/grovememory.ts", "hook", other, logs], {
+        env: {
+          HOME: home,
+          PATH: process.env.PATH,
+          GROVEMEMORY_CONFIG_DIR: settings,
+          ...(pilot
+            ? { GROVEMEMORY_COPILOT_EVENT: opening ? "sessionStart" : "userPromptSubmitted" }
+            : {}),
+        },
+        input: JSON.stringify({
+          cwd: home,
+          ...(pilot
+            ? { sessionId: id }
+            : { session_id: id, transcript_path: path(id), hook_event_name: "UserPromptSubmit" }),
+        }),
+        encoding: "utf8",
+      });
+    await connect(settings, "tree", true);
+    run("tree");
+    await news("old", "Paint the gate.");
+    assert.match(run("tree"), /Paint the gate/);
+    await start("twig", "tree");
+    await news("new", "Trim the hedge.");
+    if (pilot) assert.equal(run("twig", true), "");
+    const first = run("twig");
+    assert.match(first, /Trim the hedge/);
+    assert.doesNotMatch(first, /Paint the gate|Plant plums/);
+    assert.doesNotMatch(run("twig"), /Trim the hedge/);
+  });
+
+  test(`${agent} nearest explicit switch wins across two forks`, async (t) => {
+    const { start, settings, connected } = await garden(t, pilot);
+    await connect(settings, "tree", false);
+    await start("twig", "tree");
+    await start("leaf", "twig");
+    assert.equal(await connected("leaf"), false);
+    await connect(settings, "tree", true);
+    assert.equal(await connected("leaf"), true);
+    await connect(settings, "twig", false);
+    assert.equal(await connected("leaf"), false);
+    await connect(settings, "leaf", true);
+    assert.equal(await connected("leaf"), true);
+    await connect(settings, "twig", true);
+    await connect(settings, "leaf", false);
+    assert.equal(await connected("leaf"), false);
+  });
+
+  test(`${agent} feeder keeps live origins and bypasses a missing fork`, async (t) => {
+    const { logs, start, path, connected } = await garden(t, pilot);
+    await start("twig", "tree");
+    await start("leaf", "twig");
+    const { run } = await feedRun(t, { folders: [logs] });
+    const { settings } = run.options;
+    await connect(settings, "tree", true);
+    assert.equal(await connected("leaf", settings), true);
+    await rm(path("twig"));
+    const saver = createSaver(run, {
+      read: () => {},
+      interrupt: () => false,
+      requestRound: () => {},
+    });
+    t.after(saver.stop);
+    saver.changed();
+    await saver.over();
+    const origins = join(settings, "origins");
+    assert.deepEqual(await readdir(origins), ["leaf"]);
+    assert.equal(await readFile(join(origins, "leaf"), "utf8"), "tree");
+  });
+}
+
+test("Codex answers stop at the shared byte boundary and tolerate a missing log", async (t) => {
+  const { logs, path, start, append } = await garden(t);
+  await start("twig", "tree");
+  await append("tree", answer(2, "A later answer."));
+  await append("twig", turn(3), ask(3, "How sunny?"), ask(4, "And when?"));
+  const replies = async () =>
+    (await messagesIn([logs]))
+      .filter((m) => m.session === "twig")
+      .map((m) => [m.text, m.answering]);
+  assert.deepEqual(await replies(), [
+    ["How sunny?", "Try the sunny plot 🌱."],
+    ["And when?", undefined],
+  ]);
+  await rm(path("tree"));
+  assert.deepEqual(await replies(), [
+    ["How sunny?", undefined],
+    ["And when?", undefined],
+  ]);
+});
+
+test("Codex forks ignore parent replies from disabled intervals", async (t) => {
+  const { logs, start, append } = await garden(t);
+  await append("tree", answer(2, "A disabled reply."));
+  await start("twig", "tree");
+  await append("twig", turn(3), ask(3, "Where?"));
+  const messages = await messagesIn([logs], {
+    allows: (session, time) => session !== "tree" || time < Date.parse(at(2)),
+  });
+  assert.equal(messages.find((m) => m.session === "twig")?.answering, "Try the sunny plot 🌱.");
+});
+
+test("copied and referenced turns save once and keep their answers", async (t) => {
+  const { home, logs, start, append } = await garden(t);
+  const pilot = await garden(t, true);
+  await pilot.start("twig", "tree");
+  await pilot.append("twig", {
+    ...prompt,
+    id: "pear",
+    timestamp: at(3),
+    data: { ...prompt.data, content: "Plant pears." },
+  });
+  await start("twig", "tree", true);
+  await append(
+    "twig",
+    turn(2, 1),
+    ask(2, "Plant plums."),
+    answer(2, "Try the sunny plot 🌱."),
+    turn(3),
+    ask(3, "Where?"),
+  );
+  await start("leaf", "tree");
+  await append("leaf", turn(3), ask(3, "When?"));
+  const record = new MemoryRecord(new LocalFolder(join(home, "record")), testRedactor());
+  const save = async () => saveMessages(record, (await messagesIn([logs, pilot.logs])).values());
+  assert.equal((await save()).added, 5);
+  assert.equal((await save()).added, 0);
+  const messages = (await record.items()).filter((m) => m.kind === "message");
+  assert.deepEqual(messages.map((m) => m.text).sort(), [
+    "Plant pears.",
+    "Plant plums.",
+    "Plant plums.",
+    "When?",
+    "Where?",
+  ]);
+  for (const text of ["When?", "Where?"])
+    assert.equal(messages.find((m) => m.text === text)?.answering, "Try the sunny plot 🌱.");
+});
+
+test("fork markers resolve unique ids and reject unsafe or ambiguous parents", async (t) => {
+  const { start, path, append } = await garden(t, true);
+  await start("twig", "tre");
+  assert.equal((await copyIn(path("twig")))?.of, "tree");
+  await start("trellis");
+  assert.equal(await copyIn(path("twig")), undefined);
+  await append("twig", marker("tree"), marker("../tree"));
+  assert.equal(await copyIn(path("twig")), undefined);
+  const codex = await garden(t);
+  await codex.start("twig", "../tree", true);
+  assert.equal(await copyIn(codex.path("twig")), undefined);
+});
