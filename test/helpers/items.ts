@@ -1,5 +1,13 @@
 /** Invented items, to build a record from. */
-import type { Answers, Correction, Decision, Evidence, Item, Message } from "../../src/items.ts";
+import type {
+  Access,
+  Answers,
+  Correction,
+  Decision,
+  Evidence,
+  Item,
+  Message,
+} from "../../src/items.ts";
 
 export const day = (n: number) => `2031-04-${String(n).padStart(2, "0")}T09:00:00.000Z`;
 /** Everything a model writes is made, and received, long after what was said. */
@@ -71,6 +79,11 @@ export const shown = (
       checked: does("ends", decision, ...answers).does.flatMap(({ checked }) => checked),
     },
   ],
+});
+
+/** What GitHub says of who can push to a repository. */
+export const access = (repository: string, push = true, more: Partial<Access> = {}): Item => ({
+  ...{ ...late, id: `access-${repository}`, kind: "access", repository, push, ...more },
 });
 
 export const retract = (item: string): Item => ({

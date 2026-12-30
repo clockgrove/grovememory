@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { access, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connected, switches } from "./connect.ts";
+import { eraseItems } from "./erase.ts";
 import { SESSIONS, type Switch } from "./session-switches.ts";
 import { SetupError } from "./failure.ts";
 import { type ItemSummary, summaryOf } from "./item-summary.ts";
@@ -17,16 +18,20 @@ import { fromMarkdown, Id, knownKind, type Kind, SkippedItem, toMarkdown } from 
 import { readSecret } from "./models.ts";
 import { keptWords } from "./open.ts";
 import type { MemoryRecord } from "./record.ts";
+import type { LocalSearch } from "./search.ts";
 import type { Storage } from "./storage.ts";
 import { NetworkCode, type RequestKind } from "./usage.ts";
 
 /** The server answered, and not with what was asked for. */
-class ServerError extends Error {
+export class ServerError extends Error {
   override name = "ServerError";
   readonly statusCode: number;
-  constructor(statusCode: number) {
+  /** The id of the record that the answer is about, when the server says it. */
+  readonly record: string | null;
+  constructor({ status, headers }: Pick<Response, "status" | "headers">) {
     super("The server did not do it.");
-    this.statusCode = statusCode;
+    this.statusCode = status;
+    this.record = headers.get("GroveMemory-Record");
   }
 }
 
@@ -104,7 +109,7 @@ export function openServer(
         } catch (cause) {
           throw new NoAnswer(path, init?.method, cause);
         }
-        if (!answer.ok) throw new ServerError(answer.status);
+        if (!answer.ok) throw new ServerError(answer);
         return answer;
       };
     },
@@ -129,6 +134,8 @@ const FROM_THE_SERVER: readonly Kind[] = [
 ];
 /** The answers that would be the same for this item each time: any other may pass. */
 const REFUSED = [400, 409, 410, 413, 422];
+/** The server's answer for an item that was erased, by itself or with what it was made from. */
+const ERASED = 410;
 /** The server writes each of these once, under a name that this machine never uses. */
 const SERVER_EVENTS = /^events\/\d{4}-\d\d-\d\d\/server-\d+\.ndjson$/;
 const OFF = "control/off";
@@ -153,6 +160,9 @@ export interface Round {
   record: MemoryRecord;
   /** Where the events and the summaries are. */
   usage?: Storage | undefined;
+  briefs?: string | undefined;
+  /** Opens the search index, which loses what is erased here. */
+  search?: (() => Promise<LocalSearch>) | undefined;
   settings: string;
   mostUsd?: number;
   judgingLimit?: number;
@@ -425,6 +435,26 @@ export class Sync {
 
   /** Sends what is not on the server as it is here, one at a time and in the order it was received. */
   async #send(round: Round, got: { hasFailed: boolean }) {
+    const erased: string[] = [];
+    try {
+      await this.#sendAll(round, got, erased);
+    } finally {
+      if (erased.length) await this.#eraseHere(round, erased);
+    }
+  }
+
+  /** This record is a copy from before these items were erased, and the server has their marks. */
+  async #eraseHere({ record, usage, briefs, search, fail }: Round, erased: string[]) {
+    await eraseItems(record, erased, { usage, briefs });
+    for (const id of erased) this.#refused.delete(id);
+    try {
+      await (await search?.())?.erase(await record.items());
+    } catch (error) {
+      await fail(error); // the next search leaves them out all the same, and drops them
+    }
+  }
+
+  async #sendAll(round: Round, got: { hasFailed: boolean }, erased: string[]) {
     const { ask, record, fail, stop, isAsked } = round;
     const items = (await record.items()).sort(byReceipt);
     for (const item of items) {
@@ -447,6 +477,15 @@ export class Sync {
         this.#refused.delete(id);
       } catch (error) {
         if (!(error instanceof ServerError && REFUSED.includes(error.statusCode))) throw error;
+        // Only the server of this very record knows what was erased from it.
+        if (
+          error.statusCode === ERASED &&
+          error.record &&
+          error.record === (await record.syncId())
+        ) {
+          erased.push(id);
+          continue;
+        }
         this.#refused.set(id, hash);
         await fail(error);
       }

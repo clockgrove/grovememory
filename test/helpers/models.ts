@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Answers } from "../../src/items.ts";
 import type { Models } from "../../src/models.ts";
-import type { MemorySearch } from "../../src/search.ts";
+import type { LocalSearch } from "../../src/search.ts";
 import { standings } from "../../src/view.ts";
 
 type Written = Partial<{
@@ -212,7 +212,7 @@ const assert = (what: string): never => {
 };
 
 /** Finds every item that may be found, newest first. */
-export const search: MemorySearch = {
+export const search: LocalSearch = {
   search: async (items, _, { limit = 20, keep = () => true } = {}) =>
     [
       ...items.flatMap((item) => (item.kind === "message" ? [{ item, standings: [] }] : [])),
@@ -220,5 +220,6 @@ export const search: MemorySearch = {
     ]
       .filter(({ item }) => keep(item.id))
       .slice(-limit),
+  erase: async () => true,
   close: async () => {},
 };

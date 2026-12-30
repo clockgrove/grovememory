@@ -248,6 +248,15 @@ const Events = z.strictObject({
   ),
 });
 
+/** Whether the person's own login can push to a repository on GitHub, as GitHub answered at `saidAt`. */
+const Access = z.strictObject({
+  ...common,
+  kind: z.literal("access"),
+  /** What the ids of its `events` items begin with. */
+  repository: Label,
+  push: z.boolean(),
+});
+
 /** A session's own conclusion, never the person's words. */
 const Note = z.strictObject({
   ...common,
@@ -350,6 +359,7 @@ export const Item = z.discriminatedUnion("kind", [
   Decision,
   Evidence,
   Events,
+  Access,
   Note,
   Spending,
   Correction,
@@ -367,6 +377,7 @@ export type Reading = ItemOf<"reading">;
 export type Decision = ItemOf<"decision">;
 export type Evidence = ItemOf<"evidence">;
 export type DayOnGitHub = ItemOf<"events">;
+export type Access = ItemOf<"access">;
 export type Note = ItemOf<"note">;
 export type Spending = ItemOf<"spending">;
 export type Correction = ItemOf<"correction">;

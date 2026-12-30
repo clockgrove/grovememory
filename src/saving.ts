@@ -5,7 +5,7 @@ import { dream, noteSteps, type Step, stepsOf } from "./dream.ts";
 import { repositoriesOf } from "./events.ts";
 import { saveExtracts } from "./extracts.ts";
 import { type FeedRun, oneAtATime } from "./feed-run.ts";
-import { happenedOn, type NowCalled, type Repository } from "./github.ts";
+import { type Answered, askLess, happenedOn, type NowCalled, type Repository } from "./github.ts";
 import { notMine } from "./not-mine.ts";
 import { Known, messagesFrom, type NewMessage, scanLogs } from "./logs.ts";
 import { Meter } from "./meter.ts";
@@ -32,7 +32,7 @@ export function createSaver(run: FeedRun, { read, interrupt, requestRound }: OnS
   let importing: AbortController | undefined;
   let isStale = false;
   let known = new Known();
-  const called = new Map<string, Repository | undefined>();
+  const called = new Map<string, Answered | undefined>();
   /** GitHub is asked again each day, and its last answer counts while it gives none. */
   let lookup: { error?: unknown } | undefined;
   const nowCalled: NowCalled = async (address) => {
@@ -45,6 +45,7 @@ export function createSaver(run: FeedRun, { read, interrupt, requestRound }: OnS
     }
     return called.get(address);
   };
+  const mayPush = askLess(options.nowCalled, clock.now);
   const found = new Map<string, [string, Repository | undefined]>();
   const onGitHub = (project: string, repository: Repository | undefined) =>
     void found.set(`${project} ${repository?.id}`, [project, repository]);
@@ -81,6 +82,7 @@ export function createSaver(run: FeedRun, { read, interrupt, requestRound }: OnS
         ],
         run.opened.project,
       ),
+      nowCalled: mayPush,
       happened: happened ?? happenedOn(undefined, undefined, settings),
       ...(usage && { usage }),
     });

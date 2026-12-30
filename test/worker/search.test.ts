@@ -541,7 +541,7 @@ test("connected tools read, save and search through the Worker", async (t) => {
     code: 1,
     stdout: "",
     stderr:
-      "This session is not connected to GroveMemory. Run grovememory connect on in Claude Code.\n",
+      /not connected to GroveMemory\. Run GROVEMEMORY_CONFIG_DIR=.+ grovememory connect on in Claude Code\./,
   });
   const call = (name: string, args = {}) => run("src/session.ts", name, JSON.stringify(args));
   assert.match(await call("what_holds"), /\[blue\]/);
@@ -591,5 +591,5 @@ test("connected tools read, save and search through the Worker", async (t) => {
   });
   await writeFile(file, key);
   await run("src/connect.ts", "off");
-  await assert.rejects(call("what_holds"), { code: 1, stdout: "", stderr: "" });
+  await assert.rejects(call("what_holds"), { code: 1, stdout: "", stderr: /not connected/ });
 });

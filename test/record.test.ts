@@ -369,9 +369,12 @@ test("a skipped GitHub day costs no requests", async () => {
     record,
     models,
     repositories,
-    async () => {
-      stop.abort();
-      return [];
+    {
+      nowCalled: async (address) => ({ address, id: "1", push: true }),
+      happenedOn: async () => {
+        stop.abort();
+        return [];
+      },
     },
     { progress, now: day(2) },
   );

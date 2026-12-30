@@ -78,6 +78,11 @@ export class Progress {
     if (times < this.#most) this.again++;
   }
 
+  /** Counts it as failed, and does not try it again in this run. */
+  giveUp(id: string, kind: string) {
+    this.#failed.set(id, { times: this.#most, kind });
+  }
+
   /** How many things were given up, by the last kind of failure. */
   givenUp(): Record<string, number> {
     const kinds: Record<string, number> = {};

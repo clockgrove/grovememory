@@ -4,12 +4,12 @@
 
 **One computer for one server.** Only the feeder of that computer's record should have the write key. [Move the folders together](deploy.md#moving-to-another-computer) to change computers.
 
-**The sessions' key can also add notes** through `add_note` on `/mcp`. Keep it private. To replace it, follow [the deployment guide](deploy.md) with the same settings folder, Cloudflare token and any original subdomain option. Run `grovememory deploy --owner <email address> --new-keys`. This replaces the feeder and index keys too. Update any `GROVEMEMORY_SERVER_KEY` override, restart the feeder and reconnect sessions with the new `session-key`.
+**The sessions' key can also add notes** through `add_note` on `/mcp`. Keep it private: nothing limits how many notes it can add, and each one can cost a model call on the computer, until the keys are replaced. To replace it, follow [the deployment guide](deploy.md) with the same settings folder, Cloudflare token and any original subdomain option. Run `grovememory deploy --owner <email address> --new-keys`. This replaces the feeder and index keys too. Update any `GROVEMEMORY_SERVER_KEY` override, restart the feeder and reconnect sessions with the new `session-key`.
 
 | Route | Key | What it does |
 | --- | --- | --- |
 | `/mcp` | any | The tools, over streamable HTTP |
-| `PUT /v1/items/<id>` | one that writes | Takes in an item's Markdown file: `201` when it is new, `200` when its id was there, `409` when that is another kind of item or its stored file cannot be read, `410` when it was erased, `422` when something private is in it |
+| `PUT /v1/items/<id>` | one that writes | Takes in an item's Markdown file: `201` when it is new, `200` when its id was there, `409` when that is another kind of item or its stored file cannot be read, `410` with the record's id in `GroveMemory-Record` when it was erased, `422` when something private is in it |
 | `DELETE /v1/items/<id>` | one that writes | [Erases](record.md#erasing) the item with all that was made from it: `204`, also when it wasn't there |
 | `GET /v1/items/<id>` | one that writes | The item as Markdown, with a version when the feeder sends `GroveMemory-Skipped` |
 | `GET /v1/items?since=<receivedAt>` | one that writes | The id, kind, hash and time of each item received after that time, or of all. With the feeder's `GroveMemory-Skipped` header the answer wraps this list in `items` and includes `skipped`, all unreadable ids and their reasons |
@@ -125,7 +125,7 @@ On this computer Node waits up to 2.5 seconds per address before trying the next
 - **A failed item does not stop a round.** A lost connection ends the round for retry. The feeder continues fetching and sending the rest and tries the skipped download again on the next round. Before replacing a different copy the feeder checks that it can read that copy. For a newer item it says to restart or update the feeder.
 - **The connection shows that the feeder runs.** It asks for an answer every 30 seconds. After a minute without one it takes the connection for lost and makes another, and after a minute without a question the page says "Not syncing". One that ends after it had worked is made again at once, and then tried as everything else is.
 - **An open connection costs next to nothing.** Cloudflare [bills one request](https://developers.cloudflare.com/durable-objects/platform/pricing/) for making it. It bills none for what the server says on it, nor for the questions, which are [answered while the Durable Object sleeps](https://developers.cloudflare.com/durable-objects/best-practices/websockets/), and no time while it sleeps.
-- **What was [erased](record.md#erasing) here** is erased there, before anything else is sent.
+- **What was [erased](record.md#erasing) here** is erased there, before anything else is sent. When the server answers `410` for an item with this record's id, it was erased from there, and the feeder erases it here too. Any other `410` is a refusal like the others, and nothing is erased.
 - **The switch:** the side that changed since both had the same sets the other. From the page it reaches the hook at once.
 - **At its start and on each new day all is compared.** A synced item that the server had and lost, or a message or decision there that is not here, appears on the page as a difference between the records. Only a full comparison without a difference clears it. What was lost is sent again. After a start it can't tell what was lost from what was never sent.
 - The page describes a refused update in words based on the server's status. An update still waiting after a refusal keeps the outage open. It is tried again when it or a word list changes, and when all is compared.

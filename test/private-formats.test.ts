@@ -45,3 +45,62 @@ test("mounted Windows drives hide plain and escaped profile spaces", async () =>
     }
   }
 });
+
+/** What is removed stands in braces. */
+const removed = async (...texts: string[]) => {
+  const plain = texts.map((text) => text.replace(/[{}]/g, ""));
+  const result = await testRedactor().redact(plain, { readNames: false });
+  assert.deepEqual(
+    result.map((text) => text.replace(/\[(?:user|email):[\da-f]{10}\]/g, "{}")),
+    texts.map((text) => text.replace(/\{[^}]*\}/g, "{}")),
+  );
+};
+
+test("the user in a home path is removed whole, in any script, and with spaces on Windows", () =>
+  removed(
+    "/home/{jörn}/work and /Users/{zoe\u0308.vale}/work",
+    "/home/{工房の人}/work",
+    "cd '/Users/{aïda}/work' && open \"/Users/{aïda}\"",
+    "\\\\wsl$\\Ubuntu\\home\\{aïda}\\work",
+    "D:\\Users\\{Jörn Hill}\\work and /mnt/c/Users/{Jörn Hill}/work",
+    "\\\\press\\Users\\{Jörn Hill}\\work",
+    'open "C:\\Users\\{Aïda Reed}"',
+    "in /tmp/-home-{jörn}-work",
+  ));
+
+test("the words around a home path stay", () =>
+  removed(
+    'the error was "/home/{jörn} is not writable" so fix the mount',
+    "mv /home/{jörn} docs/x",
+    "/home/{jörn} Next Steps",
+    'msg="/Users/{jörn} has 3 files", and `/home/{jörn} is a directory`',
+    "copy /Users/{jörn} Downloads/a.zip here, then /home/{jörn} is full, see docs/x",
+    "/home/{jörn} and docs/x, or copy /home/{jörn} to Backup/x",
+    "keep /home/{jörn} clear of /work. See /home/{fern}. Then docs/x",
+    "PATH=/home/{jörn}:/home/{fern},/home/{aïda}/x",
+    "`/home/{fern}` and `docs/x`, /home/{fern}'s files",
+    "看/home/{fern}的文件",
+    "/home/node app/x, /home/$USER/x and /home/runner/x",
+  ));
+
+test("an email address is removed whole at a domain in any script, and the words around it stay", () =>
+  removed(
+    "to {fern@bücher.example}, {fern@post.bu\u0308cher.example}.",
+    "to <{ферн@почта.рф}> и потом {fern@xn--bcher-kva.example}",
+    "{fern@例え.みんな}。次に {fern@post.example}谢谢",
+    "{fern@post.vermögensberatung}: ok",
+    "clone git@bücher.example:garden/shed.git, foo@2.0.1.beta",
+  ));
+
+test("long text that is nearly a path or an address is read at once", async () => {
+  const texts = [
+    ["x@", "1."],
+    ["x@", "あ1."],
+    ["/home/", "Ab "],
+    ["/home/", "ab\\ "],
+    ["", "/home/"],
+  ].map(([start, part = ""]) => start + part.repeat(20_000));
+  const start = performance.now();
+  await testRedactor().redact(texts, { readNames: false });
+  assert.ok(performance.now() - start < 10_000);
+});

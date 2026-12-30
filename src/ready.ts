@@ -86,7 +86,7 @@ function touchedBy(item: Item): string[] | undefined {
   // What the first reading of its message gave counts no more.
   if (item.kind === "reading")
     return isWhole(item) || (item.first && !isLive(item)) ? [item.message] : [];
-  return item.kind === "events" ? [] : undefined;
+  return item.kind === "events" || item.kind === "access" ? [] : undefined;
 }
 
 const isAlive = (pid: number) => {

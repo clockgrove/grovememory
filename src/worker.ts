@@ -388,7 +388,7 @@ export class Memory extends DurableObject<Env> {
     return transport.handleRequest(request);
   }
 
-  /** 201 when it is new, 200 when its id was here, 409 as another kind, 410 when it was erased, 422 when it has a private value. */
+  /** 201 when it is new, 200 when its id was here, 409 as another kind, 410 with the record's id when it was erased, 422 when it has a private value. */
   async #take(id: string, markdown: string) {
     let item: Item;
     try {
@@ -400,11 +400,10 @@ export class Memory extends DurableObject<Env> {
     const { receivedAt: _, ...fresh } = item;
     const record = await this.#open();
     try {
-      return empty(
-        { added: 201, changed: 200, same: 200, "another kind": 409, erased: 410 }[
-          await record.put(fresh)
-        ],
-      );
+      const did = await record.put(fresh);
+      // A feeder erases its copy only on the word of its own record's server.
+      if (did === "erased") return empty(410, { "GroveMemory-Record": await this.#recordId() });
+      return empty({ added: 201, changed: 200, same: 200, "another kind": 409 }[did]);
     } catch (error) {
       if (error instanceof SkippedItem) return empty(409);
       if (error instanceof PrivateValue) return empty(422);

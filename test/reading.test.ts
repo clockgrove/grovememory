@@ -16,6 +16,7 @@ test("the reader reports a spent day once and reuses the search handle on the ne
       events.push("open");
       return {
         search: async () => [],
+        erase: async () => true,
         close: async () => {
           events.push("close");
         },

@@ -42,30 +42,41 @@ function wholeOf(items: readonly Item[], given: string): string {
   );
 }
 
+/** What else on this computer can hold words of the record, apart from its search index. */
+export interface Copies {
+  usage?: Storage | undefined;
+  /** The folder of the briefs. */
+  briefs?: string | undefined;
+}
+
+/** Erases the items with these very ids and all that was made from them. Gives every id that went. */
+export async function eraseItems(
+  record: MemoryRecord,
+  given: readonly string[],
+  { usage, briefs }: Copies,
+): Promise<ReadonlySet<string>> {
+  const known = [...given, ...(await record.erased())];
+  const gone = madeFrom(await record.items(), known);
+  const ids = new Set([...known, ...gone.map((item) => item.id)]);
+  // The record last, since what it still has says what is to go from the others.
+  if (usage) await eraseWords(usage);
+  if (briefs) await eraseLines(briefs, ids);
+  await record.erase(given);
+  return ids;
+}
+
 export async function erase(
   record: MemoryRecord,
   given: string,
-  {
-    briefs,
-    search,
-    usage,
-  }: {
-    usage?: Storage | undefined;
-    briefs?: string | undefined;
-    search?: LocalSearch | undefined;
-  } = {},
+  { search, ...copies }: Copies & { search?: LocalSearch | undefined } = {},
 ): Promise<Erased> {
   const items = await record.items();
   const known = await record.erased();
   const skipped = record.skipped(given);
   const id = known.includes(given) || skipped ? given : wholeOf(items, given);
-  const gone = madeFrom(items, [id, ...known]);
-  const ids = new Set([id, ...known, ...gone.map((item) => item.id)]);
-
-  // The record last but for the index, which any later search puts right too.
-  if (usage) await eraseWords(usage);
-  if (briefs) await eraseLines(briefs, ids);
-  await record.erase(id);
+  const ids = await eraseItems(record, [id], copies);
+  const gone = items.filter((item) => ids.has(item.id));
+  // The index after the record, as any later search puts it right too.
   const isIndexClear = search ? await search.erase(await record.items()) : true;
 
   const changed = (some: readonly Item[]) =>

@@ -95,7 +95,9 @@ export async function openSearch(
   let updated = Promise.resolve();
   return {
     async erase(items) {
-      await dropOthers(hitsFrom(items));
+      // After a search that is bringing the index up to date, which may still have what goes.
+      const drop = () => dropOthers(hitsFrom(items));
+      await (updated = updated.then(drop, drop));
       return (await index.finishRemoval({ now: true })).complete;
     },
     async search(items, words, { scores, onceMessages, limit = 20, keep = () => true } = {}) {

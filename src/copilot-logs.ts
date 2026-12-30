@@ -40,14 +40,11 @@ export class CopilotLog {
       data.hasSubmittedTask === false
     )
       return;
-    const uuid = createHash("sha256")
-      .update(typeof id === "string" && id ? id : `${this.session}:${offset}`)
-      .digest("hex")
-      .slice(0, 32);
     return {
       ...base,
       type: "user",
-      uuid,
+      // Every event has an id, which a fork keeps.
+      uuid: id && createHash("sha256").update(String(id)).digest("hex").slice(0, 32),
       agent: "copilot",
       pointer: `Copilot session ${this.session}, byte ${offset}`,
       origin: { kind: "human" },

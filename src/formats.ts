@@ -59,9 +59,18 @@ const isPerson = (user: string) =>
 const NAMES_A_SECRET =
   "[\\w.-]*(?:secret|token|passw(?:or)?d|passphrase|passcode|(?<![a-z])(?:pass|pwd|pw)|credential|signature|(?:api|private|access|account|signing|encryption|auth)[_ -]?key)[\\w.-]*";
 
-// Native Windows paths and drives mounted by WSL or Git Bash.
-const PROFILE = String.raw`(?:[a-z]:[/\\]{1,2}|(?<![\w/])\/(?:mnt\/)?[a-z]\/|(?<![\w\\])\\{1,2})users[/\\]{1,2}`;
+// Native Windows paths, those on another machine, and drives mounted by WSL or Git Bash.
+const PROFILE = String.raw`(?:[a-z]:[/\\]{1,2}|(?<![\w/])\/(?:mnt\/)?[a-z]\/|(?<![\w\\])\\{1,2}|(?<![\w\\])\\{2,4}[\w.-]+\\{1,2})users[/\\]{1,2}`;
 const COMPONENT = String.raw`(?:\\ |[^/\\:*?"\x60<>|\r\n])+?`;
+
+// The user's folder under `/home` or `/Users` is one part of a path, without spaces. Text is often
+// written without spaces beside it in another script, so it ends where that begins.
+const HOME_USER = String.raw`(?:[\p{sc=Latin}\p{M}\p{N}_.-]*[\p{sc=Latin}\p{M}\p{N}_]|(?:(?!\p{sc=Latin})[\p{L}\p{M}\p{N}_.-])*(?!\p{sc=Latin})[\p{L}\p{M}\p{N}_])`;
+
+// A label of a domain, and its last one, which ends where another script begins. What follows a colon
+// is a path or a port, so that is a host.
+const LABEL = String.raw`(?:[\p{sc=Latin}\p{M}\p{N}-]+|[\p{M}\p{N}-]*(?!\p{sc=Latin})\p{L}(?:(?!\p{sc=Latin})[\p{L}\p{M}\p{N}-])*)`;
+const TOP = String.raw`(?:xn--[a-z\d-]+|[\p{sc=Latin}\p{M}]{2,}|(?:(?!\p{sc=Latin})[\p{L}\p{M}]){2,})(?![\w\p{sc=Latin}\p{M}]|:\S)`;
 
 /** Each pattern's `value` group is what is private; without one, the whole match is. */
 const FORMATS: [Found["type"], RegExp, ((value: string) => boolean)?][] = [
@@ -114,7 +123,10 @@ const FORMATS: [Found["type"], RegExp, ((value: string) => boolean)?][] = [
   // Ways to reach or charge a person
   [
     "email",
-    /(?<![\p{L}\p{M}\p{N}_.%+-]|:\/\/[^\s/?]*)(?!git@|no-?reply@)[\p{L}\p{M}\p{N}_.%+-]+@(?!\d+\.\d+\.)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\w:])/gu,
+    new RegExp(
+      String.raw`(?<![\p{L}\p{M}\p{N}_.%+-]|:\/\/[^\s/?]*)(?!git@|no-?reply@)[\p{L}\p{M}\p{N}_.%+-]+@(?!\d+\.\d+\.)[\p{L}\p{M}\p{N}-]+(?:\.${LABEL})*\.${TOP}`,
+      "gu",
+    ),
   ],
   [
     "phone",
@@ -150,8 +162,8 @@ const FORMATS: [Found["type"], RegExp, ((value: string) => boolean)?][] = [
     ),
     isPerson,
   ],
-  ["user", /(?<=[/\\](?:home|Users)[/\\]{1,2})[\w.-]*\w/g, isPerson],
-  ["user", /(?<=[/\\]-(?:home|Users)-)[A-Za-z0-9_]+/g, isPerson],
+  ["user", new RegExp(String.raw`(?<=[/\\](?:home|Users)[/\\]{1,2})${HOME_USER}`, "gu"), isPerson],
+  ["user", /(?<=[/\\]-(?:home|Users)-)[\p{L}\p{M}\p{N}_]+/gu, isPerson],
 ];
 
 /** How often neighbours are of another kind: about 0.6 in random letters and digits, 0.3 in words. */
@@ -284,6 +296,7 @@ function* opaque(text: string, links: [start: number, end: number][]): Generator
 /** Every such value, in the order it stands. Those that overlap are one. */
 export function findFormats(text: string): Found[] {
   // Keep offsets into the original while letting a credential follow its label on a marked line.
+  text = text.replace(/[\v\f\u0085]/g, "\n");
   text = text.replace(/^\[(?:pasted|picked)\] /gm, (mark) => " ".repeat(mark.length));
   // A secret= assignment inside a private link would otherwise swallow its closing punctuation.
   const privateLinks: Found[] = [];

@@ -135,6 +135,7 @@ export async function handOver(
   waited?: ReadonlySet<string>,
 ) {
   const { nameOf } = await import("./noticed.ts");
+  const projects = await redactor.projects();
   const more = (left: number) =>
     left
       ? `\n\n${left} ${left === 1 ? "message is" : "messages are"} waiting for the next look.`
@@ -150,6 +151,8 @@ export async function handOver(
     });
     const rendered = await shown(nameOf(id), {
       ...message,
+      project: message.project && projects(message.project),
+      worked: message.worked?.map((one) => projects(one)),
       text: words,
       title: name,
       answering: before,

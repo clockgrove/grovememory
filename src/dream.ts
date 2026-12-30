@@ -17,7 +17,14 @@ import { readersOf } from "./read-message.ts";
 import { dueOnGitHub, lookAtGitHub, type Repositories, repositoriesOf } from "./events.ts";
 import { dueDays, READERS as WATCHERS, readEvidence } from "./evidence.ts";
 import { kindOf, Progress, Stopped } from "./failure.ts";
-import { askGitHub, type HappenedOn, happenedOn, type Repository } from "./github.ts";
+import {
+  askGitHub,
+  askOnce,
+  type HappenedOn,
+  happenedOn,
+  type NowCalled,
+  type Repository,
+} from "./github.ts";
 import type { Evidence, Item, Spending } from "./items.ts";
 import { notMine } from "./not-mine.ts";
 import { messagesIn, type LogFolders, type NewMessage } from "./logs.ts";
@@ -65,6 +72,7 @@ export interface Settings {
   };
   /** The repositories that the logs name. */
   repositories: Repositories;
+  nowCalled?: NowCalled;
   happened?: HappenedOn;
   /** Where it is written what sessions were given. Without it nobody judges what they did with that. */
   usage?: Usage | undefined;
@@ -153,8 +161,12 @@ export function stepsOf(settings: Settings): Step[] {
           record,
           models,
           repositories,
-          settings.happened ??
-            happenedOn(undefined, undefined, (env ?? process.env).GROVEMEMORY_CONFIG_DIR),
+          {
+            nowCalled: settings.nowCalled ?? askGitHub,
+            happenedOn:
+              settings.happened ??
+              happenedOn(undefined, undefined, (env ?? process.env).GROVEMEMORY_CONFIG_DIR),
+          },
           {
             progress,
             now,
@@ -466,12 +478,13 @@ if (import.meta.main) {
   const limit = above0("limit", values.limit);
   const meter = new Meter(above0("max-usd", values["max-usd"]));
   const found: [string, Repository | undefined][] = [];
+  const nowCalled = askOnce(askGitHub);
   const inLogs = await messagesIn(positionals, {
     ...(limit !== undefined && { limit: Math.ceil(limit) }),
     notMine: await notMine(),
     allows: (await switches(process.env.GROVEMEMORY_CONFIG_DIR ?? "")).allows,
     ...(values["without-terminal"] && { withoutTerminal: true }),
-    nowCalled: askGitHub,
+    nowCalled,
     onNameFailure: console.error,
     onGitHub: (...one) => found.push(one),
   });
@@ -491,6 +504,7 @@ if (import.meta.main) {
     models,
     messages,
     repositories: repositoriesOf(found, await openProjects(process.env, true)),
+    nowCalled,
     usage,
   });
   const print = (data: object) => console.log(JSON.stringify(data, null, 2));

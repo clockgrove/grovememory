@@ -5,14 +5,12 @@ import { isOff } from "./hook.ts";
 import { Meter } from "./meter.ts";
 import { dayOf, Pauses, Retry } from "./retry.ts";
 import type { Saver } from "./saving.ts";
-import type { MemorySearch } from "./search.ts";
 
 export function createReader(run: FeedRun, saver: Saver, requestRound: () => void) {
   const { options, clock, folders, stop, day, meters, budget, say, sayOnce, fail, hasFailed } = run;
   const { settings, usage } = options;
   const pauses = new Pauses();
   let active: AbortController | undefined;
-  let search: MemorySearch | undefined;
   /** What a run did and the logs show is being written down. */
   let noting: Promise<void> | undefined;
   /** The day the limit was last said on, and the one that began with all that a run can show. */
@@ -27,7 +25,7 @@ export function createReader(run: FeedRun, saver: Saver, requestRound: () => voi
     try {
       if (stop.aborted || (await isOff(settings))) return;
       if (!day.isOver()) {
-        search ??= await options.openSearch();
+        const search = await run.search();
         const others = saver.readingSteps(search).filter(({ name }) => !pauses.has(name));
         const sessions = others.find(({ name }) => name === "sessions");
         if (sessions) {
@@ -89,7 +87,7 @@ export function createReader(run: FeedRun, saver: Saver, requestRound: () => voi
     async close() {
       pauses.stop();
       rereading.stop();
-      await search?.close();
+      await run.closeSearch();
     },
   };
 }

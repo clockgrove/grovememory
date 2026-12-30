@@ -44,6 +44,7 @@ export type Refused = (item: NewItem, error: unknown) => Promise<void>;
  * that is not listed is read.
  */
 const WRITTEN_FROM_THE_RECORD: readonly Kind[] = [
+  "access",
   "copy",
   "reading",
   "decision",

@@ -72,7 +72,7 @@ async function run(t: TestContext, mode: "lookup" | "names" | "limit" | "restart
         },
         nowCalled: async () => {
           if (++lookups === 1) throw new TypeError();
-          return { address: "robin/shed", id: "1" };
+          return { address: "robin/shed", id: "1", push: true };
         },
         openSearch: async () => search,
         openRecord: () =>

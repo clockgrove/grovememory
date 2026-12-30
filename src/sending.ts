@@ -52,6 +52,8 @@ export function createSender(
           record,
           bound,
           usage: usage?.storage,
+          briefs: options.briefs,
+          search: run.search,
           settings,
           local,
           mostUsd: options.mostUsd,
