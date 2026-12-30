@@ -48,12 +48,15 @@ test("entry 6 uninstall removes only the unchanged managed file", async (t) => {
   assert.ok(existsSync(h.file));
   const other = join(h.rules, "other.rules");
   await writeFile(other, "# keep\n");
-  h.cli(["uninstall"]);
+  assert.doesNotMatch(h.cli(["uninstall"]), /rules file/);
   assert.ok(!existsSync(h.file));
   assert.equal(await readFile(other, "utf8"), "# keep\n");
   await writeFile(h.file, "# mine\n");
   h.setup("yes\n");
-  h.cli(["uninstall"]);
+  assert.match(
+    h.cli(["uninstall"]),
+    /What remains:[\s\S]*rules file.*: rm -i -- .*grovememory\.rules'/,
+  );
   assert.equal(await readFile(h.file, "utf8"), "# mine\n");
 });
 
@@ -73,6 +76,7 @@ test("entry 7 checks rule presence and each managed hook's current approval with
   assert.match(missing, /Codex session rule: absent/);
   assert.match(missing, /Codex has not trusted.*GroveMemory hooks/);
   assert.match(missing, /Open \/hooks in Codex/);
+  assert.match(missing, /Ready, but not in Codex until you trust the hooks there\./);
   assert.ok(!existsSync(config));
   h.setup("yes\n");
   const { command } = JSON.parse(await readFile(file, "utf8")).hooks.SessionStart[0].hooks[0];
@@ -90,5 +94,6 @@ test("entry 7 checks rule presence and each managed hook's current approval with
   const trusted = check();
   assert.match(trusted, /Codex session rule: installed/);
   assert.match(trusted, /Codex trusts the GroveMemory hooks/);
+  assert.match(trusted, /Ready\. Run/);
   assert.equal(await readFile(config, "utf8"), state);
 });

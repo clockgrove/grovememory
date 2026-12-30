@@ -78,12 +78,13 @@ async function bytes(folder: string) {
   return total;
 }
 
-async function remaining() {
+async function remaining(rule?: string) {
   console.log("What remains:");
   console.log("Claude Code plugin: /plugin uninstall grovememory@grovememory");
   console.log("Codex plugin: codex plugin remove grovememory@grovememory");
   console.log("Copilot CLI plugin: copilot plugin uninstall grovememory");
   console.log("npm package: npm uninstall --global @clockgrove/grovememory");
+  if (rule) console.log("Codex rules file, changed since setup wrote it: rm -i -- " + quote(rule));
   for (const [name, folder] of [
     ["Settings and keys", settings],
     ["Search models", searchModelsDir()],
@@ -128,7 +129,10 @@ if (import.meta.main) {
     }
   }
   for (const flag of uninstallFlags()) await attempt("silence the plugin", () => save(flag, ""));
-  await attempt("remove the GroveMemory Codex rule", removeRule);
+  let rule: string | undefined;
+  await attempt("remove the GroveMemory Codex rule", async () => {
+    rule = await removeRule();
+  });
   for (const agent of agents)
     await attempt("remove the managed " + agent.name + " hook", () => hook(agent, "remove"));
   await attempt("remove the service (it may still run, retry grovememory service remove)", () =>
@@ -137,5 +141,5 @@ if (import.meta.main) {
   if (values["delete-record"])
     await attempt("delete the record", async () => console.log(await deleteRecord()));
   else console.log("Record kept.");
-  await remaining();
+  await remaining(rule);
 }

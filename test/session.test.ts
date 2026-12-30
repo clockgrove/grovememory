@@ -61,6 +61,11 @@ test("same folder gives only the connected session guidance and local tools", as
   const held = run("gate", "session", "what_holds");
   assert.equal(held.status, 0);
   assert.match(held.stdout, /\[green\]/);
+  assert.deepEqual(run("gate", "session", "what_holds", "{}", "{}"), {
+    status: 1,
+    stdout: "",
+    stderr: 'Give "what_holds" only one JSON argument, in quotes.\n',
+  });
   assert.deepEqual(await readdir(cwd), []);
   const quiet = (id: string, why: RegExp) => {
     assert.deepEqual(run(id, "hook", logs), { status: 0, stdout: "", stderr: "" });
