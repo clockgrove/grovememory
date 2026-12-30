@@ -216,7 +216,7 @@ export async function filesOf(
   return (await scanLogs(source, skippedRoot)).files;
 }
 
-/** Empty projects are reported at startup but only failed reads make a scan incomplete. */
+/** An empty folder below a parent is normal. One that cannot be read is reported and makes a scan incomplete. */
 export async function scanLogs(source: LogFolders, skippedRoot?: (folder: string) => void) {
   let complete = true;
   const files = new Set<string>();
@@ -240,7 +240,6 @@ export async function scanLogs(source: LogFolders, skippedRoot?: (folder: string
           any = true;
         } else if (target.isDirectory()) {
           if (await scan(path, child)) any = true;
-          else if (child === "project") skipped.add(path);
         }
       } catch (error) {
         if (!unavailableFolder(error)) throw error;

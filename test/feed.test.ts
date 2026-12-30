@@ -853,12 +853,13 @@ for (const link of ["project", "remote-control"]) {
   });
 }
 
-test("unavailable log folders below a parent are reported once each", async (t) => {
+test("unreadable log folders below a parent are reported once each, and empty ones are not", async (t) => {
   const { logs, settings, type, start, stop, until, did, said } = await world(t);
   const parent = join(settings, "projects");
   const modes = [0, 0o300, 0o400];
   const closed = modes.map((mode) => join(parent, String(mode)));
   await mkdir(join(parent, "shed"), { recursive: true });
+  await mkdir(join(parent, "empty"));
   await type("paint it green");
   await rename(join(logs, "a.jsonl"), join(parent, "shed", "a.jsonl"));
   for (const [index, path] of closed.entries()) {
