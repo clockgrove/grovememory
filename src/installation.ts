@@ -46,10 +46,15 @@ export async function save(path: string, text: string, mode = 0o600) {
   await writeWhole(path, text, { exactMode: mode });
 }
 
-type Handler = { type?: string; command?: string; timeout?: number };
+type Handler = {
+  type?: string;
+  command?: string;
+  timeout?: number;
+  additionalContextLimit?: number;
+};
 type Group = { hooks: Handler[] };
 export async function hook(
-  { file, marker, afterTools }: Agent,
+  { file, marker, afterTools, additionalContextLimit }: Agent,
   mode: "install" | "check" | "remove",
   roots: string[] = [],
 ) {
@@ -77,7 +82,10 @@ export async function hook(
     if (
       mode === "remove"
         ? !found.length
-        : found.length === 1 && found[0]?.command === command && found[0].timeout === 15
+        : found.length === 1 &&
+          found[0]?.command === command &&
+          found[0].timeout === 15 &&
+          found[0].additionalContextLimit === additionalContextLimit
     )
       continue;
     changed = true;
@@ -86,7 +94,8 @@ export async function hook(
       const other = group.hooks.filter((h) => !owned(h));
       return other.length ? [{ ...group, hooks: other }] : [];
     });
-    if (mode !== "remove") kept.push({ hooks: [{ type: "command", command, timeout: 15 }] });
+    if (mode !== "remove")
+      kept.push({ hooks: [{ type: "command", command, timeout: 15, additionalContextLimit }] });
     if (kept.length) hooks[event] = kept;
     else delete hooks[event];
   }

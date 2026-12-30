@@ -15,6 +15,7 @@ export interface Agent {
   name: string;
   session: string;
   afterTools: string;
+  additionalContextLimit?: number;
   /** Return a translator for logs that need one. The original Claude rows pass through. */
   reader: (first: FirstRow) => Pick<CodexLog, "row"> | undefined;
 }
@@ -58,6 +59,8 @@ const codex: Agent = {
   marker: "GROVEMEMORY_CODEX_MANAGED=1 ",
   session: "CODEX_THREAD_ID",
   afterTools: "PostToolUse",
+  // GroveMemory budgets its own output and marks the whole delivery as told.
+  additionalContextLimit: 0,
   reader: (first) => (first?.type === "session_meta" ? new CodexLog(first.payload) : undefined),
 };
 

@@ -28,8 +28,10 @@ test("setup detects Codex alone, checks both after Claude joins and removes only
     "SessionStart",
     "UserPromptSubmit",
   ]);
-  for (const groups of Object.values(first.hooks) as { hooks: { command: string }[] }[][]) {
-    const command = groups.at(-1)!.hooks[0]!.command;
+  type Group = { hooks: { command: string; additionalContextLimit?: number }[] };
+  for (const groups of Object.values(first.hooks) as Group[][]) {
+    const { command, additionalContextLimit } = groups.at(-1)!.hooks[0]!;
+    assert.equal(additionalContextLimit, 0);
     assert.match(command, / hook .*custom-home\/sessions/);
     assert.doesNotMatch(command, /\.claude/);
   }
@@ -39,13 +41,20 @@ test("setup detects Codex alone, checks both after Claude joins and removes only
   const check = h.setup("", 0, true);
   assert.match(check, /Claude .*not detected/);
   assert.match(check, /Codex hook OK/);
+  delete first.hooks.SessionStart[0].hooks[0].additionalContextLimit;
+  await writeFile(file, JSON.stringify(first));
+  assert.match(h.setup("", 1, true), /Codex hook is missing/);
+  h.setup();
+  assert.equal((await read()).hooks.SessionStart[0].hooks[0].additionalContextLimit, 0);
   await mkdir(h.logs, { recursive: true });
   assert.match(h.setup("", 1, true), /Claude hook is missing/);
   h.setup();
   const both = h.setup("", 0, true);
   assert.match(both, /Claude hook OK/);
   assert.match(both, /Codex hook OK/);
-  assert.match(await readFile(h.hooks, "utf8"), /custom-home\/sessions/);
+  const claude = await readFile(h.hooks, "utf8");
+  assert.doesNotMatch(claude, /additionalContextLimit/);
+  assert.match(claude, /custom-home\/sessions/);
   assert.match((await read()).hooks.UserPromptSubmit[0].hooks[0].command, /\.claude\/projects/);
   h.cli(["uninstall"]);
   assert.deepEqual(await read(), original);
