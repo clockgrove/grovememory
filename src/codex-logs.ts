@@ -40,7 +40,8 @@ export class CodexLog {
   cwd?: string;
   model?: string;
   readonly #began: number;
-  #skipPrompt = false;
+  #copied = false;
+  #automated = false;
   #turn = 0;
   #last = { timestamp: undefined as unknown, count: 0 };
   #reply: { at: string; text: string; model: string | undefined } | undefined;
@@ -65,7 +66,11 @@ export class CodexLog {
     }
   }
 
-  row({ type, timestamp, payload }: Row, offset: number) {
+  row(
+    { type, timestamp, payload }: Row,
+    offset: number,
+    allows?: (session: string, at: number) => boolean,
+  ) {
     if (!this.session || !payload) return;
     if (type === "turn_context") {
       if (typeof payload.cwd === "string") this.cwd = payload.cwd;
@@ -77,23 +82,37 @@ export class CodexLog {
       const trigger = payload.turn_attribution?.turn_trigger;
       // Older forks re-stamp copied rows but retain the original turn's start.
       // A person can steer a goal or submit a queued message.
-      this.#skipPrompt =
-        payload.started_at < this.#began ||
-        (trigger != null && trigger !== "user" && trigger !== "goal" && trigger !== "queue");
+      this.#copied = payload.started_at < this.#began;
+      this.#automated =
+        trigger != null && trigger !== "user" && trigger !== "goal" && trigger !== "queue";
       return;
     }
+    // Disabled exchanges must neither contribute text nor consume the last allowed reply.
+    const session = this.session;
+    const allowed = () => !allows || allows(session, Date.parse(timestamp));
     if (type === "response_item" && payload.type === "message" && payload.role === "assistant") {
-      this.reply(timestamp, textOf(payload, "output_text", "\n"));
+      if (allowed()) this.reply(timestamp, textOf(payload, "output_text", "\n"));
       return;
     }
     if (type !== "event_msg") return;
-    if (payload.type === "agent_message" && typeof payload.message === "string")
+    if (payload.type === "agent_message" && typeof payload.message === "string" && allowed())
       return this.reply(timestamp, payload.message);
-    if (payload.type === "item_completed" && payload.item?.type === "AgentMessage")
+    if (payload.type === "item_completed" && payload.item?.type === "AgentMessage" && allowed())
       return this.reply(timestamp, textOf(payload.item, "Text"), true);
-    if (this.#skipPrompt) return;
+    if (this.#automated && !this.#copied) return;
     const prompt = codexPrompt(payload);
     if (!prompt) return;
+    if (this.#copied) {
+      if (allowed()) {
+        this.#reply = undefined;
+        this.#items = false;
+      }
+      return;
+    }
+    // Migration numbers items from one in each rollout and replaces the old events.
+    const migrated = prompt.id && /^item-\d+$/.test(prompt.id);
+    const legacyId = !prompt.id || migrated ? this.legacyId(this.session, timestamp) : undefined;
+    if (!allowed()) return;
     const reply = this.#reply;
     // Consecutive legacy prompts answer the same last reply.
     if (prompt.id) this.#reply = undefined;
@@ -106,7 +125,8 @@ export class CodexLog {
       turn: this.#turn,
       legacy: !prompt.id,
       type: "user",
-      uuid: prompt.id ?? this.legacyId(this.session, timestamp),
+      uuid: migrated ? `${this.session}-${prompt.id}` : (prompt.id ?? legacyId),
+      legacyId: migrated ? legacyId : undefined,
       agent: "codex",
       pointer: `Codex session ${this.session}, byte ${offset}`,
       origin: { kind: "human" },

@@ -367,3 +367,69 @@ test("incremental reads count a mixed pair at its first row", async (t) => {
     [["codex-" + prompt.payload.item.id, "Prune?"]],
   );
 });
+
+test("disabled intervals leave only allowed replies in both formats", async (t) => {
+  const { write, day } = await rollout(t);
+  const off = "2026-12-30T08:24:40.000Z";
+  const on = "2026-12-30T08:25:00.000Z";
+  for (const current of [false, true]) {
+    await write(
+      heading(),
+      turn(),
+      current ? prompt : older("Look."),
+      current ? answer("Prune?", prompt.timestamp) : older("Prune?", "agent_message"),
+      turn(),
+      current ? item("hidden", "Private.", off) : { ...older("Private."), timestamp: off },
+      current ? answer("Hidden.", off) : { ...older("Hidden.", "agent_message"), timestamp: off },
+      turn(),
+      current ? item("yes", "Yes.", on) : { ...older("Yes."), timestamp: on },
+    );
+    const messages = await messagesIn([day], {
+      allows: (session, at) =>
+        session === meta.payload.id && (at < Date.parse(off) || at >= Date.parse(on)),
+    });
+    assert.equal(messages.length, 2);
+    assert.equal(messages[1]?.answering, "Prune?");
+    assert.equal(messages[1]?.answeringAt, prompt.timestamp);
+  }
+});
+
+test("migrated numbered items are local to a session and match saved older ids", async (t) => {
+  const { day, write, read } = await rollout(t);
+  await write(heading(), turn(), older("Leave the plum trees."));
+  const saved = (await read())[0]!.id;
+  await write(heading(), turn(), item("item-1", "Leave the plum trees.", prompt.timestamp));
+  await writeFile(
+    join(day, "rollout-other.jsonl"),
+    jsonl(heading({ id: "other", session_id: "other" }), turn(), item("item-1", "Keep the pears.")),
+  );
+  assert.deepEqual(
+    (await read()).map((m) => m.id),
+    [`codex-${meta.payload.id}-item-1`, "codex-other-item-1"],
+  );
+  const remaining = await messagesIn([day], { hasLegacy: async (id) => id === saved });
+  assert.deepEqual(
+    remaining.map((m) => m.text),
+    ["Keep the pears."],
+  );
+});
+
+test("copied prompts separate completed answers in a rewritten fork", async (t) => {
+  const { write, read } = await rollout(t);
+  const copied = { ...start, payload: { type: "task_started", started_at: 1 } };
+  await write(
+    heading({ forked_from_id: "parent" }),
+    copied,
+    item("item-1", "One."),
+    answer("Answer one.", prompt.timestamp),
+    copied,
+    item("item-3", "Two."),
+    answer("Answer two.", prompt.timestamp),
+    turn(),
+    item("own", "Yes."),
+  );
+  assert.deepEqual(
+    (await read()).map((m) => [m.text, m.answering]),
+    [["Yes.", "Answer two."]],
+  );
+});

@@ -545,7 +545,13 @@ async function readerAt(path: string) {
   }
 }
 
-async function* rows(path: string, start: number, count: Count, reached: (end: number) => void) {
+async function* rows(
+  path: string,
+  start: number,
+  count: Count,
+  reached: (end: number) => void,
+  allows?: LogOptions["allows"],
+) {
   let reader = start ? await readerAt(path) : undefined;
   let pending: { row: Row; end: number; reader: CodexLog } | undefined;
   for await (const { line, end, whole } of lines(path, start)) {
@@ -561,7 +567,7 @@ async function* rows(path: string, start: number, count: Count, reached: (end: n
     if (row === null || typeof row !== "object" || row.isSidechain) continue;
     reader ??= readerFor(row);
     if (reader) {
-      row = reader.row(row, end - Buffer.byteLength(line) - Number(whole));
+      row = reader.row(row, end - Buffer.byteLength(line) - Number(whole), allows);
       if (!row) continue;
     }
 
@@ -693,10 +699,11 @@ export async function* find(
       if (places.length > LAST) places.shift();
     };
 
-    for await (const { row, end, reader } of rows(path, start, count, reached)) {
+    for await (const { row, end, reader } of rows(path, start, count, reached, allows)) {
       // A tail can miss the turn attribution, or part of a multi-item answer.
       if (start && end > from && reader instanceof CodexLog) count(UNSEEN);
       if (
+        !(reader instanceof CodexLog) &&
         allows &&
         !allows(
           row.forkedFrom?.sessionId ?? row.sessionId,

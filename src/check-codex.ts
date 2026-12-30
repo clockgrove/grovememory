@@ -19,10 +19,13 @@ async function unknownVersion(path: string, since: number) {
       const value = row.payload?.cli_version;
       version = typeof value === "string" ? value : "(unknown version)";
     }
-    if (row?.type === "turn_context") turn = true;
     if (row?.type !== "event_msg") continue;
     if (codexPrompt(row.payload)) return;
-    if (row.payload?.type === "task_started") turn = true;
+    if (row.payload?.type === "task_started") {
+      // Goals and shell commands can start without a user message.
+      const trigger = row.payload.turn_attribution?.turn_trigger;
+      if (trigger === "user" || trigger === "queue") turn = true;
+    }
   }
   return turn ? version : undefined;
 }
