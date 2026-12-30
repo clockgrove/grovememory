@@ -564,8 +564,6 @@ async function* rows(path: string, start: number, count: Count, reached: (end: n
     }
 
     if (reader instanceof CodexLog) {
-      // A tail can miss the turn attribution, or part of a multi-item answer.
-      if (start) count(UNSEEN);
       // Hold one prompt so a legacy event and its completed item can arrive
       // in either order. Repeated identical prompts of the same kind are distinct.
       if (pending) {
@@ -684,6 +682,8 @@ export async function* find(
     };
 
     for await (const { row, end, reader } of rows(path, start, count, reached)) {
+      // A tail can miss the turn attribution, or part of a multi-item answer.
+      if (start && end > from && reader instanceof CodexLog) count(UNSEEN);
       if (
         allows &&
         !allows(

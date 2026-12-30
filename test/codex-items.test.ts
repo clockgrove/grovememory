@@ -171,6 +171,23 @@ test("legacy 0.145.0 events keep their ids and paired prompts use the item once"
     (await read()).map((m) => [m.text, m.id]),
     [[old.payload.message, "codex-b157e21ee9d47f9e7d36e66dcad49b06"]],
   );
+  await write(
+    heading({ cli_version: "0.145.0" }),
+    {
+      type: "response_item",
+      timestamp: start.timestamp,
+      payload: {
+        type: "message",
+        role: "assistant",
+        content: [
+          { type: "output_text", text: "There are three." },
+          { type: "output_text", text: "Which ones?" },
+        ],
+      },
+    },
+    old,
+  );
+  assert.equal((await read())[0]?.answering, "There are three.\nWhich ones?");
   for (const pair of [
     [old, prompt],
     [prompt, old],
@@ -195,9 +212,13 @@ test("sources distinguish terminal, editor, exec, subagents and automated turns"
     await write(heading(changes), turn(), prompt);
     assert.deepEqual(await read(), []);
   }
-  for (const source of ["cli", "vscode"]) {
+  for (const [source, originator] of [
+    ["cli", "codex-tui"],
+    ["vscode", "codex-tui"],
+    ["vscode", "codex_cli_rs"],
+  ]) {
     await write(
-      heading({ source }),
+      heading({ source, originator }),
       turn("automation"),
       item("auto", "Automated."),
       turn("exec"),

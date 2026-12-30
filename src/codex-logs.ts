@@ -3,12 +3,12 @@ import { createHash } from "node:crypto";
 // biome-ignore lint/suspicious/noExplicitAny: only the fields used from a local JSONL row are checked.
 type Row = any;
 
-function textOf(item: Row, type: string) {
+function textOf(item: Row, type: string, separator = ""): string | undefined {
   if (!Array.isArray(item?.content)) return;
   const blocks = item.content.filter(
     (block: Row) => block?.type === type && typeof block.text === "string",
   );
-  if (blocks.length) return blocks.map((block: Row) => block.text).join("");
+  if (blocks.length) return blocks.map((block: Row) => block.text).join(separator);
 }
 
 /** A recognized prompt can have images alone. Never use user-role response items,
@@ -48,7 +48,10 @@ export class CodexLog {
 
   constructor(meta: Row) {
     this.#began = Math.floor(Date.parse(meta?.timestamp) / 1000);
-    this.terminal = meta?.source === "cli" || meta?.originator === "codex_cli_rs";
+    this.terminal =
+      meta?.source === "cli" ||
+      meta?.originator === "codex_cli_rs" ||
+      meta?.originator === "codex-tui";
     if (
       (meta?.source === "cli" || meta?.source === "vscode") &&
       typeof meta.id === "string" &&
@@ -76,7 +79,7 @@ export class CodexLog {
     }
     if (this.#skip) return;
     if (type === "response_item" && payload.type === "message" && payload.role === "assistant") {
-      this.reply(timestamp, textOf(payload, "output_text"));
+      this.reply(timestamp, textOf(payload, "output_text", "\n"));
       return;
     }
     if (type !== "event_msg") return;

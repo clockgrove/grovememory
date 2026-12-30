@@ -4,7 +4,7 @@
 
 ## Codex
 
-The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It reads interactive `cli` and `vscode` sessions, skipping exec runs, subagents and turns marked with a trigger other than `user`. `--without-terminal` skips `cli` and sessions whose originator is `codex_cli_rs`, even with a `vscode` source.
+The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It reads interactive `cli` and `vscode` sessions, skipping exec runs, subagents and turns marked with a trigger other than `user`. `--without-terminal` skips `cli` and sessions whose originator is `codex_cli_rs` or `codex-tui`, even with a `vscode` source.
 
 Tests use invented messages in two Codex log formats.
 
