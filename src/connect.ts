@@ -8,7 +8,7 @@
  *
  * The hook asks this for every session there is, so nothing big is loaded here before it is needed.
  */
-import { shellSession as here } from "./agents.ts";
+import { shellAgent, shellSession as here } from "./agents.ts";
 import { isSessionId } from "./ids.ts";
 import { writeFailure } from "./sandbox.ts";
 import { writeWhole } from "./whole-file.ts";
@@ -220,6 +220,10 @@ export async function runConnect(args: string[]) {
     if (what === "on" && here && sessions.includes(here)) {
       if (!(await isOff(settings)) && (await switches(settings)).allows(here))
         console.log((await import("./session-help.ts")).sessionHelp(settings));
+      if (shellAgent?.binary !== "claude")
+        console.log(
+          "If this session was open before grovememory setup ran, tell the person to quit and resume it. Until then it hears nothing.",
+        );
     }
   } catch (error) {
     console.error((settings && writeFailure(error, settings)) || (error as Error).message);

@@ -79,7 +79,7 @@ async function read(text: string): Promise<Data> {
         text,
       }));
   const said = { "NOT DECIDED": "leaning", "LEFT OUT AS STALE": "stale" } as Record<string, string>;
-  const left = [...head.matchAll(/^([A-Z ]+): (\d+)(?= that| orders)/gm)].map(
+  const left = [...head.matchAll(/^([A-Z ]+): (\d+)(?= that|, which)/gm)].map(
     ([, name = "", n]) => [said[name] ?? (name.endsWith("UNSURE") ? "unsure" : "once"), Number(n)],
   );
   return {

@@ -51,6 +51,7 @@ test("entry 6 uninstall removes only the unchanged managed file", async (t) => {
   assert.doesNotMatch(h.cli(["uninstall"]), /rules file/);
   assert.ok(!existsSync(h.file));
   assert.equal(await readFile(other, "utf8"), "# keep\n");
+  assert.ok(!existsSync(join(h.codex, "hooks.json")));
   await writeFile(h.file, "# mine\n");
   h.setup("yes\n");
   assert.match(

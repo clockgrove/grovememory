@@ -13,7 +13,7 @@ import { z } from "zod";
 import { momentOf, timeZoneOf } from "./days.ts";
 import { previewHistory, type Estimate } from "./dream.ts";
 import { unknownCodexVersions } from "./check-codex.ts";
-import { checkCodex, installRule, offerRule } from "./codex-rules.ts";
+import { checkCodex, installRule, offerRule, trusted } from "./codex-rules.ts";
 import { agents, codex, type Agent } from "./agents.ts";
 import { environment, hook, read, save, settings, uninstallFlags } from "./installation.ts";
 import { searchModels } from "./search.ts";
@@ -139,9 +139,7 @@ function price(label: string, { steps, usd }: Estimate) {
   const count = steps[0]!.waiting!;
   const cost =
     usd === null
-      ? "unknown from past charges, about $" +
-        ((count * 4.27) / 1000).toFixed(4) +
-        " for new messages at the README rate"
+      ? "about $" + ((count * 4.27) / 1000).toFixed(4) + ", at $4.27 for every 1,000"
       : "$" + usd.toFixed(4);
   console.log(label + " - " + count + " new messages, " + cost);
 }
@@ -164,6 +162,12 @@ async function history(ask: Ask, roots: string[]) {
 }
 
 export async function setup(check: boolean, models = searchModels) {
+  if (check && process.env.CODEX_SANDBOX_NETWORK_DISABLED) {
+    console.error(
+      "Codex's sandbox hides the service and the GitHub sign-in. Run the same command outside the sandbox.",
+    );
+    return false;
+  }
   let ok = true;
   let needsSetup = false;
   function report(name: string, works: boolean, fix = repair, problem = "is missing or invalid") {
@@ -346,7 +350,9 @@ export async function setup(check: boolean, models = searchModels) {
       if (check) codexTrusts = await checkCodex(hooksReady);
       else if (hooksReady) {
         if (allowSession) await installRule();
-        console.log("Review and trust the GroveMemory hooks in Codex when prompted.");
+        codexTrusts = !!(await trusted().catch(() => false));
+        if (!codexTrusts)
+          console.log("Review and trust the GroveMemory hooks in Codex when prompted.");
       }
     }
   }
@@ -380,6 +386,9 @@ export async function setup(check: boolean, models = searchModels) {
   if (ok)
     console.log(
       (codexTrusts ? "Ready." : "Ready, but not in Codex until you trust the hooks there.") +
+        (check
+          ? ""
+          : " Quit and reopen every agent that is open now. It hears nothing until then.") +
         " Run grovememory connect on in your agent session.",
     );
   return ok;

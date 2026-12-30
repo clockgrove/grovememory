@@ -29,6 +29,7 @@ test("Copilot shell commands use the connected session and retain tool safeguard
   const on = run("orchard", "connect", "on");
   assert.equal(on.status, 0, on.stderr);
   assert.match(on.stdout, /^orchard$/m);
+  assert.match(on.stdout, /quit and resume it/);
   await writeFile(join(env.GROVEMEMORY_CONFIG_DIR, "key"), TEST_KEY.toString("hex"), {
     mode: 0o600,
   });
@@ -51,6 +52,10 @@ test("Copilot shell commands use the connected session and retain tool safeguard
   const refused = run("other", "session", "what_holds");
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /connect on in GitHub Copilot CLI/);
+  // An agent that was open during the uninstall still runs the hook.
+  await writeFile(join(env.GROVEMEMORY_CONFIG_DIR, "uninstalled"), "");
+  const hook = run("orchard", "hook");
+  assert.deepEqual([hook.status, hook.stdout, hook.stderr], [0, "", ""]);
   assert.equal(run("orchard", "connect", "off").status, 0);
   assert.equal(run("orchard", "session", "what_holds").status, 1);
 });

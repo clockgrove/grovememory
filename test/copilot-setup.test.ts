@@ -47,4 +47,8 @@ test("Copilot alone gets user hooks and a feeder, with drift checked and unrelat
   assert.match((await read()).hooks.postToolUse.at(-1).bash, /\.claude\/projects/);
   h.cli(["uninstall"]);
   assert.deepEqual(await read(), { version: 1, hooks: { postToolUse: [other] } });
+  await writeFile(file, "{}");
+  h.setup();
+  h.cli(["uninstall"]);
+  assert.ok(!existsSync(file));
 });

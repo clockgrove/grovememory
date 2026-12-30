@@ -187,7 +187,7 @@ const LISTS: Record<List, { title: string; left?: string }> = {
   },
   once: {
     title: "Orders for one occasion, not to be carried out again",
-    left: "LEFT OUT: # orders for one occasion, which nobody follows up.",
+    left: "LEFT OUT AS ORDERS FOR ONE OCCASION: #, which nobody follows up.",
   },
 };
 

@@ -44,7 +44,7 @@ grovememory setup
 
 Setup asks for your key, how far back to read and the most it may spend in a day. Then it downloads the search models, adds hooks to your agents' settings and starts a background service. For Codex, it offers to [allow session tools outside the sandbox](docs/hook.md) without asking each time. The default is no. `grovememory uninstall` removes the hooks, service and optional rule.
 
-Connect the sessions that should share the memory:
+Quit and reopen any agent that was open during setup. Then connect the sessions that should share the memory:
 
 | Agent | Connect a session |
 | --- | --- |

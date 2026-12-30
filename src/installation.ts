@@ -1,5 +1,5 @@
 import { writeWhole } from "./whole-file.ts";
-import { lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -113,7 +113,12 @@ export async function hook(
     }
   } else
     changed = groupedHooks(hooks, mode, marker, marker + run, afterTools, additionalContextLimit);
-  if (changed && mode !== "check")
+  const { hooks: left, version: _, ...other } = config;
+  const empty = !Object.keys(left).length && !Object.keys(other).length;
+  // Codex and Copilot have a file for hooks alone. Claude Code's settings stay, and so does a link.
+  if (changed && mode === "remove" && empty && binary !== "claude" && path === file)
+    await unlink(path);
+  else if (changed && mode !== "check")
     await save(
       path,
       JSON.stringify(config, null, 2) + "\n",
