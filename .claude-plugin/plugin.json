@@ -1,7 +1,7 @@
 {
   "name": "grovememory",
   "version": "1.0.0",
-  "description": "Share decisions across connected Claude Code sessions. For first use, run /grovememory:grovememory-setup.",
+  "description": "Share decisions across connected Codex and Claude Code sessions. For first use, run /grovememory:grovememory-setup.",
   "author": { "name": "Clockgrove" },
   "repository": "https://github.com/clockgrove/grovememory",
   "license": "MIT"
