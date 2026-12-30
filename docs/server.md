@@ -22,7 +22,7 @@
 | `GET /v1/digest?day=<day>` | any | [A day in a few lines of text](#the-digest) |
 | `GET /v1/search` | one that writes | How the search index does: whether it is behind, how many texts it refused, where its server runs, whether that is the deployed version, and when and why an update of it was given up. `503` while it is down |
 | `/healthz` | none, or any | `200` when the Worker has its keys, and with a key only when the record can be read without skipping an item. Tools and sync still serve readable items. Else `503`. Without a key the Durable Object is not woken |
-| `/`, `/page/*` | none | [The owner's page](page.md), for whoever [signs in](page.md#signing-in) as the owner |
+| `/`, `/page/*` | none | [The web app](page.md), for whoever [signs in](page.md#signing-in) as the owner |
 | anything else, or anything wrong with the key |  | The same empty `401` |
 
 After [installing from source](../CONTRIBUTING.md#install-from-source), make a key for what sends the items and one for the sessions in `wrangler dev`. From the repository, set `GROVEMEMORY_CONFIG_DIR` to a new empty private test folder outside it. The server gets the entries, which have only its hash. Taking an entry out ends that key.

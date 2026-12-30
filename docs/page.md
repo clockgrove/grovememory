@@ -1,6 +1,6 @@
-# The owner's page
+# The web app
 
-A page to open on a phone: whether the memory helps, what waits for the owner's word, and what it did.
+Review the memory from a phone or a computer: whether it helps, what waits for the owner's word, and what it did.
 
 | View | Shows |
 | --- | --- |
@@ -10,9 +10,9 @@ A page to open on a phone: whether the memory helps, what waits for the owner's 
 | Activity | What sessions were told, what they named and what went wrong |
 | Settings | Pause the memory, switch individual sessions and see costs |
 
-- Open a decision to read Said, Answering or Agreed to with Markdown formatting. Lists of decisions and Activity previews show the words alone. HTML stays literal, images show their descriptions or the original text if undescribed and only HTTP and HTTPS links open. Wide code blocks and tables scroll within the quote. Try the harbor map decision in the [local demo with sample data](../CONTRIBUTING.md#preview-the-owners-page).
+- Open a decision to read Said, Answering or Agreed to with Markdown formatting. Lists of decisions and Activity previews show the words alone. HTML stays literal, images show their descriptions or the original text if undescribed and only HTTP and HTTPS links open. Wide code blocks and tables scroll within the quote. Try the harbor map decision in the [local preview with sample data](../CONTRIBUTING.md#preview-the-web-app).
 - **To review** are the holds that sessions must ask about first, what readers could not tell, and 1 in 8 of the last week's decisions that hold, drawn by a hash of the id. A one-time decision is not drawn: "Still true" would make it hold again. Only a card answer on a drawn one is saved as `sampled`.
-- Days and times are those of the zone that the summaries go by, wherever the phone is. The ranges are whole days of it.
+- Days and times are those of the zone that the summaries go by, wherever the owner is. The ranges are whole days of it.
 - A decision marked Due waits no more: its event has happened, and what it says to do is still to be done. It opens to what shows that, with the link when that is on GitHub.
 
 ## Decisions
