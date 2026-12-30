@@ -15,6 +15,7 @@ import {
   messagesIn,
   type LogOptions,
   type NewMessage,
+  pastes,
   readLogs,
 } from "../src/logs.ts";
 import { saveCopy } from "../src/save-logs.ts";
@@ -613,7 +614,7 @@ test("a saved paste stays marked in a tool answer through apparent closing marks
     close +
     "\n[/pasted]\u2028more\u2029last" +
     close +
-    'then<pasted_content id="s">b</pasted_content>done';
+    'then<pasted_content id="s">b</pasted_content id="s">done';
   await log("a.jsonl", typed(raw));
   const record = recordHere();
   await saveLogs(record, [dir]);
@@ -659,6 +660,78 @@ test("paste keeps an inner opening inside the matching outer close", async () =>
   assert.deepEqual(await saved(), [
     "see \n[pasted] first\n[pasted] " + inner + "\n[pasted] last\n ok?",
   ]);
+});
+
+test("a paste goes on to the last closing tag that may be its own", () => {
+  const open = (id: string) => `<pasted_content id="${id}">`;
+  const close = (id: string) => `</pasted_content id="${id}">`;
+  const bare = "</pasted_content>";
+  const told = (...parts: string[]) => pastes(parts.join("\n")).shorter.split("\n");
+  const [one, two, last] = ["[pasted] one", "[pasted] two", "[pasted] last"];
+  // Two pastes, with the words between them.
+  assert.deepEqual(told(open("1"), "one", close("1"), "and", open("2"), "two", close("2"), "ok"), [
+    ...[one, "and", two, "ok"],
+  ]);
+  // One id twice, and a closing tag with no id: what is between may be of the first paste.
+  for (const [id, end] of [
+    ["1", close("1")],
+    ["2", bare],
+  ] as const)
+    assert.deepEqual(told(open("1"), "one", close("1"), "and", open(id), "two", end, "ok"), [
+      ...[one, `[pasted] ${close("1")}`, "[pasted] and", `[pasted] ${open(id)}`, two, "ok"],
+    ]);
+  // The first one takes in the opening tag of the second, which then goes on to its own end.
+  assert.deepEqual(
+    told(open("1"), "one", close("1"), open("2"), "two", close("1"), "last", close("2"), "ok"),
+    [
+      ...[one, `[pasted] ${close("1")}`, `[pasted] ${open("2")}`, two, `[pasted] ${close("1")}`],
+      ...[last, "ok"],
+    ],
+  );
+  // Nothing closes it.
+  assert.deepEqual(told("see", open("1"), "one", "last"), ["see", one, last]);
+});
+
+/** The same numbers in each run. */
+function* numbers(seed: number): Generator<number, never> {
+  for (let n = seed; ; ) {
+    n = (n * 48271) % 2147483647;
+    yield n / 2147483647;
+  }
+}
+
+test("no line of a paste is told without its mark, whatever the pastes hold", async () => {
+  const random = numbers(7);
+  const pick = <T>(some: readonly T[]) => some[Math.floor(random.next().value * some.length)] as T;
+  const times = (most: number) => Array.from({ length: Math.floor(random.next().value * most) });
+  const ids = ["1", "2", "1f"];
+  const ends = ["\n", "\r", "\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029"];
+  const tags = [
+    ...ids.flatMap((id) => [`<pasted_content id="${id}">`, `</pasted_content id="${id}">`]),
+    ...["</pasted_content>", '<pasted_content id="', '</pasted_content id="', '">', '"', '@"'],
+    ...["<system-reminder>", "</system-reminder>", "[pasted] ", "[/pasted]", "[picked] "],
+    '@"/tmp/uploads/00000000-0000-4000-8000-000000000000/',
+  ];
+  const paste = () => times(12).map(() => pick([pick(tags), pick(ends), "copied ", "copied "]));
+  const message = () =>
+    Array.from({ length: 1 + Math.floor(random.next().value * 3) }, () => {
+      const id = pick(ids);
+      const line = pick(["\n", ""]);
+      const close = pick([`</pasted_content id="${id}">`, "</pasted_content>"]);
+      const copied = `<pasted_content id="${id}">${line}${paste().join("")}${line}${close}`;
+      const reminder = pick(["", "<system-reminder>\nIt is late.\n</system-reminder>"]);
+      return `typed${pick(["\n", " "])}${copied}${pick(["\n", " ", ""])}typed${reminder}`;
+    }).join("\n");
+  const raws = Array.from({ length: 3000 }, message);
+  await log("a.jsonl", ...raws.map((raw) => typed(raw, { timestamp: at(1) })));
+  const all = await texts();
+  assert.equal(all.length, raws.length);
+  for (const [n, text] of all.entries()) {
+    assert.ok(text?.startsWith("typed\n") || text?.startsWith("typed \n"), raws[n]);
+    for (const line of text?.split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/) ?? [])
+      if (line.includes("copied"))
+        assert.ok(line.startsWith("[pasted] "), JSON.stringify([raws[n], text]));
+  }
 });
 
 const multiple = (answer: string) =>

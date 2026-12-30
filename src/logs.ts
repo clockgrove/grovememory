@@ -316,41 +316,68 @@ interface Words {
   pasted: boolean;
 }
 
-/** A bare closing tag can itself be part of a paste with an id. */
-export function pastes(text: string, limit = PASTE) {
-  let cut = false;
-  let pasted = false;
-  const tags = /<pasted_content id="([^"]*)">/g;
-  let shorter = "";
+interface Stretch {
+  pasted: boolean;
+  text: string;
+}
+
+/**
+ * What of a message was typed and what was pasted. A paste can hold any text, the app's own tags too,
+ * so it goes as far as it can: to the last closing tag in the message that may be its own, which names
+ * its id or none. The same goes for each opening tag in what that takes in, since it can be a paste's
+ * too. The app closes every paste, so an opening tag in one that nothing closes is only text. One that
+ * stands outside and is not closed takes in the rest. So no paste has a line outside a pasted part.
+ */
+function stretchesOf(text: string): Stretch[] {
+  type Close = { index: number; end: number };
+  const closes = new Map<string | undefined, Close>();
+  for (const { 0: tag, 1: id, index } of text.matchAll(/<\/pasted_content(?: id="([^"<>]*)")?>/g))
+    closes.set(id, { index, end: index + tag.length });
+  const lastFor = (id: string | undefined, after: number) =>
+    [closes.get(id), closes.get(undefined)]
+      .filter((close) => close !== undefined && close.index >= after)
+      .sort((a, b) => (b?.index ?? 0) - (a?.index ?? 0))[0];
+
+  const parts: Stretch[] = [];
+  const openings = /<pasted_content id="([^"<>]*)">/g;
   let from = 0;
-  for (let tag = tags.exec(text); tag; tag = tags.exec(text)) {
-    const start = tags.lastIndex;
-    let close = `</pasted_content id="${tag[1]}">`;
-    let first = text.indexOf(close, start);
-    if (first < 0) {
-      close = "</pasted_content>";
-      first = text.indexOf(close, start);
+  for (let tag = openings.exec(text); tag; tag = openings.exec(text)) {
+    const start = openings.lastIndex;
+    let close = lastFor(tag[1], start) ?? { index: text.length, end: text.length };
+    for (let inner = openings.exec(text); inner; inner = openings.exec(text)) {
+      if (inner.index >= close.end) break;
+      const other = lastFor(inner[1], openings.lastIndex);
+      if (other && other.end > close.end) close = other;
     }
-    if (first < 0) continue;
-    // An opening inside the paste is data. Only a later paste can reuse this delimiter.
-    const next = text.indexOf(
-      close === "</pasted_content>" ? '<pasted_content id="' : tag[0],
-      first + close.length,
-    );
-    const end = text.lastIndexOf(close, next < 0 ? text.length : next);
-    shorter += text.slice(from, tag.index);
-    from = tags.lastIndex = end + close.length;
-    pasted = true;
-    const paste = text.slice(start, end).replace(/^\r?\n|\r?\n$/g, "");
-    if (shorter && !endsLine(shorter)) shorter += "\n";
-    shorter += markLines("[pasted]", opening(paste, limit));
-    if (paste.length > limit) {
-      cut = true;
-      shorter += `\n[pasted text, cut from ${paste.length} characters]`;
-    }
-    if (from < text.length && !startsLine(text.charAt(from))) shorter += "\n";
+    if (tag.index > from) parts.push({ pasted: false, text: text.slice(from, tag.index) });
+    const paste = text.slice(start, close.index).replace(/^\r?\n|\r?\n$/g, "");
+    parts.push({ pasted: true, text: paste });
+    from = openings.lastIndex = close.end;
   }
-  shorter += text.slice(from);
+  if (from < text.length) parts.push({ pasted: false, text: text.slice(from) });
+  return parts;
+}
+
+/** The text with each line of a paste marked. `tidy` is done to each part by itself, before that. */
+export function pastes(text: string, limit = PASTE, tidy = (part: string) => part) {
+  let shorter = "";
+  let [cut, pasted, isAfter] = [false, false, false];
+  for (const part of stretchesOf(text)) {
+    const words = tidy(part.text);
+    if (!part.pasted) {
+      if (isAfter && words && !startsLine(words)) shorter += "\n";
+      shorter += words;
+      isAfter = false;
+      continue;
+    }
+    if (shorter && !endsLine(shorter)) shorter += "\n";
+    shorter += markLines("[pasted]", opening(words, limit));
+    if (words.length > limit) {
+      cut = true;
+      shorter += `\n[pasted text, cut from ${words.length} characters]`;
+    }
+    pasted = isAfter = true;
+  }
   return { shorter, cut, pasted };
 }
 
@@ -367,24 +394,33 @@ function originalPastes(text: string) {
       return `${opening(paste, PASTE)}\n[pasted text, cut from ${paste.length} characters]`;
     },
   );
-  return { shorter, pasted, cut };
+  return { shorter: nameUploads(shorter), pasted, cut };
 }
+
+/** The app puts an upload in its own folder and its path in the message. */
+const UPLOAD = /@"[^"]*\/uploads\/[0-9a-f-]{36}\/(?:[0-9a-f]{8}-)?([^"/]+)"/g;
+/** Only Claude Code writes reminders of its own into a message. In another agent's the person typed them. */
+const withoutReminders = (text: string, claude: boolean) =>
+  claude ? text.replace(/<system-reminder>.*?<\/system-reminder>/gs, "") : text;
+const nameUploads = (text: string) => text.replace(UPLOAD, "[file attached: $1]");
 
 /** The words of a message, with each picture and file named and a long paste cut to its opening. */
 function wordsOf(content: Row, legacy = false, claude = true): Words {
   const blocks: Row[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
-  const raw = blocks
+  const whole = blocks
     .filter((block) => block.type === "text")
     .map((block) => block.text)
     .join("\n")
     .toWellFormed();
-  const typed = claude ? raw.replace(/<system-reminder>.*?<\/system-reminder>/gs, "") : raw;
-  const { shorter, pasted, cut: pasteCut } = legacy ? originalPastes(typed) : pastes(typed);
-  let cut = pasteCut;
-  // The app puts an upload in its own folder and its path in the message.
-  const upload = /@"[^"]*\/uploads\/[0-9a-f-]{36}\/(?:[0-9a-f]{8}-)?([^"/]+)"/g;
-  const any = shorter.replace(upload, "").trim() !== "";
-  let text = shorter.replace(upload, "[file attached: $1]").trim();
+  const typed = withoutReminders(whole, claude);
+  const read = legacy
+    ? originalPastes(typed)
+    : // By parts, so that nothing in a paste can take away where it ends.
+      pastes(whole, PASTE, (part) => nameUploads(withoutReminders(part, claude)));
+  const { pasted } = read;
+  let { cut } = read;
+  const any = pasted || typed.replace(UPLOAD, "").trim() !== "";
+  let text = read.shorter.trim();
   if (text.length > MESSAGE) {
     cut = true;
     text = `${opening(text, MESSAGE)}\n[cut from ${text.length} characters]`;
