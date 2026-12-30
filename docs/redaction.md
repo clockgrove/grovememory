@@ -2,7 +2,7 @@
 
 `add` takes private values out of every text of an item, whatever its kind, before anything is written. If a step fails, nothing is saved and `add` throws: a `SetupError` when every item would fail, and any other error for this one alone.
 
-1. **Known formats,** on this machine: credentials, key blocks, a password in a URL or after a name that says so, emails, phone, card, bank and US social security numbers, public IP addresses, and the user in a home path. These checks remove GroveMemory keys (`gidx_`), `otpauth://` addresses and private Claude Code session links.
+1. **Known formats,** on this machine: credentials, key blocks, a password in a URL or after a name that says so, emails, phone, card, bank and US social security numbers, public IP addresses, and the user in a home path. A user and both sides of an address can have letters of any script. Under `/home` and `/Users` the user is one part of the path without spaces, and in a Windows profile it can hold spaces up to the next `\` or `/`. These checks remove GroveMemory keys (`gidx_`), `otpauth://` addresses and private Claude Code session links.
 2. **Long random strings,** on this machine, unless they are a digest, a commit or a UUID. In the path of a link, what follows a word such as `webhook`, `reset` or `invite` goes when it looks random, and so does any random part of 32 characters or more. What follows a word such as `document`, `commit` or `issues` stays. Then the words in `remove.txt` in [the settings' folder](settings.md).
 3. **Names and postal addresses,** by two hosted models that see only what is left: one lists every possible name, and a decision model says which are of private people. The Vercel AI Gateway is asked first and OpenRouter second, both for hosts that keep nothing. The call fails if no eligible host is available. Whatever is found that is not in the text is ignored.
 
@@ -21,6 +21,8 @@ After a change to a list, run `grovememory redact-again <folder of logs>...`. It
 - a credential in a shape it does not know that looks like words: a passphrase, a recovery phrase, a door code
 - a date of birth, a user name in a file listing, a phone number of ten digits with nothing between them unless a word such as `phone` stands before it
 - in the path of a link, a token under 32 characters or in digits and `a` to `f` alone when no word before it says what it is, and now and then a short one when a word does; a code of digits alone; a shared document's address, which can open it
+- in a path to a Windows profile that is not quoted and ends there, such as `C:\Users\Robin Kiln`, what follows a space in the user's name
+- in the name of a Claude Code log folder, such as `-home-robin-kiln`, what follows a `-` in the user's name
 - a title or kinship before a name ("Aunt"), and now and then a name, most often one inside code
 - a person who can be recognised from what is said about them
 
