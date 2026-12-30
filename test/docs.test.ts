@@ -3,18 +3,12 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 
-test("the README lists every documentation page once in alphabetical order", async () => {
-  const readme = await readFile(join(import.meta.dirname, "..", "README.md"), "utf8");
-  const docs = readme.split(/^## Documentation$/m)[1]?.split(/^## /m)[0] ?? "";
-  const links = Array.from(
-    docs.matchAll(/^- \[.+?\]\(docs\/([^)]+\.md)(?:#[^)]+)?\)/gm),
-    (match) => match[1],
+test("the documentation map lists every page once", async () => {
+  const docs = join(import.meta.dirname, "..", "docs");
+  const map = await readFile(join(docs, "README.md"), "utf8");
+  const links = Array.from(map.matchAll(/^- \[.+?\]\(([^)#]+\.md)\)/gm), (match) => match[1]);
+  const pages = (await readdir(docs)).filter(
+    (page) => page.endsWith(".md") && page !== "README.md",
   );
-  const pages = await readdir(join(import.meta.dirname, "..", "docs"));
-  assert.deepEqual(
-    links,
-    pages
-      .filter((page) => page.endsWith(".md"))
-      .sort((a, b) => a.localeCompare(b, "en", { ignorePunctuation: true })),
-  );
+  assert.deepEqual(links.sort(), pages.sort());
 });

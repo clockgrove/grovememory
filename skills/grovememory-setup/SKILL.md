@@ -1,14 +1,27 @@
 ---
 name: grovememory-setup
-description: Install or update the GroveMemory CLI, run local setup, connect or disconnect a Claude Code, Codex or GitHub Copilot CLI session from shared memory, or remove GroveMemory. Use for first use or changing participation. For a malfunction use grovememory-doctor. Skip project notes files and database setup.
+description: Installs, updates or removes GroveMemory, and connects or disconnects a Claude Code, Codex or GitHub Copilot CLI session from the shared memory. Use for first-time setup, when a session should start or stop hearing decisions from other sessions, and for upgrades or removal. When something is broken, use grovememory-doctor. Not for project notes files or database setup.
 license: MIT
-compatibility: Node.js 26 or later
+compatibility: Node.js 26 or later, on macOS or Linux
 ---
 
 # Set up GroveMemory
 
-Read the [installation steps](reference.md) for the requested operation. Keep the person in control of credentials, spending, and which sessions participate.
+| To | Run |
+| --- | --- |
+| Install or update | `npm install -g @clockgrove/grovememory`, then have the person run `grovememory setup` in their terminal |
+| Check | `grovememory setup --check` |
+| Connect this session | `grovememory connect on` |
+| Disconnect this session | `grovememory connect off` |
+| List connected sessions | `grovememory connect` |
+| Remove, and keep the memory | `grovememory uninstall` |
 
-- Install with `npm install -g @clockgrove/grovememory`. Run `grovememory setup` with the person at the terminal, then `grovememory setup --check`.
-- In the requested session’s shell use `grovememory connect on` or `grovememory connect off`. Never connect every session by default.
-- To update, repeat the npm install command and repeat setup. To remove the service and managed hooks while retaining the record, use `grovememory uninstall`.
+Read [reference.md](reference.md) for the steps before you install, update or remove.
+
+## Rules
+
+- NEVER run `grovememory setup` yourself. It asks questions and needs the person's own terminal. `grovememory setup --check` is yours to run.
+- NEVER ask for a key in the chat, and never read or print one. The person types it at the hidden prompt.
+- The person chooses how far back to read and the daily spending limit. Do not choose for them.
+- Connect only the session they asked for.
+- NEVER add `--delete-record`, and never run `grovememory take-down`, unless the person asks to erase that data.
