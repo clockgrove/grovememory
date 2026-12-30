@@ -82,6 +82,7 @@ test("a priced manual reading replaces a mistake at all times and keeps checked 
     saidAt: late.saidAt,
     models: [{ model: writer, calls: 2, characters: 20, usd: 0.12 }],
   });
+  await record.finishChanges();
   // Preview from the command line with neither provider keys nor a search index.
   const other = "another/writer";
   const previewOnly = execFileSync(process.execPath, ["src/reread.ts", "m3", "m1", "m3"], {

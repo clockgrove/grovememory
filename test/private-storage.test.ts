@@ -65,6 +65,7 @@ test("private creation under either extreme umask and feeder repair", async (t) 
       applies: "everywhere",
       saidAt: "2031-02-01T00:00:00.000Z",
     });
+    await memory.finishChanges();
     await files.replace("example", "new");
     await new Ready(record).make(memory);
     process.umask(mask);

@@ -196,9 +196,11 @@ test("any opened record keeps it, and the hook has it made when that was cut off
     while (held()?.length !== 1 || ready.state() !== "ready") await changes.next();
   };
   const { receivedAt: _, ...gone } = retract("green");
-  await openRecord(env, testRedactor()).add(gone);
+  const other = openRecord(env, testRedactor());
+  await other.add(gone);
   assert.deepEqual(held(), ["oak"]);
   await isMade();
+  await other.finishChanges();
 
   ready.changing(retract("oak"), record, false);
   const db = new DatabaseSync(join(folder, "holding.db"));

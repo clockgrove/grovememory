@@ -38,8 +38,10 @@ test("printed commands from the hook and connect work only for a connected sessi
   const { root, settings, session, options, help, run } = await setup(t);
   const record = join(root, "record");
   await writeFile(join(settings, "record-dir"), record + "\n");
+  const memory = openRecord({ GROVEMEMORY_DIR: record }, testRedactor());
   for (const { receivedAt: _, ...item } of said("green", 1, { applies: "everywhere" }))
-    await openRecord({ GROVEMEMORY_DIR: record }, testRedactor()).add(item);
+    await memory.add(item);
+  await memory.finishChanges();
   const logs = join(root, "logs");
   await mkdir(logs);
   await writeFile(join(logs, session + ".jsonl"), "{}\n");
