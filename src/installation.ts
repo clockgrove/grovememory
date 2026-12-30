@@ -2,8 +2,9 @@ import { writeWhole } from "./whole-file.ts";
 import { lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { quote } from "./session-help.ts";
-import type { Agent } from "./agents.ts";
+import { type Agent, copilotEvents } from "./agents.ts";
 
 export const settings = process.env.GROVEMEMORY_CONFIG_DIR!;
 export const cli = join(import.meta.dirname, "grovememory" + extname(import.meta.filename));
@@ -20,6 +21,7 @@ export const environment = Object.fromEntries(
     "GROVEMEMORY_TIME_ZONE",
     "GH_CONFIG_DIR",
     "CODEX_HOME",
+    "COPILOT_HOME",
   ].flatMap((name) => (process.env[name] ? [[name, process.env[name]!]] : [])),
 );
 
@@ -53,9 +55,36 @@ type Handler = {
   additionalContextLimit?: number;
 };
 type Group = { hooks: Handler[] };
+type Mode = "install" | "check" | "remove";
+
+function copilotHooks(
+  hooks: Record<string, { type?: string; bash?: string }[]>,
+  mode: Mode,
+  marker: string,
+  command: string,
+) {
+  let changed = false;
+  for (const event of copilotEvents.keys()) {
+    const handlers = hooks[event] ?? [];
+    const owned = handlers.filter((h) => h.type === "command" && h.bash?.startsWith(marker));
+    const wanted = {
+      type: "command",
+      bash: marker + "GROVEMEMORY_COPILOT_EVENT=" + event + " " + command,
+      timeoutSec: 15,
+    };
+    if (mode === "remove" ? !owned.length : isDeepStrictEqual(owned, [wanted])) continue;
+    changed = true;
+    const kept = handlers.filter((h) => !owned.includes(h));
+    if (mode !== "remove") kept.push(wanted);
+    if (kept.length) hooks[event] = kept;
+    else delete hooks[event];
+  }
+  return changed;
+}
+
 export async function hook(
-  { file, marker, afterTools, additionalContextLimit }: Agent,
-  mode: "install" | "check" | "remove",
+  { file, marker, afterTools, binary, additionalContextLimit }: Agent,
+  mode: Mode,
   roots: string[] = [],
 ) {
   const link = await lstat(file).catch((error) => {
@@ -66,14 +95,41 @@ export async function hook(
   const config = JSON.parse(original ?? "{}");
   if (!config || typeof config !== "object" || Array.isArray(config))
     throw new Error("Expected an object in " + path);
-  const hooks: Record<string, Group[]> = (config.hooks ??= {});
+  const hooks = (config.hooks ??= {});
   if (typeof hooks !== "object" || Array.isArray(hooks))
     throw new Error("Invalid hooks in " + path);
   const vars = Object.entries(environment)
     .map(([k, v]) => k + "=" + quote(v))
     .join(" ");
-  const command =
-    marker + [vars, quote(process.execPath), quote(cli), "hook", ...roots.map(quote)].join(" ");
+  const run = [vars, quote(process.execPath), quote(cli), "hook", ...roots.map(quote)].join(" ");
+  let changed;
+  if (binary === "copilot") {
+    if (config.version !== undefined && config.version !== 1 && mode !== "remove")
+      throw new Error("Unsupported hook version in " + path);
+    changed = copilotHooks(hooks, mode, marker, run);
+    if (mode !== "remove" && config.version === undefined) {
+      config.version = 1;
+      changed = true;
+    }
+  } else
+    changed = groupedHooks(hooks, mode, marker, marker + run, afterTools, additionalContextLimit);
+  if (changed && mode !== "check")
+    await save(
+      path,
+      JSON.stringify(config, null, 2) + "\n",
+      original === undefined ? 0o600 : (await stat(path)).mode & 0o777,
+    );
+  return !changed;
+}
+
+function groupedHooks(
+  hooks: Record<string, Group[]>,
+  mode: Mode,
+  marker: string,
+  command: string,
+  afterTools: string,
+  additionalContextLimit?: number,
+) {
   let changed = false;
   for (const event of ["SessionStart", "UserPromptSubmit", afterTools]) {
     const groups = hooks[event] ?? [];
@@ -99,11 +155,5 @@ export async function hook(
     if (kept.length) hooks[event] = kept;
     else delete hooks[event];
   }
-  if (changed && mode !== "check")
-    await save(
-      path,
-      JSON.stringify(config, null, 2) + "\n",
-      original === undefined ? 0o600 : (await stat(path)).mode & 0o777,
-    );
-  return !changed;
+  return changed;
 }

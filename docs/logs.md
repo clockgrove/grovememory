@@ -1,10 +1,16 @@
 # Reading session logs
 
-`src/logs.ts` reads what the person typed from Claude Code and Codex logs. `src/save-logs.ts` saves it, and the record redacts each message as it is added.
+`src/logs.ts` reads what the person typed from Claude Code, Codex and GitHub Copilot CLI logs. `src/save-logs.ts` saves it, and the record redacts each message as it is added.
 
 ## Codex
 
 The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It accepts interactive CLI and VS Code sources from `session_meta`, skipping exec runs and subagents. Only `event_msg` entries of type `user_message` supply the person’s words. User-role response items can include injected instructions and are ignored. Each message keeps its timestamp and session, the project found from the working directory and the preceding assistant reply. The session id and byte position identify the message on later scans. `--without-terminal` skips CLI prompts.
+
+## GitHub Copilot CLI
+
+Under `COPILOT_HOME` (default `~/.copilot`), the feeder reads `session-state/<session id>/events.jsonl`. It uses the original `user.message` content and ignores `transformedContent`, which can include instructions added by Copilot. It keeps the timestamp, session and preceding assistant reply. The project follows the working directory at session start and when it changes.
+
+The reader skips marked subagent turns, automated messages and identifiable non-interactive runs. A prompt without an origin marker can look exactly like a typed one. Use `--without-terminal` to leave out Copilot CLI prompts altogether.
 
 ## Claude Code
 

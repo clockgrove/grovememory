@@ -4,11 +4,11 @@
 
 `what_holds` (including briefs), `what_changed`, `search_memory` and `statement_history` use the caller's session and the history its copies share. A caller without a known session gets no private grant. A one-off approval is only for its original occasion. Search shows the scoped decisions from a permission message in place of the raw message.
 
-An explicit grant to everyone or an owner tap can share a standing permission. Read the exact words and subject together. It covers nothing else. For money, deletion, publishing or releasing, keys or access, another session gets an ask-first notice even if the owner selected all sessions. Memory never answers either agent’s permission prompt.
+An explicit grant to everyone or an owner tap can share a standing permission. Read the exact words and subject together. It covers nothing else. For money, deletion, publishing or releasing, keys or access, another session gets an ask-first notice even if the owner selected all sessions. Memory never answers any agent’s permission prompt.
 
 ## Connected sessions
 
-Install the [hook](hook.md). Claude Code and Codex supply the session id. Put `grovememory` on the session shell's PATH. With the default folders the shell needs no GroveMemory variables. When moving settings, set the same `GROVEMEMORY_CONFIG_DIR` for the hook and connect. The printed commands carry that setting. Both the hook and `grovememory connect on` print commands such as `grovememory session what_holds`.
+Install the [hook](hook.md). Claude Code, Codex and GitHub Copilot CLI supply the session id. Put `grovememory` on the session shell's PATH. With the default folders the shell needs no GroveMemory variables. When moving settings, set the same `GROVEMEMORY_CONFIG_DIR` for the hook and connect. The printed commands carry that setting. Both the hook and `grovememory connect on` print commands such as `grovememory session what_holds`.
 
 - **Server** - [`grovememory deploy`](deploy.md) writes the HTTPS origin to `server` in the settings folder. HTTP works on loopback for development. The command reads `session-key` there, with owner-only permissions (`chmod 600` on Unix). Keep the feeder's write key out of the session.
 - **Computer** - Without a server address, the command reads `record-dir` and, for search, `index-dir` in the same folder. Without these files the installed command uses its default record and index. To select other locations, put the full path of the existing record and the separate index in these files, one path per file without quotes. Saving a note locally needs the feeder's [model settings](settings.md) to redact names.

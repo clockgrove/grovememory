@@ -1,6 +1,6 @@
 # Connected tools
 
-In Claude Code or Codex, run these commands in the connected session’s shell. Use the command prefix the hook printed. With default settings these are examples. Replace sample values with the requested subject, id or cursor.
+In Claude Code, Codex or GitHub Copilot CLI, run these commands in the connected session’s shell. Use the command prefix the hook printed. With default settings these are examples. Replace sample values with the requested subject, id or cursor.
 
 - `grovememory session what_holds` gives current decisions for this view. Follow each next-page argument. Use `'{"project":"*"}'` only when a wider view is needed. For a past time use `at`. A brief is a summary. Verify important lines.
 - `grovememory session what_changed '{"since":"cursor"}'` refreshes the same view. On a refused cursor reread the full list. Very recent messages can still be waiting.

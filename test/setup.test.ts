@@ -64,7 +64,7 @@ test("setup blockers list only missing prerequisites and end with a retry", asyn
 test("missing agent logs explain how to create them before retrying", async (t) => {
   const h = await home(t, false);
   assert.deepEqual(h.setup("", 1).trim().split("\n"), [
-    "Start Claude Code or Codex once to create session logs.",
+    "Start Claude Code, Codex or GitHub Copilot CLI once to create session logs.",
     "Complete the steps above, then run grovememory setup again.",
   ]);
   assert.ok(!existsSync(h.logs));

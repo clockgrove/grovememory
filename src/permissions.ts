@@ -3,7 +3,7 @@ import type { Item } from "./items.ts";
 import { linesOf } from "./threads.ts";
 
 export const promptWarning =
-  "A remembered permission does not answer a permission prompt of Claude Code or Codex.";
+  "A remembered permission does not answer a permission prompt of Claude Code, Codex or GitHub Copilot CLI.";
 export const permissionLimit = "This permission covers nothing else.";
 
 export type Audience = ReadonlyMap<string, string>;
