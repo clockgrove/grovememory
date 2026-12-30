@@ -36,6 +36,19 @@ export function codexPrompt(payload: Row) {
     return { text: text ?? "", id: item.id as string };
 }
 
+function customReview(payload: Row) {
+  const item = payload.item;
+  if (
+    payload.type === "item_completed" &&
+    item?.type === "EnteredReviewMode" &&
+    typeof item.id === "string" &&
+    item.id &&
+    item.target?.type === "custom" &&
+    typeof item.target.instructions === "string"
+  )
+    return { id: item.id as string, text: item.target.instructions as string };
+}
+
 /** Adapt one interactive rollout. */
 export class CodexLog {
   readonly session?: string;
@@ -114,8 +127,10 @@ export class CodexLog {
       return this.reply(timestamp, payload.message);
     if (payload.type === "item_completed" && payload.item?.type === "AgentMessage" && allowed())
       return this.reply(timestamp, textOf(payload.item, "Text"), true);
-    if (this.#automated && !this.#copied) return;
-    const prompt = codexPrompt(payload);
+    // Review entry precedes task_started, so the trigger still belongs to the previous turn.
+    const review = customReview(payload);
+    if (!review && this.#automated && !this.#copied) return;
+    const prompt = review ?? codexPrompt(payload);
     if (!prompt) return;
     if (this.#copied) {
       if (allowed()) {
@@ -130,7 +145,7 @@ export class CodexLog {
     if (!allowed()) return;
     const skipped =
       (prompt.id && payload.thread_id != null && payload.thread_id !== session) ||
-      prompt.text.startsWith(initOpening);
+      (!review && prompt.text.startsWith(initOpening));
     const reply = this.#reply;
     // Consecutive legacy prompts answer the same last reply.
     if (prompt.id || skipped) this.#reply = undefined;

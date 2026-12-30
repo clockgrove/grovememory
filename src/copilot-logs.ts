@@ -41,10 +41,11 @@ export class CopilotLog {
     if (data.delivery !== "steering") this.#newRun = true;
     const midTurn =
       data.delivery === "queued" || data.delivery === "steering" ? data.delivery : undefined;
+    const idleInteractive = data.delivery === "idle" && data.agentMode === "interactive";
     if (
       /^\/[\p{L}\p{N}_-]+$/u.test(data.content.trim()) ||
-      // Idle scripted prompts lack a client ID, as do mid-turn corrections.
-      (!data.clientTurnId && !midTurn) ||
+      // Ctrl+Q can omit the client ID. Only interactive mode distinguishes it from idle scripts.
+      (!data.clientTurnId && !midTurn && !idleInteractive) ||
       data.agentAuthored === true ||
       (data.source !== undefined && data.source !== "user") ||
       data.isAutopilotContinuation ||
