@@ -283,12 +283,15 @@ function inLink({ groups, indices }: RegExpExecArray): Found[] {
 
 /** Long random strings, but not a digest, a commit or a UUID. `links` are read by `inLink`. */
 function* opaque(text: string, links: [start: number, end: number][]): Generator<Found> {
+  let at = 0; // both come in the order they stand
   for (const { 0: value, index: start } of text.matchAll(/[A-Za-z0-9+/_-]{32,}={0,2}/g)) {
     const rest = value.replace(new RegExp(UUID, "gi"), "");
     if (rest.length < 32 || /^[\da-f-]+$/i.test(rest) || !/\d/.test(rest)) continue;
     if (changes(rest) < 0.42) continue;
-    if (/^sha\d+-/.test(value) || /sha\d+:$/.test(text.slice(0, start))) continue;
-    if (links.some(([from, to]) => start >= from && start < to)) continue;
+    if (/^sha\d+-/.test(value) || /sha\d+:$/.test(text.slice(Math.max(0, start - 9), start)))
+      continue;
+    while ((links[at]?.[1] ?? text.length) <= start) at++;
+    if ((links[at]?.[0] ?? text.length) <= start) continue;
     yield { type: "secret", start, end: start + value.length };
   }
 }
