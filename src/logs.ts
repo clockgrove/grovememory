@@ -554,7 +554,7 @@ export async function sessionOfLog(path: string) {
   if (!rollout(path)) return basename(path, ".jsonl");
   // The id can itself contain dashes.
   const standard = /^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(.+)\.jsonl$/.exec(basename(path));
-  if (standard) return standard[1];
+  if (standard && !standard[1].includes("_")) return standard[1];
   const reader = await readerAt(path);
   return reader instanceof CodexLog ? reader.session : basename(path, ".jsonl");
 }
@@ -569,26 +569,41 @@ export async function parentLog(path: string, session: string, files?: string[])
     const name = session + ".jsonl";
     return files ? files.find((file) => basename(file) === name) : join(folder, name);
   }
+  return rolloutFile(path, session, { files });
+}
+
+// A history position names a rollout. After an edit its name ends in <session>_<rollout>.
+async function rolloutFile(
+  path: string,
+  id: string,
+  { files, history }: { files?: string[]; history?: boolean },
+) {
+  if (!isSessionId(id)) return;
+  const folder = dirname(path);
   const root = join(folder, "../../..");
   const dated = basename(root) === "sessions";
   const cwd = dated ? root : folder;
-  const pattern = (dated ? "????/??/??/" : "") + "rollout-*" + session + ".jsonl";
+  const pattern = (dated ? "????/??/??/" : "") + "rollout-*" + id + ".jsonl";
   const candidates = files ?? glob(pattern, { cwd });
   for await (const file of candidates) {
     const candidate = files ? file : join(cwd, file);
-    if (!basename(candidate).endsWith("-" + session + ".jsonl") || !rollout(candidate)) continue;
+    const name = basename(candidate, ".jsonl");
+    if (!rollout(candidate) || !(name.endsWith("-" + id) || (history && name.endsWith("_" + id))))
+      continue;
     const reader = await readerAt(candidate);
-    if (reader instanceof CodexLog && reader.session === session) return candidate;
+    if (!(reader instanceof CodexLog) || !isSessionId(reader.session)) continue;
+    if (reader.session === id && name.endsWith("-" + id)) return candidate;
+    if (history && name.endsWith("-" + reader.session + "_" + id)) return candidate;
   }
 }
 
 /** Replay only the shared prefix into the answer reader. Never yield its prompts. */
 async function inheritedReply(path: string, reader: CodexLog, allows?: LogOptions["allows"]) {
-  const seen = new Set([reader.session]);
-  while (reader.history && !seen.has(reader.history.session)) {
-    const { session, end } = reader.history;
-    seen.add(session);
-    const parent = await parentLog(path, session);
+  const seen = new Set<string>();
+  while (reader.history && !seen.has(reader.history.rollout)) {
+    const { rollout, end } = reader.history;
+    seen.add(rollout);
+    const parent = await rolloutFile(path, rollout, { history: true });
     if (!parent) return;
     let original: CodexLog | undefined;
     let prompted = false;
@@ -602,7 +617,7 @@ async function inheritedReply(path: string, reader: CodexLog, allows?: LogOption
       }
       if (!original) {
         const first = readerFor(row);
-        if (!(first instanceof CodexLog) || first.session !== session) return;
+        if (!(first instanceof CodexLog)) return;
         original = first;
       } else if (row && original.row(row, 0, allows)) prompted = true;
       if (part.end === end) break;
@@ -1020,6 +1035,29 @@ async function copilotParent(path: string, session: string, message: unknown) {
   return ids.length === 1 && ids[0]?.isDirectory() ? ids[0].name : undefined;
 }
 
+// Start near the boundary so finding the shared time rarely needs the whole rollout.
+async function sharedTime(path: string, reader: CodexLog) {
+  if (!reader.history) return;
+  const { rollout, end } = reader.history;
+  const parent = await rolloutFile(path, rollout, { history: true });
+  if (!parent) return;
+  for (let size = 4096; ; size *= 2) {
+    const start = Math.max(0, end - size);
+    for await (const part of lines(parent, start)) {
+      if (part.end > end) return;
+      if (part.end !== end) continue;
+      try {
+        const time = Date.parse(JSON.parse(part.line)?.timestamp);
+        if (Number.isFinite(time)) return time;
+      } catch {
+        // The first line in the window may be incomplete.
+      }
+      break;
+    }
+    if (!start) return;
+  }
+}
+
 /** The same, with whether the session has rows of its own yet. Until then more can be copied. */
 export async function copiedInto(
   path: string,
@@ -1027,6 +1065,7 @@ export async function copiedInto(
   let copy: CopyOf | undefined;
   let marker: { message: unknown; until: string } | undefined;
   let pilot: string | undefined;
+  let started = Number.NaN;
   let until: string | undefined;
   for await (const { line } of lines(path, 0)) {
     let row: Row;
@@ -1038,23 +1077,28 @@ export async function copiedInto(
     if (row?.type === "session_meta") {
       const meta = row.payload;
       const session = meta?.id;
-      const of = meta?.forked_from_id ?? meta?.history_base?.thread_id;
-      const until = new Date(meta?.timestamp ?? row.timestamp);
-      if (isSessionId(session) && isSessionId(of) && Number.isFinite(until.getTime()))
-        copy = { session, of, until: until.toISOString() };
+      const of = meta?.forked_from_id;
+      if (isSessionId(session) && isSessionId(of) && session !== of) {
+        const shared = await sharedTime(path, new CodexLog(meta)).catch((error) => {
+          if (!unavailableFolder(error)) throw error;
+        });
+        const time = new Date(shared ?? meta.timestamp ?? row.timestamp);
+        if (Number.isFinite(time.getTime())) copy = { session, of, until: time.toISOString() };
+      }
       return { copy, own: true };
     }
     if (row?.type === "session.start" && !pilot) {
       pilot = row.data?.sessionId;
+      started = Date.parse(row.timestamp);
       if (!isSessionId(pilot)) return { copy, own: true };
       continue;
     }
     if (pilot) {
+      const time = Date.parse(row?.timestamp);
       if (row?.type === "session.info" && row.data?.infoType === "fork") {
         // A nested fork can include an earlier marker in the copied events.
         marker = { message: row.data.message, until: until ?? row.timestamp };
-      }
-      const time = Date.parse(row?.timestamp);
+      } else if (time > started) break;
       if (Number.isFinite(time)) until = new Date(time).toISOString();
       continue;
     }

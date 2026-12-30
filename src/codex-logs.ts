@@ -42,7 +42,7 @@ export class CodexLog {
   readonly #began: number;
   #copied = false;
   #automated = false;
-  readonly history?: { session: string; end: number };
+  readonly history?: { rollout: string; end: number };
 
   get lastReply() {
     return this.#reply;
@@ -73,7 +73,7 @@ export class CodexLog {
         Number.isSafeInteger(base.end_byte_offset) &&
         base.end_byte_offset > 0
       )
-        this.history = { session: base.thread_id, end: base.end_byte_offset };
+        this.history = { rollout: base.thread_id, end: base.end_byte_offset };
       this.cwd = meta.cwd;
     }
   }

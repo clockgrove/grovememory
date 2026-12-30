@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { connect, isConnected } from "../src/connect.ts";
-import { copyIn, messagesIn } from "../src/logs.ts";
+import { copyIn, messagesIn, sessionOfLog } from "../src/logs.ts";
 import { MemoryRecord } from "../src/record.ts";
 import { saveMessages } from "../src/save-logs.ts";
 import { createSaver } from "../src/saving.ts";
@@ -91,7 +91,7 @@ async function garden(t: TestContext, pilot = false) {
 for (const agent of ["Codex", "Copilot"]) {
   const pilot = agent === "Copilot";
   test(`${agent} first prompt continues the original news cursor`, async (t) => {
-    const { home, settings, logs, path, start } = await garden(t, pilot);
+    const { home, settings, logs, path, start, append } = await garden(t, pilot);
     const other = join(home, "other");
     await mkdir(other);
     const news = (id: string, content: string) =>
@@ -129,10 +129,12 @@ for (const agent of ["Codex", "Copilot"]) {
     await news("old", "Paint the gate.");
     assert.match(run("tree"), /Paint the gate/);
     await start("twig", "tree");
+    if (!pilot) await append("tree", turn(2), ask(2, "Move the fence."));
     await news("new", "Trim the hedge.");
     if (pilot) assert.equal(run("twig", true), "");
     const first = run("twig");
     assert.match(first, /Trim the hedge/);
+    if (!pilot) assert.match(first, /Move the fence/);
     assert.doesNotMatch(first, /Paint the gate|Plant plums/);
     assert.doesNotMatch(run("twig"), /Trim the hedge/);
   });
@@ -176,6 +178,73 @@ for (const agent of ["Codex", "Copilot"]) {
     assert.equal(await readFile(join(origins, "leaf"), "utf8"), "tree");
   });
 }
+
+test("Codex edits reference history without creating an origin", async (t) => {
+  const { path, append } = await garden(t);
+  await append("tree_edit", {
+    type: "session_meta",
+    timestamp: at(2),
+    payload: {
+      id: "tree",
+      source: "cli",
+      timestamp: at(2),
+      history_base: { thread_id: "tree", end_byte_offset: (await stat(path("tree"))).size },
+    },
+  });
+  assert.equal(await copyIn(path("tree_edit")), undefined);
+  assert.equal(await sessionOfLog(path("tree_edit")), "tree");
+});
+
+test("Codex follows the edited rollout for a fork reply", async (t) => {
+  const { path, append, logs } = await garden(t);
+  await append(
+    "tree_edit",
+    {
+      type: "session_meta",
+      timestamp: at(2),
+      payload: { id: "tree", source: "cli", timestamp: at(2) },
+    },
+    turn(2),
+    ask(2, "Plant apples?"),
+    answer(2, "Use the west wall."),
+  );
+  await append(
+    "twig",
+    {
+      type: "session_meta",
+      timestamp: at(3),
+      payload: {
+        id: "twig",
+        source: "cli",
+        timestamp: at(3),
+        forked_from_id: "tree",
+        history_base: { thread_id: "edit", end_byte_offset: (await stat(path("tree_edit"))).size },
+      },
+    },
+    turn(4),
+    ask(4, "How far apart?"),
+  );
+  const messages = await messagesIn([logs]);
+  assert.equal(messages.find((m) => m.session === "twig")?.answering, "Use the west wall.");
+  assert.deepEqual(await copyIn(path("twig")), { session: "twig", of: "tree", until: at(2) });
+});
+
+test("Copilot stops looking for markers after a newer local event", async (t) => {
+  const { path, append } = await garden(t, true);
+  await append("tree", { ...prompt, timestamp: at(2) }, marker("twig"));
+  await append("twig", prompt);
+  assert.equal(await copyIn(path("tree")), undefined);
+});
+
+test("Codex lineage stops at the last shared row even for an earlier turn", async (t) => {
+  const { path, start, append } = await garden(t);
+  await append("tree", answer(1, "🌱".repeat(2000)));
+  await start("twig", "tree");
+  await append("tree", turn(2), ask(2, "Paint the gate."));
+  assert.deepEqual(await copyIn(path("twig")), { session: "twig", of: "tree", until: at(1) });
+  await rm(path("tree"));
+  assert.equal((await copyIn(path("twig")))?.until, at(2));
+});
 
 test("Codex answers stop at the shared byte boundary and tolerate a missing log", async (t) => {
   const { logs, path, start, append } = await garden(t);
