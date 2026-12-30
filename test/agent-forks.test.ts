@@ -258,6 +258,30 @@ test("Codex follows the edited rollout for a fork reply", async (t) => {
   assert.deepEqual(await copyIn(path("twig")), { session: "twig", of: "tree", until: at(2) });
 });
 
+test("Copilot nearest explicit switch follows the last of two fork markers", async (t) => {
+  const { settings, path, start, append, connected } = await garden(t, true);
+  await start("twig", "tree");
+  const next = {
+    ...prompt,
+    id: "pear",
+    timestamp: at(3),
+    data: { content: "Plant pears.", clientTurnId: "second" },
+  };
+  await append("twig", next);
+  await append(
+    "leaf",
+    { type: "session.start", timestamp: at(4), data: { sessionId: "leaf", context: {} } },
+    prompt,
+    marker("tree"),
+    next,
+    { ...marker("twig"), timestamp: at(4) },
+  );
+  await connect(settings, "tree", false);
+  await connect(settings, "twig", true);
+  assert.equal(await connected("leaf"), true);
+  assert.deepEqual(await copyIn(path("leaf")), { session: "leaf", of: "twig", until: at(3) });
+});
+
 test("Copilot stops looking for markers after a newer local event", async (t) => {
   const { path, append } = await garden(t, true);
   await append("tree", { ...prompt, timestamp: at(2) }, marker("twig"));
