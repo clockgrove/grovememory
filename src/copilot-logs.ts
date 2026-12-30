@@ -7,6 +7,7 @@ type Row = any;
 export class CopilotLog {
   readonly session?: string;
   cwd?: string;
+  #newRun = false;
 
   constructor(start: Row) {
     if (typeof start?.sessionId !== "string" || start.detachedFromSpawningParentSessionId) return;
@@ -16,7 +17,11 @@ export class CopilotLog {
 
   row({ type, id, agentId, checkpoint, timestamp, data }: Row, offset: number) {
     if (!this.session || agentId || checkpoint) return;
-    if (type === "assistant.turn_start") return { type };
+    if (type === "assistant.turn_start") {
+      const newRun = this.#newRun;
+      this.#newRun = false;
+      return { type, newRun };
+    }
     if (!data) return;
     if (type === "session.context_changed" || type === "session.resume") {
       const cwd = type === "session.resume" ? data.context?.cwd : data.cwd;
@@ -32,9 +37,11 @@ export class CopilotLog {
         type: "assistant",
         message: { model: typeof data.model === "string" ? data.model : undefined, content },
       };
-    const midTurn = data.delivery === "queued" || data.delivery === "steering";
+    if (type !== "user.message") return;
+    if (data.delivery !== "steering") this.#newRun = true;
+    const midTurn =
+      data.delivery === "queued" || data.delivery === "steering" ? data.delivery : undefined;
     if (
-      type !== "user.message" ||
       /^\/[\p{L}\p{N}_-]+$/u.test(data.content.trim()) ||
       // Idle scripted prompts lack a client ID, as do mid-turn corrections.
       (!data.clientTurnId && !midTurn) ||

@@ -71,6 +71,38 @@ test("Codex skips only the init opening", async (t) => {
   assert.deepEqual(await texts(path), [quote]);
 });
 
+test("Codex starts a fresh reply after skipped commands", async (t) => {
+  const { write } = await logs(t);
+  const reply = (n: number, text: string) =>
+    line(n, {
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        item: { type: "AgentMessage", id: `reply-${n}`, content: [{ type: "Text", text }] },
+      },
+    });
+  const path = await write(
+    codex() +
+      reply(1, "Trim the trees?") +
+      prompt(2, "Review the orchard.", "review") +
+      reply(3, "Review complete.") +
+      prompt(4, "Thanks.", "main") +
+      reply(5, "Pick the pears?") +
+      prompt(
+        6,
+        "Generate a file named AGENTS.md that serves as a contributor guide for this repository.",
+        "main",
+      ) +
+      line(7, { type: "event_msg", payload: { type: "agent_message", message: "Guide ready." } }) +
+      prompt(8, "Show me.", "main"),
+    "rollout-main.jsonl",
+  );
+  assert.deepEqual(
+    (await messagesFrom(path, 0)).messages.map((m) => m.answering),
+    ["Review complete.", "Guide ready."],
+  );
+});
+
 test("Copilot skips bare commands", async (t) => {
   const { write } = await logs(t);
   const keep = [
@@ -121,6 +153,32 @@ test("Copilot answers before the running turn", async (t) => {
     ],
   );
   assert.deepEqual(await messagesAfter(path, Buffer.byteLength(prefix)), messages.slice(2));
+});
+
+test("Copilot keeps the first call boundary for queued input across tool calls", async (t) => {
+  const { write } = await logs(t);
+  const prefix =
+    pilot() +
+    event(1, "assistant.turn_start") +
+    event(2, "assistant.message", { content: "Ready?" }) +
+    event(3, "assistant.turn_end") +
+    typed(4, "Go.") +
+    event(5, "assistant.turn_start") +
+    event(6, "tool.execution_complete", { output: " ".repeat(1100000) }) +
+    event(7, "assistant.message", { content: "Checking." }) +
+    event(8, "assistant.turn_end") +
+    event(9, "assistant.turn_start") +
+    event(10, "assistant.message", { content: "Done." }) +
+    event(11, "assistant.turn_end");
+  const path = await write(
+    prefix + typed(12, "Slow down.", "steering") + typed(13, "Wait.", "queued"),
+  );
+  const { messages } = await messagesFrom(path, 0);
+  assert.deepEqual(
+    messages.map((m) => m.answering),
+    ["Ready?", "Checking.", "Ready?"],
+  );
+  assert.deepEqual(await messagesAfter(path, Buffer.byteLength(prefix)), messages.slice(1));
 });
 
 test("Typed messages survive resume and forks once", async (t) => {

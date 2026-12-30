@@ -128,12 +128,14 @@ export class CodexLog {
     const migrated = prompt.id && /^item-\d+$/.test(prompt.id);
     const legacyId = !prompt.id || migrated ? this.legacyId(this.session, timestamp) : undefined;
     if (!allowed()) return;
-    if (prompt.id && payload.thread_id != null && payload.thread_id !== session) return;
-    if (prompt.text.startsWith(initOpening)) return;
+    const skipped =
+      (prompt.id && payload.thread_id != null && payload.thread_id !== session) ||
+      prompt.text.startsWith(initOpening);
     const reply = this.#reply;
     // Consecutive legacy prompts answer the same last reply.
-    if (prompt.id) this.#reply = undefined;
+    if (prompt.id || skipped) this.#reply = undefined;
     this.#items = false;
+    if (skipped) return;
     return {
       timestamp,
       sessionId: this.session,

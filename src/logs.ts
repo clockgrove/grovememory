@@ -787,7 +787,8 @@ export async function* find(
   for (const { path, from, start } of parts) {
     /** What the session said in this file, in order. */
     const said: { at: string; text: string; model?: string }[] = [];
-    let beforeTurn: number | undefined;
+    let beforeRun: number | undefined;
+    let beforeCall: number | undefined;
     /** The model that asked and when, by the id of the call. */
     const dialogs = new Map<string, { at: string; model?: string }>();
     let title: string | undefined;
@@ -802,10 +803,12 @@ export async function* find(
     for await (const { row, end, reader } of rows(path, start, from, count, reached, allows)) {
       const midTurn = reader instanceof CopilotLog && row.midTurn;
       if (reader instanceof CopilotLog && row.type === "assistant.turn_start") {
-        // Queued input can be logged even after the turn finishes.
-        beforeTurn = said.length;
+        // A tail may begin between calls, out of sight of the initiating prompt.
+        if (row.newRun || (!start && beforeRun === undefined)) beforeRun = said.length;
+        beforeCall = said.length;
         continue;
       }
+      const beforeTurn = midTurn === "queued" ? beforeRun : beforeCall;
       if (start && end > from && midTurn && beforeTurn === undefined) count(UNSEEN);
       // A tail can miss the turn attribution, or part of a multi-item answer.
       if (start && end > from && reader instanceof CodexLog) count(UNSEEN);
