@@ -34,8 +34,11 @@ export async function installRule() {
   await writeFile(file, rule, { flag: "wx", mode: 0o600 });
 }
 
+/** Removes the rule, or gives back the file that stays since the person changed it. */
 export async function removeRule() {
-  if ((await ruleStatus()) === "installed") await unlink(file);
+  const status = await ruleStatus();
+  if (status === "installed") await unlink(file);
+  return status === "conflict" ? file : undefined;
 }
 
 // Codex 0.180 normalizes a command handler, sorts keys and hashes its JSON
@@ -75,6 +78,7 @@ async function trusted() {
   });
 }
 
+/** Tells how GroveMemory stands in Codex, and gives back whether its hooks can run. */
 export async function checkCodex(hooksReady: boolean) {
   const status = await ruleStatus().catch(() => "unreadable");
   console.log(
@@ -84,7 +88,7 @@ export async function checkCodex(hooksReady: boolean) {
       file +
       ").",
   );
-  if (!hooksReady) return;
+  if (!hooksReady) return false;
   const approved = await trusted().catch(() => undefined);
   if (approved) console.log("Codex trusts the GroveMemory hooks.");
   else {
@@ -95,4 +99,5 @@ export async function checkCodex(hooksReady: boolean) {
     );
     console.log("Open /hooks in Codex to review, enable and trust the GroveMemory hooks.");
   }
+  return !!approved;
 }

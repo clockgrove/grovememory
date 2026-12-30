@@ -53,10 +53,11 @@ async function call(folder: string, id: string, given: string[], home?: string) 
     console.error(message);
     process.exitCode = 1;
   }
-  if (!name || extra.length) return fail(sessionHelp(folder));
+  if (!name) return fail(sessionHelp(folder));
   const inputs = toolInputs();
   const tool = JSON.stringify(name);
   if (!Object.hasOwn(inputs, name)) return fail(`Unknown GroveMemory tool ${tool}.`);
+  if (extra.length) return fail(`Give ${tool} only one JSON argument, in quotes.`);
   let args;
   try {
     args = JSON.parse(json);
@@ -144,6 +145,8 @@ async function call(folder: string, id: string, given: string[], home?: string) 
       };
       const usage = process.env.GROVEMEMORY_USAGE_DIR;
       if (usage && !(await writable(join(usage, "events")))) env.GROVEMEMORY_USAGE_DIR = "";
+      // The agent reads what is printed here. What a library remarks on the machine is no answer.
+      console.warn = () => {};
       const [caller, server] = InMemoryTransport.createLinkedPair();
       closeLocal = await serveLocal(server, env, (error) => writeFailure(error, target || folder));
       await client.connect(caller);

@@ -330,6 +330,7 @@ export async function setup(check: boolean, models = searchModels) {
   }
   report("Search models", !!ready, repair, "are missing or invalid");
   if (installLocal && !ready) return stop(modelFix);
+  let codexTrusts = true;
   for (const agent of installed) {
     let hooksReady = false;
     const hookFix = "Check the JSON and permissions of " + agent.label;
@@ -342,7 +343,7 @@ export async function setup(check: boolean, models = searchModels) {
     report(agent.shortName + " hook", hooksReady);
     if (installLocal && !hooksReady) return stop(hookFix);
     if (agent === codex) {
-      if (check) await checkCodex(hooksReady);
+      if (check) codexTrusts = await checkCodex(hooksReady);
       else if (hooksReady) {
         if (allowSession) await installRule();
         console.log("Review and trust the GroveMemory hooks in Codex when prompted.");
@@ -376,7 +377,11 @@ export async function setup(check: boolean, models = searchModels) {
   if (ok && !check) {
     for (const flag of uninstallFlags()) await rm(flag, { force: true });
   }
-  if (ok) console.log("Ready. Run grovememory connect on in your agent session.");
+  if (ok)
+    console.log(
+      (codexTrusts ? "Ready." : "Ready, but not in Codex until you trust the hooks there.") +
+        " Run grovememory connect on in your agent session.",
+    );
   return ok;
 }
 if (import.meta.main) {
