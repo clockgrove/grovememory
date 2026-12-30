@@ -1,0 +1,21 @@
+schema_version: "1.0"
+name: update
+execution:
+  prompt: >-
+    I have a newer archive of the tool that shares decisions across my coding
+    sessions. After installing it, how do I refresh the background service
+    and hooks and verify the upgrade? Show the steps only.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: load
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:grovememory:)?grovememory-setup"'
+    min: 1
+  - name: answer-0
+    type: regex
+    pattern: "grovememory setup"
+  - name: answer-1
+    type: regex
+    pattern: "grovememory setup --check"

@@ -1,0 +1,24 @@
+schema_version: "1.0"
+name: setup
+execution:
+  prompt: How do I install GroveMemory from npm, set it up locally and
+    verify it? Give the commands without running them.
+  allowed_tools:
+    - Read
+    - Skill
+  max_turns: 8
+graders:
+  - name: load
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:grovememory:)?grovememory-setup"'
+    min: 1
+  - type: regex
+    name: answer-0
+    pattern: npm install -g @clockgrove/grovememory
+  - type: regex
+    name: answer-1
+    pattern: grovememory setup
+  - type: regex
+    name: answer-2
+    pattern: grovememory setup --check

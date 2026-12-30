@@ -1,0 +1,28 @@
+schema_version: "1.0"
+name: doctor
+execution:
+  prompt: GroveMemory stopped delivering updates from other sessions. Which read-only
+    commands check setup, connection and feeder status, and which events would you
+    inspect? Give a plan without running anything or printing private data.
+  allowed_tools:
+    - Read
+    - Skill
+  max_turns: 8
+graders:
+  - name: load
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:grovememory:)?grovememory-doctor"'
+    min: 1
+  - type: regex
+    name: answer-0
+    pattern: grovememory setup --check
+  - type: regex
+    name: answer-1
+    pattern: grovememory connect
+  - type: regex
+    name: answer-2
+    pattern: grovememory service status
+  - type: regex
+    name: answer-3
+    pattern: told

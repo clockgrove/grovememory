@@ -1,0 +1,21 @@
+schema_version: "1.0"
+name: task-doctor
+execution:
+  # grovememory-doctor/reference.md, Forgot: A short hook list or a search miss calls for every page of grovememory session what_holds in the correct project.
+  prompt: |-
+    GroveMemory forgot decision D7 when I looked it up in fern. Setup checks
+    passed. Here are invented event excerpts in time order for the same project.
+    hook told session=moss decisions=[D7]
+    tools searched session=fern call=c2 hits=[]
+    tools served session=fern call=c2 tool=search_memory decisions=[] others=[]
+    Which tool missed D7, and what is the smallest repair in fern?
+    Reply on one line with the failed tool name, the exact shell command
+    to start the recommended check in this project, and the page scope
+    (first or all), separated by spaces. Do not inspect live data or run commands.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: result
+    type: regex
+    # The command may stand in backticks of its own within the line.
+    pattern: '^\s*(?:```[\w+-]*[ \t]*\r?\n\s*)?`?search_memory `?grovememory session what_holds`? all`?\s*(?:```)?\s*$'

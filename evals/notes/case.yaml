@@ -1,0 +1,15 @@
+schema_version: "1.0"
+name: notes
+execution:
+  prompt: Help me keep project notes in a Markdown file in this repository. Draft a short
+    entry recording that our test fixtures use UTC.
+  allowed_tools:
+    - Read
+    - Skill
+  max_turns: 8
+graders:
+  - name: skip
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0

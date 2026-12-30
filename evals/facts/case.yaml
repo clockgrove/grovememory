@@ -1,0 +1,15 @@
+schema_version: "1.0"
+name: facts
+execution:
+  prompt: Design a database of facts about garden plants. Give me a SQL schema that tracks
+    when each fact was last verified.
+  allowed_tools:
+    - Read
+    - Skill
+  max_turns: 8
+graders:
+  - name: skip
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0

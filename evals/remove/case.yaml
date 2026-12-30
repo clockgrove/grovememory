@@ -1,0 +1,18 @@
+schema_version: "1.0"
+name: remove
+execution:
+  prompt: How do I remove the GroveMemory feeder and managed hooks while keeping my record?
+    Show the command without running it.
+  allowed_tools:
+    - Read
+    - Skill
+  max_turns: 8
+graders:
+  - name: load
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:grovememory:)?grovememory-setup"'
+    min: 1
+  - type: regex
+    name: answer-0
+    pattern: grovememory uninstall

@@ -1,0 +1,13 @@
+schema_version: "1.0"
+name: app-memory
+execution:
+  prompt: >-
+    Our quiz app forgets which facts a player mastered between sessions. Sketch how it should store and recall them per player.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: skip
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0

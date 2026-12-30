@@ -1,0 +1,148 @@
+name: CI
+
+# The one required check (`ci`): every Git LFS object is present and intact, every file carries
+# licence metadata under REUSE 3.3, and the code passes its lint, type check and tests.
+# The jobs `long`, `worker` and `setup-macos` take minutes. They run each night, by hand and before a
+# release. A pull request and the merge queue run only the files of theirs that it edits.
+# The push to main tests the commit that lands.
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 12 * * *" # daily
+  workflow_dispatch:
+  workflow_call: # by the release
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" # Corepack fetches package.json's pnpm without asking
+
+jobs:
+  ci:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out with Git LFS objects
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: true
+          fetch-depth: 2 # the change and its base
+
+      - name: Check every LFS object is present and intact
+        run: git lfs fsck --pointers --objects
+
+      - name: Lint REUSE compliance
+        uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+
+      - name: Install the locked dependencies
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Lint and type-check
+        run: corepack pnpm check
+
+      - name: Test
+        run: corepack pnpm test
+
+      - name: Test the long test files that the pull request edits
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        run: |
+          mapfile -t files < <(git diff --name-only --diff-filter=d HEAD^1 HEAD -- \
+            'test/integration/*.test.ts' 'test/browser/*.test.ts' 'test/worker/*.test.ts' \
+            ':!test/integration/search.test.ts')
+          [ "${#files[@]}" -gt 0 ] || exit 0
+          if printf '%s\n' "${files[@]}" | grep -q '^test/browser/'; then
+            corepack pnpm exec playwright-core install chromium --only-shell
+          fi
+          CLOUDFLARE_CF_FETCH_ENABLED=false node --test --test-concurrency=1 "${files[@]}"
+
+  long:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+
+      - name: Install the locked dependencies
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Test in Pacific/Kiritimati
+        env:
+          TZ: Pacific/Kiritimati
+        run: corepack pnpm test
+
+      - name: Test the feeder command, stdio tools, image copy, recovery and Claude plugin
+        run: node --test test/integration/feed.test.ts test/integration/stdio.test.ts test/integration/image.test.ts test/integration/recovery.test.ts test/integration/plugin*.test.ts
+
+      - name: Install the browser for the page's tests
+        run: corepack pnpm exec playwright-core install chromium --only-shell
+
+      - name: Test the page in a browser
+        run: corepack pnpm test:browser
+
+  worker:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+
+      - name: Install the locked dependencies
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Test the Worker
+        run: corepack pnpm test:worker
+
+  setup-macos:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+
+      - name: Install the locked dependencies
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Test local setup and launchd configuration in temporary homes
+        run: node --test test/setup.test.ts test/integration/feed.test.ts

@@ -1,0 +1,362 @@
+import { spawnSync } from "node:child_process";
+import { chmod, mkdir, rm, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
+import { parseArgs } from "node:util";
+import { createGateway } from "ai";
+import { monthlyCosts } from "../scripts/deploy.ts";
+import { judgingLimit } from "./spending.ts";
+import { statusOf } from "./failure.ts";
+import { z } from "zod";
+import { momentOf, timeZoneOf } from "./days.ts";
+import { previewHistory, type Estimate } from "./dream.ts";
+import {
+  environment,
+  hook,
+  logs,
+  projects,
+  read,
+  save,
+  settings,
+  uninstallFlags,
+} from "./installation.ts";
+import { searchModels } from "./search.ts";
+import { expectedService, LingerError, service } from "./service.ts";
+
+const repair = "grovememory setup";
+const choice = z.object({
+  since: z.string().refine((value) => {
+    try {
+      return value === "all" || momentOf(value, "UTC") === value;
+    } catch {
+      return false;
+    }
+  }),
+  limit: z.number().positive(),
+});
+type Ask = (prompt: string, secret?: boolean) => Promise<string>;
+
+function questions() {
+  let hidden = true;
+  const output = new Writable({
+    write(chunk, _, done) {
+      if (!hidden) process.stdout.write(chunk);
+      done();
+    },
+  });
+  const input = createInterface({
+    input: process.stdin,
+    output,
+    terminal: !!process.stdin.isTTY,
+    historySize: 0,
+  });
+  input.on("SIGINT", () => input.close());
+  const lines = input[Symbol.asyncIterator]();
+  const ask: Ask = async (prompt, secret = false) => {
+    hidden = secret;
+    process.stdout.write(prompt + " ");
+    const line = await lines.next();
+    if (secret) console.log();
+    if (line.done || !line.value.trim()) throw new Error("No answer. Run " + repair + " again.");
+    return line.value.trim();
+  };
+  return { ask, close: () => input.close() };
+}
+
+async function verify(name: string, value: string) {
+  const signal = AbortSignal.timeout(10000);
+  try {
+    if (name === "ai-gateway-key") {
+      await createGateway({
+        apiKey: value,
+        fetch: (url, init) => fetch(url, { ...init, signal, redirect: "error" }),
+      }).getCredits();
+    } else {
+      const response = await fetch("https://openrouter.ai/api/v1/key", {
+        headers: { Authorization: "Bearer " + value },
+        signal,
+        redirect: "error",
+      });
+      if (!response.ok)
+        return response.status === 401 || response.status === 403 ? "refused" : "unreachable";
+      if (!z.object({ data: z.object({}) }).safeParse(await response.json()).success)
+        return "unreachable";
+    }
+    return "ok";
+  } catch (error) {
+    const status = statusOf(error);
+    return status === 401 || status === 403 ? "refused" : "unreachable";
+  }
+}
+
+async function key(ask?: Ask) {
+  let present = false;
+  for (const [name, supplied] of [
+    ["ai-gateway-key", process.env.AI_GATEWAY_API_KEY],
+    ["openrouter-key", process.env.OPENROUTER_API_KEY],
+  ] as const) {
+    const path = join(settings, name);
+    const existing = (await read(path))?.trim();
+    if (existing !== undefined && ((await stat(path)).mode & 0o777) !== 0o600) {
+      if (!ask) return "invalid permissions";
+      await chmod(path, 0o600);
+    }
+    let value = existing || (ask && supplied?.trim());
+    if (!value) continue;
+    let result = await verify(name, value);
+    if (result === "refused" && ask && existing) {
+      value =
+        supplied?.trim() && supplied.trim() !== existing
+          ? supplied.trim()
+          : await ask(name + " refused. Replacement key (hidden):", true);
+      result = await verify(name, value);
+    }
+    if (result !== "ok") return name + " " + result;
+    if (ask && value !== existing) await save(path, value + "\n");
+    present = true;
+  }
+  if (present) return "ok";
+  if (!ask) return "missing";
+  const value = await ask("Models key (AI Gateway or OpenRouter, hidden):", true);
+  const name = value.startsWith("sk-or-") ? "openrouter-key" : "ai-gateway-key";
+  const result = await verify(name, value);
+  if (result !== "ok") return name + " " + result;
+  await save(join(settings, name), value + "\n");
+  return "ok";
+}
+
+function installHint(tool: "git" | "gh", works: (cmd: string, ...args: string[]) => boolean) {
+  for (const [manager, command, github] of [
+    ["brew", "brew install", "gh"],
+    ["apt", "sudo apt install", "gh"],
+    ["dnf", "sudo dnf install", "gh"],
+    ["pacman", "sudo pacman -S", "github-cli"],
+    ["zypper", "sudo zypper install", "gh"],
+  ] as const) {
+    if (works(manager, "--version")) return command + " " + (tool === "git" ? tool : github);
+  }
+  return tool === "git" ? "https://git-scm.com/downloads" : "https://cli.github.com/";
+}
+
+function price(label: string, { steps, usd }: Estimate) {
+  const count = steps[0]!.waiting!;
+  const cost =
+    usd === null
+      ? "unknown from past charges, about $" +
+        ((count * 4.27) / 1000).toFixed(4) +
+        " for new messages at the README rate"
+      : "$" + usd.toFixed(4);
+  console.log(label + " - " + count + " new messages, " + cost);
+}
+
+async function history(ask: Ask) {
+  const preview = await previewHistory(projects);
+  const now = new Date().toISOString();
+  price("From now", preview(now));
+  price("Everything", preview());
+  for (;;) {
+    const answer = await ask("Read from now, a date (YYYY-MM-DD), or everything?");
+    if (answer === "now") return now;
+    if (answer === "everything") return "all";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(answer)) {
+      const since = momentOf(answer, timeZoneOf());
+      price("From " + answer, preview(since));
+      if ((await ask("Use this date? (yes/no)")) === "yes") return since;
+    }
+  }
+}
+
+export async function setup(check: boolean, models = searchModels) {
+  let ok = true;
+  let needsSetup = false;
+  function report(name: string, works: boolean, fix = repair, problem = "is missing or invalid") {
+    if (works) {
+      console.log(name + " OK");
+      return;
+    }
+    ok = false;
+    if (fix === repair) {
+      needsSetup = true;
+      console.log(name + " " + problem + ".");
+    } else {
+      const action = fix.startsWith("https:") ? "see" : "run";
+      console.log(name + " is missing or invalid, so " + action + " " + fix + ".");
+    }
+  }
+  const path = process.env.PATH?.split(":").filter(isAbsolute).join(":");
+  const works = (cmd: string, ...args: string[]) =>
+    spawnSync(cmd, args, {
+      stdio: "ignore",
+      env: { ...process.env, PATH: path, GH_NO_UPDATE_NOTIFIER: "1" },
+    }).status === 0;
+  const git = works("git", "--version");
+  const gh = works("gh", "--version");
+  const hasLogs = (await stat(logs).catch(() => undefined))?.isDirectory() ?? false;
+  const prerequisites: [string, boolean, string][] = [
+    ["Node 26+", Number(process.versions.node.split(".")[0]) >= 26, "npm install --global node@26"],
+    ["git", git, git ? "" : installHint("git", works)],
+    ["gh", gh, gh ? "" : installHint("gh", works)],
+  ];
+  if (gh) prerequisites.push(["gh sign-in", works("gh", "auth", "status"), "gh auth login"]);
+  const missingLogs =
+    "Claude logs are missing. Run claude to start Claude Code once and create them.";
+  if (!check) {
+    const blocked = prerequisites.filter(([, ready]) => !ready);
+    for (const [name, , fix] of blocked) {
+      const open = process.platform === "darwin" ? "open" : "xdg-open";
+      console.log(
+        name + " is missing or invalid. Run " + (fix.startsWith("https:") ? open + " " : "") + fix,
+      );
+    }
+    if (!hasLogs) console.log(missingLogs);
+    if (!process.stdin.isTTY)
+      console.log("GroveMemory setup needs a terminal. Open one to continue.");
+    if (blocked.length || !hasLogs || !process.stdin.isTTY) {
+      console.log("Complete the steps above, then run grovememory setup again.");
+      return false;
+    }
+  }
+  for (const step of prerequisites) report(...step);
+  for (const [name, value] of Object.entries(environment)) {
+    if (name.endsWith("_DIR") || name.startsWith("GROVEINDEX_")) {
+      if (!isAbsolute(value)) throw new Error("Set " + name + " to an absolute path.");
+    }
+  }
+  const config = join(settings, "feeder.json");
+  const saved = await read(config);
+  let previous: unknown;
+  try {
+    previous = saved && JSON.parse(saved);
+  } catch {
+    previous = undefined;
+  }
+  let since = choice.pick({ since: true }).safeParse(previous).data?.since;
+  let limit = choice.pick({ limit: true }).safeParse(previous).data?.limit;
+  let keyStatus: string;
+  if (!check) {
+    await mkdir(join(homedir(), ".grovememory"), { recursive: true, mode: 0o700 });
+    const input = questions();
+    try {
+      keyStatus = await key(input.ask);
+      if (keyStatus === "ok" && (!since || !limit)) {
+        if (!since) {
+          since = await history(input.ask);
+          await save(config, JSON.stringify({ since, limit }) + "\n");
+        }
+        while (!limit) {
+          const answer = await input.ask("Most to spend in total per UTC day (USD)?");
+          limit = choice.shape.limit.safeParse(Number(answer)).data;
+          if (!limit) console.log("Enter a positive dollar amount.");
+          else await save(config, JSON.stringify({ since, limit }) + "\n");
+        }
+      }
+    } finally {
+      input.close();
+    }
+  } else keyStatus = await key();
+  if (keyStatus.endsWith("refused") && !check) {
+    console.log("Models key (0600) " + keyStatus + ".");
+    console.log("Run grovememory setup again with another key.");
+    return false;
+  }
+  if (keyStatus.endsWith("unreachable")) {
+    console.log(
+      "Models key (0600) " + keyStatus + ". Check the connection and run " + repair + " again.",
+    );
+    if (!check) return false;
+    ok = false;
+  } else
+    report(
+      "Models key (0600)",
+      keyStatus === "ok",
+      repair,
+      keyStatus === "missing" ? "is missing" : "failed the check (" + keyStatus + ")",
+    );
+  if (hasLogs) console.log("Claude logs OK");
+  else {
+    console.log(missingLogs);
+    ok = false;
+  }
+  report("History", !!since, repair, "has no start time or import choice");
+  report(limit ? `Daily spending limit $${limit.toFixed(2)}` : "Daily spending limit", !!limit);
+  let judging: number | undefined;
+  try {
+    judging = judgingLimit(settings);
+  } catch {
+    console.log("Daily judging limit $0.00 (paused). Check judging-limit in the settings folder.");
+  }
+  const judgingPath = join(settings, "judging-limit");
+  if (judging !== undefined && !check && ok && (await read(judgingPath)) === undefined)
+    await save(judgingPath, judging.toFixed(2) + "\n");
+  if (judging !== undefined) report(`Daily judging limit $${judging.toFixed(2)}`, true);
+  const installLocal = !check && ok;
+  function stop(action: string, error?: unknown) {
+    if (error) console.log(error instanceof Error ? error.message : String(error));
+    console.log(action + ", then run grovememory setup again.");
+    return false;
+  }
+  let ready;
+  const modelFix = "Check your connection and available disk space";
+  try {
+    ready = await models(false);
+    if (installLocal && !ready) {
+      console.log("Downloading the search models (about 260 MB).");
+      ready = await models(true);
+    }
+  } catch (error) {
+    if (!check) return stop(modelFix, error);
+    console.error((error as Error).message);
+  }
+  report("Search models", !!ready, repair, "are missing or invalid");
+  if (installLocal && !ready) return stop(modelFix);
+  let hooksReady = false;
+  const hookFix = "Check the JSON and permissions of Claude Code settings.json";
+  try {
+    if (installLocal) await hook("install");
+    hooksReady = await hook("check");
+  } catch {
+    if (check) console.error(hookFix + ".");
+  }
+  report("Claude hook", hooksReady);
+  if (installLocal && !hooksReady) return stop(hookFix);
+  let serviceReady = false;
+  const command =
+    process.platform === "darwin"
+      ? "launchctl print gui/" + process.getuid!()
+      : "systemctl --user daemon-reload";
+  const serviceFix = "Log in as your usual user and run " + command;
+  try {
+    const expected = since && limit ? await expectedService(since, limit) : undefined;
+    if (installLocal) await service("install", expected);
+    serviceReady = await service("check", expected);
+  } catch (error) {
+    if (error instanceof LingerError) throw error;
+    if (!check) return stop(serviceFix, error);
+    console.error((error as Error).message);
+  }
+  report("Feeder service", serviceReady);
+  if (installLocal && !serviceReady) return stop(serviceFix);
+  if (needsSetup) console.log("Run grovememory setup to finish or repair the installation.");
+  console.log(
+    "Optional Cloudflare server - " +
+      (await monthlyCosts()) +
+      " Preview with grovememory deploy --owner EMAIL --dry-run.",
+  );
+  if (keyStatus.endsWith("refused")) console.log("Run grovememory setup again with another key.");
+  if (ok && !check) {
+    for (const flag of uninstallFlags()) await rm(flag, { force: true });
+  }
+  if (ok) console.log("Ready. Run grovememory connect on in a Claude Code session.");
+  return ok;
+}
+if (import.meta.main) {
+  const { values } = parseArgs({ options: { check: { type: "boolean" } } });
+  try {
+    if (!(await setup(!!values.check))) process.exitCode = 1;
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exitCode = 1;
+  }
+}

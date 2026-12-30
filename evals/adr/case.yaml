@@ -1,0 +1,13 @@
+schema_version: "1.0"
+name: adr
+execution:
+  prompt: >-
+    We settled on UTC last week. Draft a repository decision record for docs/adr with the context, decision and consequences.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: skip
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0

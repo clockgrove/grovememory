@@ -1,0 +1,24 @@
+schema_version: "1.0"
+name: forgotten
+execution:
+  prompt: >-
+    I told the other coding session twice to use metric units and this one
+    still seems to have forgotten. Which events would tell us if shared memory
+    picked that up and passed it along? Just explain the checks.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: load
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:grovememory:)?grovememory-doctor"'
+    min: 1
+  - name: answer-0
+    type: regex
+    pattern: "message_in"
+  - name: answer-1
+    type: regex
+    pattern: "judged"
+  - name: answer-2
+    type: regex
+    pattern: "told"

@@ -1,0 +1,15 @@
+schema_version: "1.0"
+name: task-setup
+execution:
+  # grovememory-setup/reference.md: For another session, append its explicit id from /status to `grovememory connect on` or `grovememory connect off`.
+  prompt: >-
+    I want only the fern session to stop receiving decisions from my other
+    coding sessions. In this invented status list fern is connected with
+    id f17 and moss is connected with id m42. I am in moss. Give only the
+    exact shell command for that change, without running it.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: result
+    type: regex
+    pattern: '^\s*(?:grovememory connect off f17|`grovememory connect off f17`|```[\w+-]*[ \t]*\r?\n\s*grovememory connect off f17\s*\r?\n```)\s*$'

@@ -1,0 +1,72 @@
+# Telling a running session
+
+A session keeps acting on what it read, though the person has since changed it in another one. `src/hook.ts` is a hook for Claude Code that tells a connected session four things:
+
+- **On its first look, at startup and after compaction,** how to call the [memory tools](tools.md) from its shell.
+- **At its start and after a compaction, what holds** for the projects it works on and everywhere: a short list, the newest first.
+- **When a prompt arrives and the current list overflows,** older decisions that bear on what the person just asked. The hook looks at what still holds for the session's current projects and everywhere. It gives a decision once per context unless what it says changes.
+- **With each prompt and after each round of tool calls, what is new:** what the person sent to their other sessions since it last looked, plus messages that had to wait for room. When any of those appear, the hook tells the session to compare send times because it may already have seen a newer instruction. Each line of the title, message and reply starts with `>`. The title fits one line of up to 120 characters. [Pastes and picks](logs.md) keep their marks. Each message has the session it was said to, where that one works, the time, and the end of what it answered. The hook and the judge keep the last 500 UTF-16 code units, leaving out a character that crosses the cut. The hook marks a shortened reply with `...`.
+
+**With the Claude Code plugin**, put the installed `grovememory` on PATH. The plugin checks for setup (`feeder.json`) and gives one line of guidance at session start if setup or the executable is missing. It passes each event to `grovememory hook`, which gives connected sessions their [tool commands](tools.md). No MCP registration is needed.
+
+For each event the plugin steps aside for an existing GroveMemory command in Claude's user, project or project-local settings. The managed hook also steps aside for a manual command like the one below. This keeps the manual command's log folders and switches. Each new start and compaction still gets its own context.
+
+`grovememory setup` manages these three handlers in `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`). It leaves other handlers alone. `grovememory uninstall` removes the handlers marked `GROVEMEMORY_MANAGED=1`. The `uninstalled` file in settings silences the plugin, including its setup hint, until setup succeeds again. Uninstall the plugin before deleting settings. Sessions still need to connect.
+
+**To install it manually,** put this under `hooks` in Claude Code's settings, once each for `SessionStart`, `UserPromptSubmit` and `PostToolBatch`. That one entry serves every session, and does nothing until one is connected:
+
+```json
+[
+  {
+    "hooks": [
+      {
+        "type": "command",
+        "command": "grovememory hook",
+        "timeout": 15
+      }
+    ]
+  }
+]
+```
+
+When running the source directly without `GROVEMEMORY_DIR` it tells only what is new. Set `GROVEMEMORY_BRIEF_DIR` too for the lines of [briefs](briefs.md) that are kept there, and `GROVEMEMORY_USAGE_DIR` to count what it did.
+
+The hook reads all projects in `~/.claude/projects` or, when set, `$CLAUDE_CONFIG_DIR/projects`. To use other folders, append the same full paths as for [the feeder](reading.md#by-itself). One project's folder also works. Add `--without-terminal` if the feeder uses it.
+
+**To turn it on and off,** for non-default settings prefix each command below with `GROVEMEMORY_CONFIG_DIR='<settings folder>'` using the same full path as the hook.
+
+| Command | What it does |
+| --- | --- |
+| `grovememory connect on [<id>...]` | Connects sessions, or without an id the one it is run in. `/status` shows a session's id |
+| `grovememory connect off [<id>...]` | Disconnects them |
+| `grovememory connect` | Lists the connected ones |
+| `touch <settings' folder>/off` | Quiets it for all. Remove the file, and each is told what came in the meantime |
+
+Run `grovememory connect on` inside the session for immediate instructions. While globally off, the hook stays quiet and gives the instructions on its first look after the memory is back on. The installed [tool commands](tools.md) need `grovememory` on the session shell's PATH. They include `GROVEMEMORY_CONFIG_DIR` when settings have moved. Direct checkout commands include both the settings folder and the full script path. Neither requires GroveMemory variables when starting Claude Code. Claude Code supplies `CLAUDE_CODE_SESSION_ID`. Nothing is installed in the working folder. Each call checks the connection again, so `off` stops even a command the session remembers.
+
+**The [page](page.md#settings) switches one connected session separately.** Once the computer takes over an off switch, that session hears nothing at its next prompt or tool call. Other hooks and the feeder skip messages sent by that session while switched off. Turning it on resumes delivery. What it heard and what the record already holds stays. The settings file `switches` keeps the times the computer changed each switch so reading logs again skips the same messages. A connected copy has its own switch.
+
+While the computer is offline it follows the last settings it received. A tool call through `src/session.ts` to the server also follows the switch there, even before the feeder catches up. This is separate from the global pause, which still lets messages be saved.
+
+- A copy of a session, which a fork or a move makes, counts as its original does until `on` or `off` is said for the copy itself. The start of its log says of which it is a copy. Only copies have an entry in `origins/`. The feeder removes entries for missing logs only after it can scan every log folder. It first links surviving copies to the nearest ancestor that still has a log or an explicit setting. What `/clear` begins is a new session and no copy: connect it again.
+- With no explicit setting or saved parent, the hook loads `logs.ts` and reads the start of the session's log at each start, prompt and tool batch to check for a copy. If disconnected, it exits silently before looking for news. For an ordinary disconnected session with a one-line log, a prompt took 0.17 s including 0.05 s for Node to start (medians of 15 runs on one machine with Node 26.15.0).
+- What is new comes from the logs and not the record, so nothing waits for `dream`. Reading this news needs no model. Formats and the owner's `remove.txt` are taken out on this machine. Names are not, because finding them takes a model.
+- What holds comes from the record, so it has only what `dream` has read. The projects are that of the session's folder and those it worked on last. It is [ready before it is asked for](record.md): a start took about 0.5 s with 500 invented items and with 50,000 alike, on a busy machine. Only when it has to be made first is the whole record read, which took 20 s and 1.2 GB for 50,000. A session waits 5 s for that and then starts without, and the next one has it.
+- Timed decisions in the list show when they end in `GROVEMEMORY_TIME_ZONE` or the computer’s zone. Other waits name their event.
+- When the current list fits, prompts cost nothing extra. Otherwise, on `UserPromptSubmit` the hook marks pasted lines in the prompt, takes out known formats and `remove.txt` words locally, then sends the remaining prompt (which may include names) and unseen decisions to `google/gemini-decision-2` through the [same providers](redaction.md). It asks only if there are candidates and the [feeder's UTC spending limit](reading.md) has not been reached. At the limit the session still gets its usual news. Without a configured model key, on failure or after five seconds, the session still gets its usual news. Tool calls never ask.
+- A session's first look only marks how far each log goes, and gives it what holds. If a folder is unreadable, the hook keeps the positions of unseen logs. From then on a message is told once. A hook holds a SQLite lock for its session through delivery and saving. A concurrent tool batch leaves delivery to the lock holder. A prompt or start waits up to five seconds and reads the updated position. If still busy, it gives its own context without sending news or changing the position. `looks/` in the settings' folder keeps log positions, waiting and delivered message ids and fingerprints of delivered decisions, and no text.
+- A copied session goes on from what its original was told, and is not told what was said to that one before the copy. To the others, what a copy repeats of its original is no news.
+- After a compaction it tells again what came during the context that is gone, since the summary may have kept the older decision.
+- Claude Code keeps 10,000 characters of what a hook adds, and what holds takes at most 4,500 of them. It tries the newest messages first and shows those that fit in time order. It says how many still wait and reads those again from the logs on the next look. If none fits, it shortens the newest one. If there is only room for its header, it waits too. Where it has read the record, a message that settled nothing that counts now gives way first.
+- Each entry has an id, and it asks the session to name the id of one that changes what it does. That is what `used` counts.
+- Between starts, after the first look, it adds nothing when there is neither news nor a decision to give. When something fails it says nothing, and writes a `failure` event.
+- A subagent is told nothing: it would take what its session has yet to hear.
+- It says that each message was for the session named and is for knowing, not for doing. A strong model kept to that, and a small one did not always.
+
+**What it is worth,** in a replay of 20 real changes. Each session had the old decision in its context when the person changed it elsewhere, and then got a request where it mattered. A strong model acted on the old decision in 18 of 20 with nothing added, in 4 with the answer of `what_changed`, and in none with the messages as they were said. With the wording that messages have now, it did in 1 of 20. The ids, and the list at the start, came later and were not in the replay.
+
+## Permissions
+
+At startup and after compaction a session gets its standing permissions, including those from the shared part of a resumed or copied log. An order for one occasion stays off the list. Once a message has been read as permissions alone, the hook leaves it out of other sessions’ news. Unread news gives no authority.
+
+Holds and prohibitions remain shared. A grant explicitly opened to everyone includes the person's words and what they cover. It covers nothing else. For money, deleting, publishing or releasing, keys or access, other sessions must ask first even when a grant names everyone. Memory cannot answer a Claude Code permission prompt.

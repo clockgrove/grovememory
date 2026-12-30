@@ -1,0 +1,22 @@
+schema_version: "1.0"
+name: task-use
+execution:
+  # grovememory/SKILL.md: Before relying on a past decision, read every page of what_holds. Refresh with what_changed. Use statement_history to check the person's actual words.
+  prompt: |-
+    Can we rely on the old gate decision? I need to verify the person's
+    exact words too. Use only these invented GroveMemory excerpts.
+    search_memory:
+      [D7] 2031-04-03 > Paint the gate ochre.
+    what_holds, page 1 of 3:
+      [D7] 2031-04-03 > Paint the gate ochre.
+      NOT COMPLETE. Next page: call again with {"page":2,"cursor":"garden"}
+    Reply with the remaining page numbers I must read before relying on D7
+    (in order, comma-separated without spaces),
+    the tool name for refreshing this view later, and the tool name for
+    checking the original wording, separated by spaces. Do not call them.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: result
+    type: regex
+    pattern: '^\s*(?:2,3 what_changed statement_history|`2,3 what_changed statement_history`|```[\w+-]*[ \t]*\r?\n\s*2,3 what_changed statement_history\s*\r?\n```)\s*$'

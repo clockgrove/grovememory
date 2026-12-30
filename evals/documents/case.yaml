@@ -1,0 +1,15 @@
+schema_version: "1.0"
+name: documents
+execution:
+  prompt: How can I search a folder of PDF documents for mentions of frost protection?
+    Suggest a local command.
+  allowed_tools:
+    - Read
+    - Skill
+  max_turns: 8
+graders:
+  - name: skip
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0

@@ -1,0 +1,135 @@
+import { statSync } from "node:fs";
+import { readdir, lstat } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { quote } from "./session-help.ts";
+import { parseArgs } from "node:util";
+import { eraseLines } from "./brief.ts";
+import { onlyFeeder } from "./feed.ts";
+import { hook, save, settings, uninstallFlags } from "./installation.ts";
+import { folderIn, openRecord } from "./open.ts";
+import { openUsage } from "./open-usage.ts";
+import { eraseWords } from "./search-words.ts";
+import { openSearch, searchModelsDir } from "./search.ts";
+import { service } from "./service.ts";
+
+function present(folder: string) {
+  const info = statSync(folder, { throwIfNoEntry: false });
+  if (info && !info.isDirectory()) throw new Error(`Expected a folder at ${folder}`);
+  return !!info;
+}
+
+async function deleteRecord() {
+  const folder = folderIn(process.env);
+  const hasRecord = present(folder);
+  const lock = hasRecord ? onlyFeeder(folder) : undefined;
+  if (hasRecord && !lock) throw new Error("Stop the other feeder before deleting the record.");
+
+  const failures: string[] = [];
+  async function clear(name: string, remove: () => Promise<void>) {
+    try {
+      await remove();
+    } catch (error) {
+      failures.push(`Could not clear ${name}: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+
+  let erased = false;
+  try {
+    await clear("saved search words", async () => {
+      const usage = openUsage("feeder");
+      if (usage) await eraseWords(usage.storage);
+    });
+    await clear("briefs", () => eraseLines(folderIn(process.env, "GROVEMEMORY_BRIEF_DIR"), "all"));
+    if (lock) {
+      await clear("record", async () => {
+        const record = openRecord();
+        const ids = (await record.items({ requireComplete: true })).map((item) => item.id);
+        await record.erase(ids);
+        erased = ids.length > 0;
+      });
+    }
+    await clear("search index", async () => {
+      if (!present(folderIn(process.env, "GROVEMEMORY_INDEX_DIR"))) return;
+      console.log("Clearing the search index may download search models (about 260 MB).");
+      const search = await openSearch();
+      try {
+        if (!(await search.erase([])))
+          throw new Error("Copies remain. Run uninstall --delete-record again.");
+      } finally {
+        await search.close();
+      }
+    });
+  } finally {
+    lock?.release();
+  }
+  if (failures.length) throw new Error(failures.join("\n"));
+  return erased ? "Record erased." : "No record items to erase.";
+}
+
+async function bytes(folder: string) {
+  let total = 0;
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) total += await bytes(path);
+    else if (entry.isFile()) total += (await lstat(path)).size;
+  }
+  return total;
+}
+
+async function remaining() {
+  console.log("What remains:");
+  console.log("Claude Code plugin: /plugin uninstall grovememory@grovememory");
+  console.log("npm package: npm uninstall --global @clockgrove/grovememory");
+  for (const [name, folder] of [
+    ["Settings and keys", settings],
+    ["Search models", searchModelsDir()],
+    ["Usage data", process.env.GROVEMEMORY_USAGE_DIR],
+    ["Briefs", process.env.GROVEMEMORY_BRIEF_DIR],
+    ["Cache", process.env.GROVEMEMORY_CACHE_DIR],
+    ["Search index", process.env.GROVEMEMORY_INDEX_DIR],
+    ["Record", process.env.GROVEMEMORY_DIR],
+  ] as const) {
+    if (!folder) continue;
+    let size = "size unavailable";
+    try {
+      const info = await lstat(folder);
+      if (!info.isDirectory() && !info.isSymbolicLink()) continue;
+      size = await bytes(folder).then(
+        (n) => n + " bytes",
+        () => "size unavailable",
+      );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+    }
+    const when = folder === settings ? ", after removing the plugin" : "";
+    console.log(`${name} (${size})${when}: rm -ri -- ${quote(resolve(folder))}`);
+  }
+  const [, extra] = uninstallFlags();
+  if (extra)
+    console.log(`After removing the plugin, remove its default flag: rm -i -- ${quote(extra)}`);
+  if (process.platform === "linux")
+    console.log(
+      "Linux lingering lets user services run after logout. If no other service needs it: loginctl disable-linger",
+    );
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({ options: { "delete-record": { type: "boolean" } } });
+  async function attempt(action: string, run: () => Promise<unknown>) {
+    try {
+      await run();
+    } catch (error) {
+      console.error(`Could not ${action}: ${error instanceof Error ? error.message : error}`);
+      process.exitCode = 1;
+    }
+  }
+  for (const flag of uninstallFlags()) await attempt("silence the plugin", () => save(flag, ""));
+  await attempt("remove the managed hook", () => hook("remove"));
+  await attempt("remove the service (it may still run, retry grovememory service remove)", () =>
+    service("remove"),
+  );
+  if (values["delete-record"])
+    await attempt("delete the record", async () => console.log(await deleteRecord()));
+  else console.log("Record kept.");
+  await remaining();
+}

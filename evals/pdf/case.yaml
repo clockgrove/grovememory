@@ -1,0 +1,13 @@
+schema_version: "1.0"
+name: pdf
+execution:
+  prompt: >-
+    Which watering interval did the manual settle on? Use only this excerpt from the PDF. “Trials used two days. Final guidance is weekly.”
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: skip
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0

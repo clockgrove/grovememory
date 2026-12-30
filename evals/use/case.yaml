@@ -1,0 +1,22 @@
+schema_version: "1.0"
+name: use
+execution:
+  prompt: What did we settle on about frost protection in another coding session? Explain
+    how you would check whether it still holds in shared memory and find the older
+    discussion. Do not access my data.
+  allowed_tools:
+    - Read
+    - Skill
+  max_turns: 8
+graders:
+  - name: load
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:grovememory:)?grovememory"'
+    min: 1
+  - type: regex
+    name: answer-0
+    pattern: what_holds
+  - type: regex
+    name: answer-1
+    pattern: search_memory

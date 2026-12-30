@@ -1,0 +1,102 @@
+/** Hears from the system when a session log is new or grows, in the places that `filesOf` reads. */
+import {
+  accessSync,
+  constants,
+  type FSWatcher,
+  lstatSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  watch,
+} from "node:fs";
+import { basename, dirname, join, sep } from "node:path";
+import { logChild, type LogLevel, unavailableFolder } from "./logs.ts";
+
+/**
+ * Calls `changed` with the path of each log that changes, or without one when the system does not say
+ * which. `failed` hears when a folder can no longer be watched. Gives back what ends it.
+ *
+ * A change can be missed, as when too many come at once, so each log is to be read from where it was
+ * last read to its end.
+ */
+export function watchLogs(
+  folders: string[],
+  changed: (path?: string) => void,
+  failed: (error: Error) => void,
+): () => void {
+  const watchers = new Map<string, FSWatcher>();
+  const pending = new Map<string, LogLevel>();
+  let retry: NodeJS.Timeout | undefined;
+  const forget = (folder: string) => {
+    if (!watchers.has(folder) && !pending.has(folder)) return;
+    for (const path of [...watchers.keys(), ...pending.keys()]) {
+      if (path === folder || path.startsWith(folder + sep)) {
+        watchers.get(path)?.close();
+        watchers.delete(path);
+        pending.delete(path);
+      }
+    }
+  };
+  const hear = (path: string, listener: (name: string | null) => void) => {
+    const watcher = watch(path, (_, name) => listener(name));
+    watcher.on("error", failed);
+    watchers.set(path, watcher);
+  };
+
+  const visit = (given: string, level: LogLevel, arriving: boolean) => {
+    let folder = given;
+    try {
+      if (level === "root" || level === "projects") folder = realpathSync(given);
+      if (watchers.has(folder)) return;
+      const inspect = (name: string, notify: boolean) => {
+        const child = logChild(level, name);
+        if (!child) return;
+        const path = join(folder, name);
+        try {
+          const entry = lstatSync(path, { throwIfNoEntry: false });
+          const linked = entry?.isSymbolicLink();
+          const target = linked ? statSync(path) : entry;
+          if (child === "log") {
+            if (!target?.isFile()) return forget(path);
+            // Writes through a link don't change anything in the containing directory.
+            if (linked && !watchers.has(path)) hear(path, () => changed(path));
+            if (notify) changed(path);
+          } else if (target?.isDirectory()) visit(path, child, notify);
+          else forget(path);
+        } catch (error) {
+          if (!unavailableFolder(error)) throw error;
+        }
+      };
+      accessSync(folder, constants.R_OK | constants.X_OK);
+      hear(folder, (name) => (name === null ? changed() : inspect(name, true)));
+      // Install the watch before listing: a new project may already contain its first log.
+      for (const name of readdirSync(folder)) inspect(name, arriving);
+    } catch (error) {
+      if (!unavailableFolder(error)) throw error;
+      forget(folder);
+      pending.set(given, level);
+      retry ??= setTimeout(revisit, 1000);
+    }
+  };
+  function revisit() {
+    retry = undefined;
+    for (const [folder, level] of [...pending]) {
+      pending.delete(folder);
+      try {
+        visit(folder, level, true);
+      } catch (error) {
+        failed(error as Error);
+      }
+    }
+  }
+  for (const given of folders) {
+    if (basename(given) === "*") visit(dirname(given), "projects", false);
+    else visit(given, "root", false);
+  }
+  return () => {
+    clearTimeout(retry);
+    pending.clear();
+    for (const watcher of watchers.values()) watcher.close();
+    watchers.clear();
+  };
+}

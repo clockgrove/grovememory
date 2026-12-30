@@ -1,0 +1,13 @@
+schema_version: "1.0"
+name: code
+execution:
+  prompt: >-
+    Where did we settle on a retry count in the code? Suggest a git search for the commit that changed MAX_RETRIES.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: skip
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0

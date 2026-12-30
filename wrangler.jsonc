@@ -1,0 +1,63 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "grovememory",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "send_metrics": false,
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false }
+  },
+  "rules": [
+    {
+      "type": "Text",
+      "globs": ["**/page/*.js", "**/page/*.css", "**/marked.esm.js"],
+      "fallthrough": true
+    },
+    { "type": "Data", "globs": ["**/*.woff2", "**/*.png", "**/*.webp"], "fallthrough": true }
+  ],
+  "secrets": {
+    "required": [
+      "GROVEMEMORY_KEYS",
+      "GROVEINDEX_CONFIG_JSON",
+      "GROVEINDEX_API_KEY",
+      "AWS_ACCESS_KEY_ID",
+      "AWS_SECRET_ACCESS_KEY"
+    ]
+  },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "grovememory" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "MEMORY", "class_name": "Memory" },
+      { "name": "GROVEINDEX_SERVER", "class_name": "GroveIndexServer" },
+      { "name": "GROVEINDEX_ROUTER", "class_name": "GroveIndexRouter" }
+    ],
+    "code_update_strategy": { "mode": "immediate" }
+  },
+  "exports": {
+    "Memory": { "type": "durable-object", "storage": "sqlite" },
+    "GroveIndexServer": { "type": "durable-object", "storage": "sqlite" },
+    "GroveIndexRouter": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "containers": [
+    {
+      "class_name": "GroveIndexServer",
+      "scheduling_policy": "durable_object",
+      "images": { "server": { "dockerfile": "./groveindex/Dockerfile" } },
+      "observability": { "enabled": true }
+    }
+  ],
+  "version_metadata": { "binding": "GROVEINDEX_DEPLOY" },
+  "vars": {
+    "GROVEINDEX_SETTINGS": {
+      "SERVER_SIZE": "standard-3",
+      "GROVEINDEX_RERANKER": "bundled",
+      "GROVEINDEX_COPY": "s3://grovememory-index/index",
+      "GROVEINDEX_COPY_REGION": "auto",
+      "GROVEINDEX_SAVED_IN_COPY": "true"
+    }
+  }
+}

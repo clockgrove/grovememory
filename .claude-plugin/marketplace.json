@@ -1,0 +1,12 @@
+{
+  "name": "grovememory",
+  "owner": { "name": "Clockgrove" },
+  "metadata": { "description": "Shared decision memory for Claude Code sessions." },
+  "plugins": [
+    {
+      "name": "grovememory",
+      "source": "./",
+      "description": "Share decisions across connected Claude Code sessions."
+    }
+  ]
+}

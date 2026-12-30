@@ -1,0 +1,21 @@
+schema_version: "1.0"
+name: settled
+execution:
+  prompt: >-
+    Did we ever settle on a watering interval in the other coding sessions?
+    Tell me how you would check the current decision and my exact words
+    without looking anything up in my history.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: load
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:grovememory:)?grovememory"'
+    min: 1
+  - name: answer-0
+    type: regex
+    pattern: "what_holds"
+  - name: answer-1
+    type: regex
+    pattern: "statement_history"

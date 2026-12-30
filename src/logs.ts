@@ -1,0 +1,940 @@
+/**
+ * Reads Claude Code's session logs: what the person typed, or picked in a question dialog, as message
+ * items. The log's own marks decide whose words a row holds, never the words themselves.
+ *
+ * Nothing leaves here unredacted: the record redacts what `src/save-logs.ts` adds, and `readLogs`
+ * needs a step of its own.
+ */
+import { inOrder } from "./order.ts";
+import { git } from "./git.ts";
+import { createHash } from "node:crypto";
+import { constants, createReadStream } from "node:fs";
+import { access, glob, readdir, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { kindOf, Progress, SetupError, stopsAll } from "./failure.ts";
+import type { NowCalled, Repository } from "./github.ts";
+import { type Copy, type Message, projectName } from "./items.ts";
+import type { MemoryRecord } from "./record.ts";
+
+export type NewMessage = Omit<Message, "receivedAt">;
+/** Gives the message back with everything private removed, or throws. */
+export type Redact = (message: NewMessage) => Promise<NewMessage>;
+
+export interface LogOptions {
+  notMine?: (text: string) => boolean;
+  /** Only for re-redaction. Keep the layout the record received. */
+  useOriginal?: (id: string, text: string) => boolean;
+  allows?: (session: string, at: number) => boolean;
+  /** The project the owner set for a session, by the session's id. */
+  projects?: Readonly<Record<string, string>>;
+  /**
+   * Asked once for each repository on GitHub that a message's `project` or `worked` would name, so
+   * that one that was renamed is one project under its present name. Without it every name counts
+   * as the logs have it.
+   */
+  nowCalled?: NowCalled;
+  /** A lookup failed and the reader is using the logged name. */
+  onNameFailure?: (reason: string) => void;
+  /**
+   * Told of each repository that a message's `project` or `worked` names: its project, and what
+   * `nowCalled` has of it. That is undefined for one it doesn't know and for a folder of this machine
+   * with no address on GitHub, which can go by the name of another repository.
+   */
+  onGitHub?: (project: string, repository: Repository | undefined) => void;
+  /**
+   * Leaves out what came in at the terminal. The log marks a prompt that a program typed or passed
+   * there as the person's typing, so this is for an owner who types only in the app.
+   */
+  withoutTerminal?: boolean;
+  /**
+   * Leaves out what was said before this UTC time, in any log that has it. What a later message
+   * answers and the session's title and work are still read from the rows before it.
+   */
+  since?: string | undefined;
+  /** Leaves out the rows that a copied session's log starts with, which are the original's. */
+  withoutCopied?: boolean;
+  /** What was found out before, so that it is not asked again. */
+  known?: Known;
+  /** False finds where a session works only by the repositories it names, and asks git nothing. */
+  byFolder?: boolean;
+}
+
+/** What the project at an address or in a folder is called, for as long as the caller keeps it. */
+export class Known {
+  /** Every former name found, with the name now. */
+  readonly renamed = new Map<string, string>();
+  /** Names to exclude from event matching until a lookup succeeds. */
+  readonly unanswered = new Map<string, string>();
+  failures = 0;
+  readonly names = new Map<string, Promise<string>>();
+  readonly places = new Map<string, Promise<Place | undefined>>();
+  readonly #missing = new Set<string>();
+
+  missing(folder: string) {
+    this.#missing.add(folder);
+  }
+
+  /** Looks again in the folders that were in no repository: one may be there by now. */
+  retryFolders() {
+    for (const folder of this.#missing) this.places.delete(folder);
+    this.#missing.clear();
+    this.failures = 0;
+  }
+}
+/** A project that is asked about only when a message needs its name. */
+type Place = () => Promise<string> | string;
+
+/** How a message was given: on its own, while the session worked, in a dialog, as `/name words`, as `!`. */
+export type Way = "typed" | "mid-turn" | "dialog" | "command" | "shell";
+interface Found {
+  message: NewMessage;
+  way: Way;
+  terminal: boolean;
+}
+type Count = (what: string) => void;
+
+/** How much of a paste and of a message is kept. What it was answering is kept whole: a later step reads options and proposals there. */
+const PASTE = 500;
+const MESSAGE = 4000;
+
+// biome-ignore lint/suspicious/noExplicitAny: a log row has no published shape; every use checks it.
+type Row = any;
+
+/** One log, or the part of it that was added after the byte `from`. */
+interface Part {
+  path: string;
+  from: number;
+  /** Where to start reading, for what a message after `from` answers and the session's title. */
+  start: number;
+}
+
+/**
+ * Each line and the byte after it, and whether it is whole or its end is not there yet. By bytes, as
+ * `readline` also breaks a line at U+2028, which JSON leaves inside a string.
+ */
+export async function* lines(
+  path: string,
+  start: number,
+): AsyncGenerator<{ line: string; end: number; whole: boolean }> {
+  let parts: Buffer[] = [];
+  let read = start;
+  for await (const chunk of createReadStream(path, { start, highWaterMark: 1 << 20 })) {
+    let from = 0;
+    for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, from)) {
+      const line = Buffer.concat([...parts, chunk.subarray(from, end)]).toString();
+      parts = [];
+      from = end + 1;
+      yield { line, end: read + from, whole: true };
+    }
+    parts.push(chunk.subarray(from));
+    read += chunk.length;
+  }
+  yield { line: Buffer.concat(parts).toString(), end: read, whole: false };
+}
+
+/** Main-session assistant activity for the feeder's retrospective log scans. */
+export async function* assistantRows(path: string) {
+  for await (const { line } of lines(path, 0)) {
+    let row: Row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue; // damaged, or still being written
+    }
+    if (row?.type !== "assistant" || row.isSidechain || !Array.isArray(row.message?.content))
+      continue;
+    const session = row.forkedFrom?.sessionId ?? row.sessionId;
+    const at = new Date(row.timestamp);
+    if (!session || Number.isNaN(at.getTime())) continue;
+    yield { row, session: String(session), at };
+  }
+}
+
+/** Batch commands take individual projects. The feeder and hook take roots of live logs. */
+export type LogFolders = string[] | { roots: string[] };
+
+/** Explicit project folders or parents replace Claude Code's default. */
+export function liveLogs(given: string[]) {
+  const config = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+  return { roots: given.length ? [...new Set(given)] : [join(config, "projects")] };
+}
+
+export const unavailableFolder = (error: unknown) =>
+  ["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP"].includes(
+    (error as NodeJS.ErrnoException).code ?? "",
+  );
+
+const projectLogs = ["*.jsonl", "*/remote-control/*.jsonl"];
+// A root may itself be a project, so its children can also be session folders.
+export type LogLevel = "projects" | "root" | "project" | "session" | "remote";
+export function logChild(level: LogLevel, name: string) {
+  if (level === "projects") return "project";
+  if (level !== "session" && name.endsWith(".jsonl")) return "log";
+  if (level === "root") return "project";
+  if (level === "remote") return;
+  if (name === "remote-control") return "remote";
+  if (level === "project") return "session";
+}
+
+const noLogs = (folder: string) =>
+  new SetupError(
+    `No session log is in ${folder}. Name a folder that holds the .jsonl files themselves or, for the feeder and hook, their parent.`,
+  );
+
+/** Batch readers require logs in each project. Live readers also accept parents and skip bad roots. */
+export async function filesOf(
+  source: LogFolders,
+  skippedRoot?: (folder: string) => void,
+): Promise<string[]> {
+  return (await scanLogs(source, skippedRoot)).files;
+}
+
+/** Empty projects are reported at startup but only failed reads make a scan incomplete. */
+export async function scanLogs(source: LogFolders, skippedRoot?: (folder: string) => void) {
+  let complete = true;
+  const files = new Set<string>();
+  const skipped = new Set<string>();
+  let firstError: unknown;
+  let watchingProjects = false;
+
+  // Glob hides inaccessible directories and skips linked projects. Walk the same levels as watchLogs.
+  const scan = async (folder: string, level: LogLevel): Promise<boolean> => {
+    await access(folder, constants.R_OK | constants.X_OK);
+    let any = false;
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      const child = logChild(level, entry.name);
+      if (!child) continue;
+      const path = join(folder, entry.name);
+      try {
+        const target = entry.isSymbolicLink() ? await stat(path) : entry;
+        if (child === "log") {
+          if (!target.isFile()) continue;
+          files.add(path);
+          any = true;
+        } else if (target.isDirectory()) {
+          if (await scan(path, child)) any = true;
+          else if (child === "project") skipped.add(path);
+        }
+      } catch (error) {
+        if (!unavailableFolder(error)) throw error;
+        complete = false;
+        skipped.add(path);
+      }
+    }
+    return any;
+  };
+
+  for (const folder of Array.isArray(source) ? source : source.roots) {
+    if (!isAbsolute(folder)) throw new Error("Name each folder of logs by its full path.");
+    try {
+      // Setup can start before Claude Code has created its first project.
+      if (basename(folder) === "*") {
+        await scan(await realpath(dirname(folder)), "projects");
+        watchingProjects = true;
+        continue;
+      }
+      const cwd = await realpath(folder);
+      if (Array.isArray(source)) {
+        let any = false;
+        for await (const path of glob(projectLogs, { cwd })) {
+          files.add(join(cwd, path));
+          any = true;
+        }
+        if (!any) throw noLogs(folder);
+      } else if (!(await scan(cwd, "root"))) skipped.add(folder);
+    } catch (error) {
+      if (Array.isArray(source) || !unavailableFolder(error)) throw error;
+      complete = false;
+      firstError ??= error;
+      skipped.add(folder);
+    }
+  }
+  if (!watchingProjects && !files.size && skipped.size) {
+    if (firstError && !skippedRoot) throw firstError;
+    throw noLogs([...skipped].join(", "));
+  }
+  for (const folder of skipped) skippedRoot?.(folder);
+  return { files: [...files].sort(), complete };
+}
+
+/** The `owner/name` in the address of a repository on GitHub. */
+const addressOf = (url: string) =>
+  /^(?:https?:\/\/|ssh:\/\/git@|git@)github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(
+    url,
+  )?.[1];
+
+/** The address of the repository a folder is in, or its folder. A home folder is nobody's project. */
+async function repositoryAt(folder: string): Promise<string | undefined> {
+  const shared = (
+    await git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
+  ).trim();
+  if (!shared) return undefined;
+  const root = basename(shared) === ".git" ? dirname(shared) : shared; // the same for a worktree
+  if (root === homedir()) return undefined;
+  const from = (await git(folder, "remote", "get-url", "origin")).trim() || root;
+  return from === homedir() ? undefined : from;
+}
+
+// A cut never leaves half of a character that takes two units. It is copied, as a slice would keep all
+// that it was cut from in memory for as long as itself.
+const opening = (text: string, size: number) =>
+  Buffer.from(text.slice(0, size).replace(/[\uD800-\uDBFF]$/, "")).toString();
+
+interface Words {
+  /** Before uploads, pastes and long messages are shortened. */
+  typed: string;
+  text: string;
+  cut: boolean;
+  /** False when there is only a picture or a file. */
+  any: boolean;
+  pasted: boolean;
+}
+
+/** A mark belongs to a line. Nothing inside the line can close it. */
+function markedLines(mark: string, words: string) {
+  return `${mark} ${words.replace(/\r\n|[\n\r\u2028\u2029]/g, `$&${mark} `)}`;
+}
+
+/** A bare closing tag can itself be part of a paste with an id. */
+export function pastes(text: string, limit = PASTE) {
+  let cut = false;
+  let pasted = false;
+  const tags = /<pasted_content id="([^"]*)">/g;
+  let shorter = "";
+  let from = 0;
+  for (let tag = tags.exec(text); tag; tag = tags.exec(text)) {
+    const start = tags.lastIndex;
+    let close = `</pasted_content id="${tag[1]}">`;
+    let first = text.indexOf(close, start);
+    if (first < 0) {
+      close = "</pasted_content>";
+      first = text.indexOf(close, start);
+    }
+    if (first < 0) continue;
+    // An opening inside the paste is data. Only a later paste can reuse this delimiter.
+    const next = text.indexOf(
+      close === "</pasted_content>" ? '<pasted_content id="' : tag[0],
+      first + close.length,
+    );
+    const end = text.lastIndexOf(close, next < 0 ? text.length : next);
+    shorter += text.slice(from, tag.index);
+    from = tags.lastIndex = end + close.length;
+    pasted = true;
+    const paste = text.slice(start, end).replace(/^\r?\n|\r?\n$/g, "");
+    if (shorter && !/[\r\n\u2028\u2029]$/.test(shorter)) shorter += "\n";
+    shorter += markedLines("[pasted]", opening(paste, limit));
+    if (paste.length > limit) {
+      cut = true;
+      shorter += `\n[pasted text, cut from ${paste.length} characters]`;
+    }
+    if (from < text.length && !/[\r\n\u2028\u2029]/.test(text.charAt(from))) shorter += "\n";
+  }
+  shorter += text.slice(from);
+  return { shorter, cut, pasted };
+}
+
+/** The original log layout, only for re-redacting messages saved before line marks. */
+function originalPastes(text: string) {
+  let cut = false;
+  let pasted = false;
+  const shorter = text.replace(
+    /<pasted_content id="([^"]*)">\n?(.*?)\n?<\/pasted_content(?: id="\1")?>/gs,
+    (_, _id, paste: string) => {
+      pasted = true;
+      if (paste.length <= PASTE) return paste;
+      cut = true;
+      return `${opening(paste, PASTE)}\n[pasted text, cut from ${paste.length} characters]`;
+    },
+  );
+  return { shorter, pasted, cut };
+}
+
+/** The words of a message, with each picture and file named and a long paste cut to its opening. */
+function wordsOf(content: Row, legacy = false): Words {
+  const blocks: Row[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
+  const typed = blocks
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n")
+    .toWellFormed()
+    .replace(/<system-reminder>.*?<\/system-reminder>/gs, "");
+  const { shorter, pasted, cut: pasteCut } = legacy ? originalPastes(typed) : pastes(typed);
+  let cut = pasteCut;
+  // The app puts an upload in its own folder and its path in the message.
+  const upload = /@"[^"]*\/uploads\/[0-9a-f-]{36}\/(?:[0-9a-f]{8}-)?([^"/]+)"/g;
+  const any = shorter.replace(upload, "").trim() !== "";
+  let text = shorter.replace(upload, "[file attached: $1]").trim();
+  if (text.length > MESSAGE) {
+    cut = true;
+    text = `${opening(text, MESSAGE)}\n[cut from ${text.length} characters]`;
+  }
+  const pictures = blocks.filter((block) => block.type === "image").length;
+  if (pictures) text += `\n[${pictures === 1 ? "picture" : `${pictures} pictures`} attached]`;
+  return { typed, text, cut, any, pasted };
+}
+
+/**
+ * How many of a session's last commands and pull requests say what it works on. With the title,
+ * twenty held the right project for 110 of 114 labelled decisions.
+ */
+const LAST = 20;
+
+/** The repositories that a call to a tool names, and the folders it works in. */
+function placesOf(input: Row): { names: string[]; folders: string[] } {
+  const command: string = typeof input?.command === "string" ? input.command : "";
+  const names: string[] = [];
+  for (const [, args = ""] of command.matchAll(
+    /(?:^|[;&|(\n])\s*gh[ \t]+((?:"[^"]*"|'[^']*'|[^"';&|)\n])*)/g,
+  )) {
+    const words =
+      args
+        .match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g)
+        ?.map((word) => word.replace(/^["']|["']$/g, "")) ?? [];
+    if (words[0] === "api") {
+      // The endpoint is the first positional argument. An option value can itself look like a path.
+      for (let i = 1; i < words.length; i++) {
+        const word = words[i] ?? "";
+        if (
+          /^(?:-X|-F|-f|-H|-q|-t|--(?:method|field|raw-field|header|jq|template|cache|hostname|input))$/.test(
+            word,
+          )
+        )
+          i++;
+        else if (!word.startsWith("-")) {
+          const address = /^\/?repos\/([\w.-]+\/[\w.-]+)(?:[/?#]|$)/.exec(word)?.[1];
+          if (address) names.push(address);
+          break;
+        }
+      }
+    } else {
+      for (const [i, word] of words.entries()) {
+        if (word === "--") break;
+        const value =
+          word === "-R" || word === "--repo"
+            ? words[i + 1]
+            : /^(?:--repo|-R)=(.+)$/.exec(word)?.[1];
+        if (value && /^[\w.-]+\/[\w.-]+$/.test(value)) names.push(value);
+      }
+    }
+  }
+  const entered = /(?:^|[\s;&|(])(?:cd|git -C) +["']?((?:~|\/)[^\s"';&|)]*)/g;
+  const folders = [...command.matchAll(entered)].map(([, folder = ""]) =>
+    folder.replace(/^~/, homedir()),
+  );
+  if (typeof input?.file_path === "string") folders.push(dirname(input.file_path));
+  return { names, folders };
+}
+
+/** Each once, the most frequent first. */
+function mostUsed(names: string[]): string[] {
+  const counts = Map.groupBy(names, (name) => name);
+  return [...counts].sort(([, a], [, b]) => b.length - a.length).map(([name]) => name);
+}
+
+/** Answer strings can be free text, one label or a list of selections. */
+function dialogAnswer(question: Row, answer: string) {
+  const labels: string[] = question.options.map((option: Row) => option.label);
+  labels.sort((a, b) => b.length - a.length);
+  const parts: string[] = [];
+  let rest = answer;
+  while (rest) {
+    const label = labels.find(
+      (value) => value === rest || (question.multiSelect && rest.startsWith(value + ",")),
+    );
+    if (!label) {
+      parts.push(rest);
+      break;
+    }
+    parts.push(markedLines("[picked]", label));
+    rest = rest.slice(label.length).replace(/^,\s*/, "");
+  }
+  return parts.join("\n");
+}
+
+/** A question as the person saw it. */
+const asked = (question: Row) =>
+  [
+    question.question,
+    ...question.options.map((option: Row) => `- ${option.label}: ${option.description}`),
+  ]
+    .join("\n")
+    .toWellFormed();
+
+/** What a message was answering: its text, the model that wrote it and when. */
+function answeringOf({ at, text, model }: { at: string; text: string; model?: string }) {
+  const time = new Date(at);
+  return {
+    answering: text.toWellFormed(),
+    ...(!Number.isNaN(time.getTime()) && { answeringAt: time.toISOString() }),
+    ...(model && { model }),
+  };
+}
+
+export const wholeFiles = async (folders: string[]) =>
+  (await filesOf(folders)).map((path): Part => ({ path, from: 0, start: 0 }));
+
+/** Every message in the parts of logs, once, not yet redacted. It must not be exported. */
+export async function* find(
+  parts: Part[],
+  {
+    allows,
+    useOriginal,
+    notMine,
+    projects = {},
+    withoutTerminal = false,
+    withoutCopied = false,
+    since = "",
+    nowCalled,
+    onNameFailure,
+    onGitHub,
+    known: shared,
+    byFolder = true,
+  }: LogOptions,
+  count: Count,
+  /** Told of the byte after each whole row. */
+  reached: (end: number) => void = () => {},
+): AsyncGenerator<Found> {
+  const seen = new Set<string>();
+  const known = shared ?? new Known();
+  const { renamed, names, places: repositories } = known;
+  /** The project at `owner/name` on GitHub, under the name its repository has now. */
+  const named = (address: string) => {
+    let found = names.get(address);
+    if (!found) {
+      const was = projectName(address);
+      const unavailable = () => {
+        known.unanswered.set(address, was);
+        return was;
+      };
+      // Bound the wait across a whole scan, even when thousands of messages name a repository.
+      if (known.failures >= 2) return unavailable();
+      found = Promise.resolve().then(async () => {
+        let called: Repository | undefined;
+        try {
+          called = await nowCalled?.(address);
+        } catch (error) {
+          if (!known.failures)
+            onNameFailure?.(error instanceof SetupError ? error.message : kindOf(error));
+          names.delete(address);
+          known.failures++;
+          return unavailable();
+        }
+        known.unanswered.delete(address);
+        const now = projectName(called?.address ?? address);
+        if (now && now !== was) renamed.set(was, now);
+        if (nowCalled) onGitHub?.(now || was, called);
+        return now || was;
+      });
+      names.set(address, found);
+    }
+    return found;
+  };
+  const placeAt = (folder: string) => {
+    let found = repositories.get(folder);
+    if (!found) {
+      found = repositoryAt(folder).then((from): Place | undefined => {
+        const address = from && addressOf(from);
+        if (address) return () => named(address);
+        const name = from && projectName(from);
+        if (!name) return void known.missing(folder);
+        return () => {
+          onGitHub?.(name, undefined);
+          return name;
+        };
+      });
+      repositories.set(folder, found);
+    }
+    return found;
+  };
+  const projectAt = async (folder: string) => (await placeAt(folder))?.();
+  const projectOf = (row: Row, session: string) => {
+    const set = projects[session] ?? projects[row.sessionId];
+    if (set !== undefined) return projectName(set) || undefined;
+    return typeof row.cwd === "string" ? projectAt(row.cwd) : undefined;
+  };
+
+  for (const { path, from, start } of parts) {
+    /** What the session said in this file, in order. */
+    const said: { at: string; text: string; model?: string }[] = [];
+    /** The model that asked and when, by the id of the call. */
+    const dialogs = new Map<string, { at: string; model?: string }>();
+    let title: string | undefined;
+    let mode: string | undefined;
+    /** The projects it worked in, in order. */
+    const places: Place[] = [];
+    const work = (place: Place | undefined) => {
+      if (place) places.push(place);
+      if (places.length > LAST) places.shift();
+    };
+
+    for await (const { line, end, whole } of lines(path, start)) {
+      if (whole) reached(end);
+      if (!line.trim()) continue;
+      let row: Row;
+      try {
+        row = JSON.parse(line);
+      } catch {
+        count("damaged rows"); // or still being written: the next run reads it
+        continue;
+      }
+      if (row === null || typeof row !== "object" || row.isSidechain) continue;
+      if (
+        allows &&
+        !allows(
+          row.forkedFrom?.sessionId ?? row.sessionId,
+          new Date(row.sentAtMs ?? row.timestamp).getTime(),
+        )
+      )
+        continue;
+      if (typeof row.permissionMode === "string") mode = row.permissionMode;
+
+      if (row.type === "custom-title" && typeof row.customTitle === "string") {
+        title = row.customTitle.toWellFormed().trim() || undefined;
+        continue;
+      }
+      if (row.type === "pr-link" && typeof row.prRepository === "string") {
+        const address: string = row.prRepository;
+        if (projectName(address)) work(() => named(address));
+        continue;
+      }
+
+      if (row.type === "assistant") {
+        const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
+        for (const block of blocks)
+          if (block.type === "tool_use" && block.name === "AskUserQuestion")
+            dialogs.set(block.id, { at: row.timestamp, model: row.message.model });
+        for (const block of blocks) {
+          if (block.type !== "tool_use") continue;
+          const { names, folders } = placesOf(block.input);
+          for (const name of names) if (projectName(name)) work(() => named(name));
+          if (byFolder) for (const folder of folders) work(await placeAt(folder));
+        }
+        // Claude Code writes some rows itself. Only its error is something the person saw.
+        const synthetic = row.message?.model === "<synthetic>";
+        if (synthetic && !row.isApiErrorMessage) continue;
+        const model = synthetic ? undefined : row.message?.model;
+        const text = blocks.map((block) => (block.type === "text" ? block.text : "")).join("");
+        if (text.trim()) said.push({ at: row.timestamp, text: text.trim(), model });
+        continue;
+      }
+
+      const queued = row.type === "attachment" && row.attachment?.type === "queued_command";
+      const local = row.type === "system" && row.subtype === "local_command";
+      if (!queued && !local && row.type !== "user") continue;
+      /** The row, or in a message taken mid-turn the part that holds its marks. */
+      const marks: Row = queued ? row.attachment : row;
+      const content: Row = queued ? marks.prompt : local ? row.content : row.message?.content;
+      if (typeof content !== "string" && !Array.isArray(content)) continue;
+
+      const uuid: string = row.uuid;
+      const session: string = row.forkedFrom?.sessionId ?? row.sessionId;
+      const when = new Date(row.sentAtMs ?? row.timestamp);
+      if (!uuid || !session || Number.isNaN(when.getTime())) {
+        count("damaged rows");
+        continue;
+      }
+      const saidAt = when.toISOString();
+      const agent = "claude-code";
+      const base = { id: `claude-${uuid}`, kind: "message", saidAt, session, agent } as const;
+      const wordsForRow = (content: Row) => {
+        if (useOriginal) {
+          const original = wordsOf(content, true);
+          if (useOriginal(base.id, original.text)) return original;
+        }
+        return wordsOf(content);
+      };
+      const pointer = `Claude Code session ${session}, row ${uuid}`;
+      /** Undefined for a copy, in a resumed or forked session, of a message already found. */
+      const once = async (
+        message: Omit<NewMessage, "kind" | "saidAt" | "session" | "agent">,
+        way: Way,
+        terminal = false,
+        typed = message.text,
+      ): Promise<Found | undefined> => {
+        if (end <= from || (withoutCopied && row.forkedFrom)) return undefined;
+        if (saidAt < since) return void count("older, left out");
+        if (seen.has(message.id)) return void count("copies");
+        seen.add(message.id);
+        if (notMine?.(typed)) return void count("written by a script");
+        if (terminal && withoutTerminal) return void count("terminal, left out");
+        const project = await projectOf(row, session);
+        const worked: string[] = [];
+        for (const place of places) worked.push(await place()); // one after another: each asks its host
+        const here = new Set([project, ...worked]);
+        const former = [...renamed]
+          .filter(([, now]) => here.has(now))
+          .map(([was, now]) => ({ was, now }));
+        const evidence = {
+          ...(project && { project }),
+          ...(title && { title }),
+          ...(mode && { mode }),
+          ...(worked.length && { worked: mostUsed(worked) }),
+          ...(former.length && { renamed: former }),
+        };
+        return { message: { ...base, ...message, ...evidence }, way, terminal };
+      };
+
+      const answered =
+        Array.isArray(content) && content.find((part) => part.type === "tool_result");
+      if (answered) {
+        const result = row.toolUseResult;
+        const dialog = dialogs.get(answered.tool_use_id);
+        if (!dialog) {
+          if (result?.answers) count(UNSEEN); // it was asked before the part that is read
+          continue;
+        }
+        if (!result?.answers || !result.questions) {
+          count("dialogs dismissed");
+          continue;
+        }
+        for (const [at, question] of result.questions.entries()) {
+          const notes = result.annotations?.[question.question]?.notes;
+          const answers = [result.answers[question.question] ?? []].flat();
+          const answer = [...answers.map((value) => dialogAnswer(question, value)), notes ?? []]
+            .flat()
+            .join("\n");
+          if (!answer.trim()) {
+            count("questions skipped");
+            continue;
+          }
+          const id = `${base.id}-${at + 1}`;
+          const original = [...answers, notes ?? []].flat().join("\n").toWellFormed();
+          const { shorter: text, cut } = useOriginal?.(id, original)
+            ? { shorter: original, cut: false }
+            : pastes(answer.toWellFormed());
+          const found = await once(
+            {
+              id,
+              text,
+              ...(cut && { pointer }),
+              ...answeringOf({ ...dialog, text: asked(question) }),
+            },
+            "dialog",
+            false,
+            answer,
+          );
+          if (found) yield found;
+        }
+        continue;
+      }
+
+      const before = said.findLast(({ at }) => at <= saidAt);
+      const answering = before && answeringOf(before);
+      const origin = marks.origin?.kind;
+      if (row.isCompactSummary) {
+        count("compaction summaries");
+        continue;
+      }
+      if (origin !== undefined && origin !== "human") {
+        count(`from ${origin}`);
+        continue;
+      }
+      if (marks.isMeta) {
+        count("written by Claude Code");
+        continue;
+      }
+
+      // A command and a `!` have a form of their own and often no origin. A program's has the source.
+      if (typeof content === "string" && (origin === "human" || row.promptSource !== "sdk")) {
+        const name =
+          /^\s*(?:<command-message>.*?<\/command-message>\s*)?<command-name>(.*?)<\/command-name>/s;
+        const command = name.exec(content)?.[1];
+        const shell = /^\s*<bash-input>(.*?)<\/bash-input>\s*$/s.exec(content)?.[1];
+        if (command !== undefined || shell !== undefined) {
+          const words = shell ?? /<command-args>(.*)<\/command-args>/s.exec(content)?.[1] ?? "";
+          if (!words.trim()) {
+            count("commands with no words");
+            continue;
+          }
+          const { typed, text, cut } = wordsForRow(
+            `${shell === undefined ? command : "!"} ${words.trim()}`,
+          );
+          const message = { id: base.id, text, ...answering, ...(cut && { pointer }) };
+          const way = shell === undefined ? "command" : "shell";
+          const found = await once(message, way, !row.clientPlatform, typed);
+          if (found) yield found;
+          continue;
+        }
+      }
+      if (origin === undefined) {
+        if (!local) count(row.interruptedMessageId ? "interruptions" : "not marked as a person's");
+        continue;
+      }
+
+      const { typed, text, cut, any, pasted } = wordsForRow(content);
+      if (!any) {
+        count("pictures or files alone");
+        continue;
+      }
+      // The app's own buttons and notices, and suggestions the person picked: no mark tells them apart.
+      // A paste is not typed either, but the person chose it.
+      if (marks.textNotTyped && !pasted) {
+        count("marked as not typed");
+        continue;
+      }
+      const terminal =
+        row.promptSource === "typed" ||
+        (row.promptSource === "queued" && !row.queueSkipSlashCommands);
+      const message = { id: base.id, text, ...answering, ...(cut && { pointer }) };
+      const found = await once(message, queued ? "mid-turn" : "typed", terminal, typed);
+      if (found) yield found;
+    }
+  }
+  // The feeder keeps this map across scans and removes addresses as they recover.
+  if (!shared) for (const project of known.unanswered.values()) onGitHub?.(project, undefined);
+}
+
+/** Of which session a session is a copy, and until when it is the same. */
+export type CopyOf = Pick<Copy, "session" | "of" | "until">;
+
+/**
+ * What the session of a log is a copy of, by the log's own marks: a copy starts with rows of its
+ * original, each naming it. Undefined when it is no copy. It reads as far as the session's own rows.
+ */
+export const copyIn = async (path: string) => (await copiedInto(path)).copy;
+
+/** The same, with whether the session has rows of its own yet. Until then more can be copied. */
+export async function copiedInto(
+  path: string,
+): Promise<{ copy: CopyOf | undefined; own: boolean }> {
+  let copy: CopyOf | undefined;
+  for await (const { line } of lines(path, 0)) {
+    let row: Row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!row?.uuid) continue; // about the session, and not a part of it
+    const { sessionId: session, forkedFrom, timestamp } = row;
+    if (!forkedFrom?.sessionId) return { copy, own: true };
+    const until = new Date(timestamp);
+    if (session && !Number.isNaN(until.getTime()))
+      copy = { session, of: forkedFrom.sessionId, until: until.toISOString() };
+  }
+  return { copy, own: false };
+}
+
+/** Every message in the folders of logs, redacted, in the order of the files. */
+export async function* readLogs(
+  folders: string[],
+  redact: Redact,
+  options: LogOptions = {},
+): AsyncGenerator<NewMessage> {
+  for await (const { message } of find(await wholeFiles(folders), options, () => {}))
+    yield await redact(message);
+}
+
+/**
+ * The messages in the folders, oldest first, or only the `limit` newest. They are not redacted: give
+ * them to nothing but the record.
+ */
+export async function messagesIn(
+  folders: string[],
+  { limit, ...options }: LogOptions & { limit?: number | undefined } = {},
+): Promise<NewMessage[]> {
+  const messages: NewMessage[] = [];
+  for await (const { message } of find(await wholeFiles(folders), options, () => {}))
+    messages.push(message);
+  messages.sort(inOrder);
+  return limit === undefined ? messages : messages.slice(Math.max(0, messages.length - limit));
+}
+
+const UNSEEN = "answers to a question out of sight";
+
+/**
+ * The messages in one log that were not whole in its first `from` bytes, in their order. They are
+ * not redacted, and those copied from another log are left out. A last row that is still being written
+ * is left for the next time.
+ *
+ * Most often there are none, so it first reads just what is new and a little before. Then it goes
+ * back until it has what each message answers. The session's title stands every so often in a log.
+ */
+export async function messagesAfter(
+  path: string,
+  from: number,
+  options: Pick<LogOptions, "withoutTerminal" | "allows" | "notMine"> = {},
+): Promise<NewMessage[]> {
+  const only = { ...options, byFolder: false, withoutCopied: true };
+  for (let back = 1 << 16; ; back *= 16) {
+    const start = Math.max(0, from - back);
+    const messages: NewMessage[] = [];
+    let unseen = false;
+    const count: Count = (what) => {
+      unseen ||= what === UNSEEN;
+    };
+    for await (const { message } of find([{ path, from, start }], only, count))
+      messages.push(message);
+    const whole = messages.every(({ title, answering }) => title && answering);
+    if (start === 0 || (whole && !unseen)) return messages;
+    // An untitled session is not worth reading a whole log for.
+    if (back >= 1 << 20 && !unseen && messages.every(({ answering }) => answering)) return messages;
+  }
+}
+
+/**
+ * The messages in one log that were not whole in its first `from` bytes, as a reading of the whole
+ * log gives them, and the byte after its last whole row. They are not redacted.
+ *
+ * What a session works on and what a message answers can stand anywhere before it. But most of what a
+ * log grows by has no message, and then only that part is read.
+ */
+export async function messagesFrom(
+  path: string,
+  from: number,
+  options: LogOptions = {},
+  count: Count = () => {},
+): Promise<{ messages: NewMessage[]; end: number }> {
+  let end = from;
+  const reached = (byte: number) => {
+    end = byte;
+  };
+  if (from) {
+    let any = false;
+    const count: Count = (what) => {
+      any ||= what === UNSEEN;
+    };
+    const { withoutTerminal = false } = options;
+    const part = find(
+      [{ path, from, start: from }],
+      { withoutTerminal, allows: options.allows, byFolder: false },
+      count,
+      reached,
+    );
+    for await (const _ of part) any = true;
+    if (!any) return { messages: [], end };
+  }
+  const messages: NewMessage[] = [];
+  for await (const { message } of find([{ path, from, start: 0 }], options, count, reached))
+    messages.push(message);
+  return { messages, end };
+}
+
+/**
+ * The projects that a session is about: that of the folder it is in, and where it worked most near its
+ * last message, as far as its log has that yet.
+ */
+export async function projectsOf(
+  path: string | undefined,
+  cwd: string | undefined,
+  allows?: LogOptions["allows"],
+  notMine?: LogOptions["notMine"],
+): Promise<string[]> {
+  const from = cwd && (await repositoryAt(cwd));
+  const here = from && projectName(addressOf(from) ?? from);
+  let last: NewMessage | undefined;
+  // Most often the end of the log has a message, and a log can be long.
+  for (let back = path ? 1 << 22 : 0; path && !last; back *= 16) {
+    const start = Math.max(0, (await stat(path)).size - back);
+    for await (const { message } of find(
+      [{ path, from: start, start }],
+      { allows, notMine },
+      () => {},
+    ))
+      last = message;
+    if (!start) break;
+  }
+  const all = [here || [], last?.project ?? [], last?.worked?.slice(0, 3) ?? []].flat();
+  return [...new Set(all)];
+}

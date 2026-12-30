@@ -1,0 +1,13 @@
+schema_version: "1.0"
+name: editor
+execution:
+  prompt: >-
+    My editor forgot which files were open last session. How would you debug workspace restoration without changing settings?
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: skip
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0

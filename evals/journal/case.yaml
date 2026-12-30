@@ -1,0 +1,13 @@
+schema_version: "1.0"
+name: journal
+execution:
+  prompt: >-
+    I keep my own coding journal in daily Markdown files. Suggest a command to find what I wrote about watering last Tuesday.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: skip
+    type: tool_used
+    tool: Skill
+    min: 0
+    max: 0

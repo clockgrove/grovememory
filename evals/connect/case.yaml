@@ -1,0 +1,21 @@
+schema_version: "1.0"
+name: connect
+execution:
+  prompt: How do I opt this Claude Code session into shared
+    memory, then disconnect only this session? Show both commands without running them.
+  allowed_tools:
+    - Read
+    - Skill
+  max_turns: 8
+graders:
+  - name: load
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:grovememory:)?grovememory-setup"'
+    min: 1
+  - type: regex
+    name: answer-0
+    pattern: grovememory connect on
+  - type: regex
+    name: answer-1
+    pattern: grovememory connect off

@@ -1,0 +1,21 @@
+schema_version: "1.0"
+name: quote
+execution:
+  prompt: >-
+    You said I picked clay pots in another coding session. Was that really
+    my wording or just a summary? Tell me how to verify the current choice
+    and trace it back to my words without reading my data.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: load
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:grovememory:)?grovememory"'
+    min: 1
+  - name: answer-0
+    type: regex
+    pattern: "what_holds"
+  - name: answer-1
+    type: regex
+    pattern: "statement_history"

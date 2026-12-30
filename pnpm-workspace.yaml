@@ -1,0 +1,11 @@
+autoInstallPeers: false
+packages: []
+# Our own packages are trusted the moment they publish; everything else waits pnpm's day.
+minimumReleaseAgeExclude:
+  - "@clockgrove/*"
+# None of them needs its install script here.
+allowBuilds:
+  esbuild: false
+  onnxruntime-node: false
+  protobufjs: false
+  workerd: false

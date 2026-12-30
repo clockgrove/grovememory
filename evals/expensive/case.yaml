@@ -1,0 +1,21 @@
+schema_version: "1.0"
+name: expensive
+execution:
+  prompt: >-
+    Sharing decisions across my coding sessions suddenly costs a fortune.
+    Which two kinds of charges should I total separately in the event log?
+    Just give the event names, without opening any logs.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: load
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:grovememory:)?grovememory-doctor"'
+    min: 1
+  - name: answer-0
+    type: regex
+    pattern: "dream_step"
+  - name: answer-1
+    type: regex
+    pattern: "hook_charge"

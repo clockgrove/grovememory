@@ -1,0 +1,17 @@
+schema_version: "1.0"
+name: disconnect
+execution:
+  prompt: >-
+    Please stop telling just this coding session what I decided in the others.
+    What should I type here? Leave the other sessions alone and run nothing.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: load
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:grovememory:)?grovememory-setup"'
+    min: 1
+  - name: answer-0
+    type: regex
+    pattern: "grovememory connect off"

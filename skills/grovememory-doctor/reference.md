@@ -1,0 +1,10 @@
+# Trace one symptom
+
+Run `grovememory setup --check` for prerequisites, provider, logs, models, hook and service. A missing executable calls for installation. Repair a failed prerequisite and repeat `grovememory setup` interactively when needed. A refused provider key needs private replacement, exhausted credit needs the owner's decision.
+
+Inspect only the relevant UTC window in `$GROVEMEMORY_USAGE_DIR/events/YYYY-MM-DD/<source>.ndjson` (default base `~/.grovememory/usage`). Filter locally by source, time and kind. Correlate ids privately. For `failure` check where and why, then look for success of the same work by that source. No events can also mean tracking was disabled.
+
+- **Forgot.** Check feeder `message_in`, then `judged`, `decision_ended` and `health` for pending work. Missing capture calls for checking log selection and service. Let pending work finish. Compare `told` with `served` and `searched`. A short hook list or a search miss calls for every page of `grovememory session what_holds` in the correct project.
+- **Wrong.** Check `correction` and `decision_ended`. If necessary inspect just the disputed id with `grovememory session statement_history '{"id":"decision-id"}'`. Distinguish an old hit or session note from the current decision. Refresh the view or ask the owner to correct the decision on the page or state the change. Never overwrite the record.
+- **Silent.** Check `grovememory connect` privately, global and session switches, then `grovememory service status`. With consent use `grovememory connect on` in the intended session or `grovememory service start` for a stopped feeder. Check hook `health` on a prompt. The first look sets a baseline. Verify `told` after a new message in a different session.
+- **Cost.** Group feeder `dream_step` and hook `hook_charge` by UTC day and step. Check failures including hook_spending before trusting totals. Inspect only the limit and history cutoff in the settings folder's feeder.json. Agree a lower positive daily limit or later cutoff with the owner and rerun `grovememory setup` after changing them. Compare the next day's charges. Briefs and note redaction are outside these totals.
