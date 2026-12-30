@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { connect } from "../src/connect.ts";
-import { copyIn, find, messagesAfter, messagesIn } from "../src/logs.ts";
+import { copyIn, find, messagesAfter, messagesIn, projectsOf } from "../src/logs.ts";
 import { saveMessages } from "../src/save-logs.ts";
 import { createSaver } from "../src/saving.ts";
 import { feedRun } from "./helpers/feed.ts";
@@ -62,6 +62,20 @@ test("Copilot preserves projects in either order across folder changes", async (
       ["Pick.", "orchard"],
     ]);
   }
+});
+
+test("Copilot keeps the fork project when a tail read misses a folder change", async (t) => {
+  const { home, path, append } = await fixture(t);
+  const garden = join(home, "garden");
+  const orchard = join(home, "orchard");
+  for (const cwd of [garden, orchard]) execFileSync("git", ["init", "-q", cwd]);
+  const copies =
+    row(1, "session.context_changed", { cwd: orchard }) +
+    row(2, "assistant.message", { content: "x".repeat(1 << 22) }) +
+    typed(3, "Water.");
+  await append("tree", start(0, "tree", garden) + copies);
+  await append("leaf", start(4, "leaf", orchard) + copies + fork(5, "tree", "leaf"));
+  assert.deepEqual(await projectsOf(path("leaf"), orchard), ["orchard"]);
 });
 
 test("Copilot skips outgoing notices newer than the fork start", async (t) => {

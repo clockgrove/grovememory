@@ -647,6 +647,7 @@ async function* rows(
   let reader = start ? await readerAt(path) : undefined;
   let firstPrompt = !start;
   const segment: { row: Row; end: number; reader: CopilotLog; initial: boolean }[] = [];
+  let sawSegmentStart = start === 0;
   let local = false;
   let older = false;
   let complete = from;
@@ -691,6 +692,7 @@ async function* rows(
         } else count("damaged rows");
         // A copied context change belongs only to the segment it came from.
         reader.changedCwd = undefined;
+        sawSegmentStart = true;
         segment.length = 0;
         older = false;
         continue;
@@ -705,7 +707,12 @@ async function* rows(
         const translated = reader.row(row, offset);
         if (translated) {
           older ||= time < reader.started;
-          segment.push({ row: translated, end, reader, initial: reader.changedCwd === undefined });
+          segment.push({
+            row: translated,
+            end,
+            reader,
+            initial: sawSegmentStart && reader.changedCwd === undefined,
+          });
         }
         continue;
       }
