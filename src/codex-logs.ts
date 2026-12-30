@@ -11,6 +11,9 @@ function textOf(item: Row, type: string, separator = ""): string | undefined {
   if (blocks.length) return blocks.map((block: Row) => block.text).join(separator);
 }
 
+const initOpening =
+  "Generate a file named AGENTS.md that serves as a contributor guide for this repository.";
+
 /** A recognized prompt can have images alone. Never use user-role response items,
  * which also carry injected instructions. */
 export function codexPrompt(payload: Row) {
@@ -125,10 +128,14 @@ export class CodexLog {
     const migrated = prompt.id && /^item-\d+$/.test(prompt.id);
     const legacyId = !prompt.id || migrated ? this.legacyId(this.session, timestamp) : undefined;
     if (!allowed()) return;
+    const skipped =
+      (prompt.id && payload.thread_id != null && payload.thread_id !== session) ||
+      prompt.text.startsWith(initOpening);
     const reply = this.#reply;
     // Consecutive legacy prompts answer the same last reply.
-    if (prompt.id) this.#reply = undefined;
+    if (prompt.id || skipped) this.#reply = undefined;
     this.#items = false;
+    if (skipped) return;
     return {
       timestamp,
       sessionId: this.session,

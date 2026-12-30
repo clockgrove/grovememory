@@ -67,11 +67,17 @@ const turn = (turn_trigger = "user") => ({
     turn_attribution: { ...start.payload.turn_attribution, turn_trigger },
   },
 });
-const item = (id: string, text: string, timestamp = "2026-12-30T08:25:00.000Z") => ({
+const item = (
+  id: string,
+  text: string,
+  timestamp = "2026-12-30T08:25:00.000Z",
+  thread_id = meta.payload.id,
+) => ({
   ...prompt,
   timestamp,
   payload: {
     ...prompt.payload,
+    thread_id,
     item: { ...prompt.payload.item, id, content: [{ type: "text", text, text_elements: [] }] },
   },
 });
@@ -153,7 +159,7 @@ test("identity follows item ids across rereads, resume and forks", async (t) => 
         history_base: { thread_id: meta.payload.id },
       }),
       turn(),
-      item("forked", "Keep them.", "2026-12-30T08:26:00.000Z"),
+      item("forked", "Keep them.", "2026-12-30T08:26:00.000Z", "fork"),
     ),
   );
   assert.deepEqual(await ids(), [first, "codex-again", "codex-forked"]);
@@ -401,7 +407,11 @@ test("migrated numbered items are local to a session and match saved older ids",
   await write(heading(), turn(), item("item-1", "Leave the plum trees.", prompt.timestamp));
   await writeFile(
     join(day, "rollout-other.jsonl"),
-    jsonl(heading({ id: "other", session_id: "other" }), turn(), item("item-1", "Keep the pears.")),
+    jsonl(
+      heading({ id: "other", session_id: "other" }),
+      turn(),
+      item("item-1", "Keep the pears.", undefined, "other"),
+    ),
   );
   assert.deepEqual(
     (await read()).map((m) => m.id),
