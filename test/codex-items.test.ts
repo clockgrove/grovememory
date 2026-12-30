@@ -297,14 +297,18 @@ test("consecutive older prompts still answer the same question", async (t) => {
   await write(
     heading(),
     turn(),
-    older("Check the pears."),
+    { ...older("Check the pears."), timestamp: start.timestamp },
     older("Prune them?", "agent_message"),
-    older("Yes."),
-    older("And the plums."),
+    { ...older("Yes."), timestamp: "2026-12-30T08:25:00.000Z" },
+    { ...older("And the plums."), timestamp: "2026-12-30T08:25:01.000Z" },
   );
   assert.deepEqual(
-    (await read()).map((m) => m.answering),
-    [undefined, "Prune them?", "Prune them?"],
+    (await read()).map((m) => [m.text, m.answering]),
+    [
+      ["Check the pears.", undefined],
+      ["Yes.", "Prune them?"],
+      ["And the plums.", "Prune them?"],
+    ],
   );
 });
 
