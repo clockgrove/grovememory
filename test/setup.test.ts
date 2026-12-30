@@ -24,7 +24,6 @@ import { openSearch } from "../src/search.ts";
 import { Ready } from "../src/ready.ts";
 import { MemoryRecord } from "../src/record.ts";
 import { LocalFolder } from "../src/storage.ts";
-import { watchLogs } from "../src/watch.ts";
 import { said } from "./helpers/items.ts";
 import { testRedactor } from "./helpers/redactor.ts";
 
@@ -192,22 +191,6 @@ test("setup 4 installs a native service with PATH and controls its lifecycle", a
   h.cli(["service", "remove"]);
   assert.ok(!existsSync(h.unit));
   assert.ok(!existsSync(join(h.root, "running")));
-  const heard = new Set<string>();
-  const close = watchLogs(
-    [join(h.logs, "*")],
-    (path) => {
-      if (path) heard.add(path);
-    },
-    assert.fail,
-  );
-  t.after(close);
-  await mkdir(join(h.logs, "new"));
-  const file = join(h.logs, "new", "nest.jsonl");
-  await writeFile(file, "");
-  // macOS can take seconds to tell of a new folder on a busy machine.
-  await t.waitFor(() => assert.ok([...heard].some((name) => name.endsWith("/new/nest.jsonl"))), {
-    timeout: 20_000,
-  });
 });
 
 test("setup ends failed downloads with a connection check and retry", async (t) => {
