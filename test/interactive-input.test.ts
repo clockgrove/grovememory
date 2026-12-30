@@ -55,7 +55,7 @@ const codex = {
   type: "session_meta",
   payload: { id: "garden", source: "cli", timestamp: time(0) },
 };
-const event = (payload: object) => ({ type: "event_msg", payload });
+const event = <T extends object>(payload: T) => ({ type: "event_msg", payload });
 const completed = (item: object, thread_id = "garden") =>
   event({ type: "item_completed", thread_id, item });
 const instructions = "Check the seed spacing.";
