@@ -42,6 +42,11 @@ export class CodexLog {
   readonly #began: number;
   #copied = false;
   #automated = false;
+  readonly history?: { rollout: string; end: number };
+
+  get lastReply() {
+    return this.#reply;
+  }
   #turn = 0;
   #last = { timestamp: undefined as unknown, count: 0 };
   #reply: { at: string; text: string; model: string | undefined } | undefined;
@@ -62,6 +67,13 @@ export class CodexLog {
         meta.thread_source === "tui_side_chat")
     ) {
       this.session = meta.id;
+      const base = meta.history_base;
+      if (
+        typeof base?.thread_id === "string" &&
+        Number.isSafeInteger(base.end_byte_offset) &&
+        base.end_byte_offset > 0
+      )
+        this.history = { rollout: base.thread_id, end: base.end_byte_offset };
       this.cwd = meta.cwd;
     }
   }

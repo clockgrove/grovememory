@@ -31,7 +31,8 @@ const textOf = (path: string) =>
   });
 
 /** Whether it can be the name of a file. An id from a log can be anything. */
-export const isSessionId = (text: string) => /^[A-Za-z0-9][\w-]*$/.test(text);
+export const isSessionId = (text: unknown): text is string =>
+  typeof text === "string" && /^[A-Za-z0-9][\w-]*$/.test(text);
 
 async function put(folder: string, session: string, text: string) {
   if (!isSessionId(session)) throw new Error("That is no id of a session.");
@@ -91,7 +92,12 @@ async function names(settings: string, folder: string) {
 export async function pruneOrigins(settings: string, logs: string[]) {
   const origins = await names(settings, "origins");
   if (!origins.length) return;
-  const live = new Set(logs.map((path) => basename(path, ".jsonl")));
+  const { sessionOfLog } = await import("./logs.ts");
+  const live = new Set<string>();
+  for (const path of logs) {
+    const id = await sessionOfLog(path);
+    if (id) live.add(id);
+  }
   const folder = join(settings, "origins");
   const parents = new Map<string, string>();
   for (const session of origins.filter(isSessionId)) {
@@ -119,16 +125,22 @@ export async function pruneOrigins(settings: string, logs: string[]) {
 }
 
 /** The original session, when this one is a copy. */
-async function originOf(settings: string, session: string, log?: string) {
+async function originOf(
+  settings: string,
+  session: string,
+  log?: () => Promise<string | undefined>,
+) {
   const folder = join(settings, "origins");
   const kept = await textOf(join(folder, session));
   if (kept || !log) return kept;
+  const path = await log();
+  if (!path) return;
   const { copyIn } = await import("./logs.ts");
-  const copy = await copyIn(log).catch((error) => {
+  const copy = await copyIn(path).catch((error) => {
     if (missing(error)) return undefined; // Claude Code has not written it yet
     throw error;
   });
-  const origin = copy?.of;
+  const origin = copy?.session === session && copy.of;
   if (!origin || !isSessionId(origin)) return undefined;
   await put(folder, session, origin);
   await utimes(folder, new Date(), new Date());
@@ -140,16 +152,41 @@ async function originOf(settings: string, session: string, log?: string) {
  */
 export async function isConnected(
   settings: string,
-  { session_id, transcript_path }: Pick<HookInput, "session_id" | "transcript_path">,
+  {
+    session_id,
+    transcript_path,
+    copilot,
+  }: Pick<HookInput, "session_id" | "transcript_path" | "copilot">,
+  folders?: string[],
 ): Promise<boolean> {
+  const log = async (session: string) => {
+    if (copilot) {
+      const { liveLogs } = await import("./logs.ts");
+      const roots = liveLogs(folders ?? []).roots;
+      for (const root of roots) {
+        if (basename(root) !== "session-state") continue;
+        const file = join(root, session, "events.jsonl");
+        if (
+          await access(file).then(
+            () => true,
+            () => false,
+          )
+        )
+          return file;
+      }
+    }
+    if (!transcript_path || session === session_id) return transcript_path;
+    const { parentLog } = await import("./logs.ts");
+    return parentLog(transcript_path, session);
+  };
   const seen = new Set<string>();
   for (let session = session_id; session && !seen.has(session); ) {
     seen.add(session);
     if (!isSessionId(session)) return false;
     const own = await textOf(join(settings, "sessions", session));
     if (own !== undefined) return own === "on";
-    const log = transcript_path && join(dirname(transcript_path), `${session}.jsonl`);
-    session = (await originOf(settings, session, log)) ?? "";
+    const current = session;
+    session = (await originOf(settings, session, () => log(current))) ?? "";
   }
   return false;
 }

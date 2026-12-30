@@ -291,7 +291,9 @@ async function prepare(
 ): Promise<News | undefined> {
   const { allows } = await switches(settings);
   const scripted = await notMine(settings);
-  const { copyIn, messagesAfter, pastes, projectsOf, scanLogs } = await import("./logs.ts");
+  const { copyIn, parentLog, messagesAfter, pastes, projectsOf, scanLogs } = await import(
+    "./logs.ts"
+  );
   const folder = join(settings, "looks");
   const file = join(folder, `${session}.json`);
   const write = async (next: Look) => {
@@ -323,8 +325,6 @@ async function prepare(
   // Bound the shared part at each fork, even when the parent never ran the hook.
   if (isStart && own && !last?.copyOf) {
     let copy = await copyIn(own);
-    const before = !last && copy ? await lookOf(folder, copy.of) : undefined;
-    if (before) last = { ...before, pending: undefined };
     const ancestors = new Map<string, string>();
     let cutoff = copy?.until;
     while (
@@ -336,14 +336,16 @@ async function prepare(
     ) {
       if (copy.until < cutoff) cutoff = copy.until;
       ancestors.set(copy.of, cutoff);
+      const before = !last ? await lookOf(folder, copy.of) : undefined;
+      if (before) last = { ...before, pending: undefined };
       if (before?.copyOf) {
         for (const [id, until] of Object.entries(before.copyOf))
           ancestors.set(id, until < cutoff ? until : cutoff);
         break;
       }
       const parent = copy.of;
-      const path = Object.keys(sizes).find((file) => basename(file) === `${parent}.jsonl`);
-      copy = path ? await copyIn(path) : undefined;
+      const path = await parentLog(own, parent, Object.keys(sizes));
+      copy = path && Object.hasOwn(sizes, path) ? await copyIn(path) : undefined;
     }
     if (ancestors.size) {
       last ??= { began: new Date().toISOString(), done: sizes, context: sizes, told: [] };
@@ -353,7 +355,8 @@ async function prepare(
   last ??= { began: new Date().toISOString(), done: sizes, context: sizes, told: [] };
   // Keep the start cursor for news arriving before Copilot accepts context.
   if (deferStart) {
-    await (await write({ ...last, startPending: true, versions: {} }))();
+    const versions = hook_event_name === "SessionStart" && last.copyOf ? last.versions : {};
+    await (await write({ ...last, startPending: true, versions }))();
     return undefined;
   }
   // What comes in the meantime is told once it is on again.
@@ -703,12 +706,12 @@ if (import.meta.main) {
     session = input.session_id;
     const { GROVEMEMORY_CONFIG_DIR: settings, GROVEMEMORY_DIR: record } = process.env;
     if (!settings) throw new SetupError("GROVEMEMORY_CONFIG_DIR is not set.");
-    if (input.agent_id || !(await isConnected(settings, input))) process.exit();
 
     const { values, positionals } = parseArgs({
       allowPositionals: true,
       options: { "without-terminal": { type: "boolean" } },
     });
+    if (input.agent_id || !(await isConnected(settings, input, positionals))) process.exit();
     /** Without what holds, a session still gets what is new. */
     const openHolding = async () => {
       if (!record) return undefined;
