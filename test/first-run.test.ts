@@ -23,11 +23,12 @@ test("setup reports each missing part once in an empty home", () => {
   assert.deepEqual(lines, [
     "Claude logs and Claude hook skipped (not detected).",
     "Codex logs and Codex hook skipped (not detected).",
+    "Copilot logs and Copilot hook skipped (not detected).",
     "Node 26+ OK",
     "git is missing or invalid, so see https://git-scm.com/downloads.",
     "gh is missing or invalid, so see https://cli.github.com/.",
     "Models key (0600) is missing.",
-    "Start Claude Code or Codex once to create session logs.",
+    "Start Claude Code, Codex or GitHub Copilot CLI once to create session logs.",
     "History has no start time or import choice.",
     "Daily spending limit is missing or invalid.",
     "Daily judging limit $0.50 OK",

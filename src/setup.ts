@@ -202,7 +202,7 @@ export async function setup(check: boolean, models = searchModels) {
     ["gh", gh, gh ? "" : installHint("gh", works)],
   ];
   if (gh) prerequisites.push(["gh sign-in", works("gh", "auth", "status"), "gh auth login"]);
-  const missingLogs = "Start Claude Code or Codex once to create session logs.";
+  const missingLogs = "Start Claude Code, Codex or GitHub Copilot CLI once to create session logs.";
   if (!check) {
     const blocked = prerequisites.filter(([, ready]) => !ready);
     for (const [name, , fix] of blocked) {
@@ -221,7 +221,7 @@ export async function setup(check: boolean, models = searchModels) {
   }
   for (const step of prerequisites) report(...step);
   for (const [name, value] of Object.entries(environment)) {
-    if (name === "CODEX_HOME" || name.endsWith("_DIR") || name.startsWith("GROVEINDEX_")) {
+    if (name.endsWith("_HOME") || name.endsWith("_DIR") || name.startsWith("GROVEINDEX_")) {
       if (!isAbsolute(value)) throw new Error("Set " + name + " to an absolute path.");
     }
   }

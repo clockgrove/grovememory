@@ -1,6 +1,6 @@
 # Trace one symptom
 
-Run `grovememory setup --check` for prerequisites, provider, logs, models, hook and service. In Codex check hook trust and `CODEX_THREAD_ID`. In Claude Code check `CLAUDE_CODE_SESSION_ID`. Run `grovememory connect` in the affected shell. A missing executable calls for installation. Repair a failed prerequisite and repeat `grovememory setup` interactively when needed. A refused provider key needs private replacement, exhausted credit needs the owner's decision.
+Run `grovememory setup --check` for prerequisites, provider, logs, models, hook and service. In Codex check hook trust and `CODEX_THREAD_ID`. In Copilot check `COPILOT_AGENT_SESSION_ID`. In Claude Code check `CLAUDE_CODE_SESSION_ID`. Run `grovememory connect` in the affected shell. A missing executable calls for installation. Repair a failed prerequisite and repeat `grovememory setup` interactively when needed. A refused provider key needs private replacement, exhausted credit needs the owner's decision.
 
 Inspect only the relevant UTC window in `$GROVEMEMORY_USAGE_DIR/events/YYYY-MM-DD/<source>.ndjson` (default base `~/.grovememory/usage`). Filter locally by source, time and kind. Correlate ids privately. For `failure` check where and why, then look for success of the same work by that source. No events can also mean tracking was disabled.
 

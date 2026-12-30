@@ -1,5 +1,5 @@
 /**
- * A hook for Claude Code and Codex: `node src/hook.ts [--without-terminal] [<folder of logs>...]`, with
+ * A hook for Claude Code, Codex and Copilot: `node src/hook.ts [--without-terminal] [<folder of logs>...]`, with
  * GROVEMEMORY_CONFIG_DIR set. It tells a connected session what the person sent to their other
  * sessions since it last looked, and at its start, with GROVEMEMORY_DIR set, what holds.
  *
@@ -11,7 +11,7 @@
  *
  * It runs for every event of every session, so all that is big is loaded only once it is needed.
  */
-import { afterTools } from "./agents.ts";
+import { afterTools, copilotEvents } from "./agents.ts";
 import { notMine } from "./not-mine.ts";
 import { bySaidAt } from "./order.ts";
 import { draftOf } from "./whole-file.ts";
@@ -43,6 +43,7 @@ export { isOff };
 export interface HookInput {
   session_id: string;
   hook_event_name: string;
+  copilot?: boolean;
   prompt?: string;
   /** Only in a subagent. */
   agent_id?: string;
@@ -59,6 +60,7 @@ type Places = Record<string, number>;
 interface Look {
   pending?: Record<string, string>;
   helpPending?: boolean;
+  startPending?: boolean;
   /** Nothing said before is told: a copy of it can turn up in a log that is new. */
   began: string;
   done: Places;
@@ -258,7 +260,15 @@ export async function look(
 }
 
 async function prepare(
-  { session_id: session, source, cwd, hook_event_name, prompt, transcript_path }: HookInput,
+  {
+    session_id: session,
+    copilot,
+    source,
+    cwd,
+    hook_event_name,
+    prompt,
+    transcript_path,
+  }: HookInput,
   folders: string[],
   settings: string,
   redactor: () => Promise<Redactor>,
@@ -287,16 +297,23 @@ async function prepare(
   };
 
   let last = await lookOf(folder, session);
+  const deferStart =
+    copilot && (hook_event_name === "SessionStart" || hook_event_name === "PreCompact");
+  if (copilot && afterTools(hook_event_name) && !last) return undefined;
+  if (last?.startPending && !deferStart) source = "startup";
   if (!allows(session)) {
     skipped();
     // A first look already owes instructions. Leave copy discovery until the session is on.
-    if (last && source !== undefined) await (await write({ ...last, helpPending: true }))();
+    if (last && deferStart) await (await write({ ...last, startPending: true, versions: {} }))();
+    else if (last && source !== undefined) await (await write({ ...last, helpPending: true }))();
     return undefined;
   }
   const { files, complete } = await scanLogs({ roots: folders });
   const sizes = await sizesOf(files);
-  const own = Object.keys(sizes).find(
-    (path) => path === transcript_path || basename(path) === `${session}.jsonl`,
+  const own = Object.keys(sizes).find((path) =>
+    copilot
+      ? path.endsWith(join("/", session, "events.jsonl"))
+      : path === transcript_path || basename(path) === `${session}.jsonl`,
   );
   const help = !last || last.helpPending || source !== undefined ? instructions : "";
   const isStart = !last || source !== undefined;
@@ -331,6 +348,11 @@ async function prepare(
     }
   }
   last ??= { began: new Date().toISOString(), done: sizes, context: sizes, told: [] };
+  // Keep the start cursor for news arriving before Copilot accepts context.
+  if (deferStart) {
+    await (await write({ ...last, startPending: true, versions: {} }))();
+    return undefined;
+  }
   // What comes in the meantime is told once it is on again.
   if (await isOff(settings)) {
     skipped();
@@ -381,6 +403,10 @@ async function prepare(
     // Read only the owed IDs from before the cursor. Other omissions may be intentional.
     if (backlog && backlog.from < from) await read(backlog.from, new Set(backlog.ids));
     if (size > from) await read(from);
+  }
+  // Copilot forks repeat the original event IDs under the fork's session ID.
+  if (copilot && own && [...found.values()].some((message) => message.agent === "copilot")) {
+    for (const { id } of await messagesAfter(own, 0, options)) found.delete(id);
   }
   if (found.size) for (const id of await erased()) found.delete(id);
   let messages = [...found.values()].sort(bySaidAt);
@@ -568,6 +594,7 @@ async function prepare(
     waiting: Object.keys(waiting).length ? waiting : undefined,
     pending: Object.keys(pending).length ? pending : undefined,
     helpPending: undefined,
+    startPending: undefined,
     done: positions,
     context,
     told: [...told, ...ids],
@@ -636,13 +663,36 @@ const localRedactor = async () =>
 /** How long a session waits for what holds, when it is not ready and the record is read for it. */
 const LONGEST = 5_000;
 
+function copilotInput(
+  {
+    sessionId,
+    agentId,
+    cwd,
+    prompt,
+  }: { sessionId: string; agentId?: string; cwd?: string; prompt?: string },
+  event: string,
+): HookInput {
+  const name = copilotEvents.get(event);
+  if (!name) throw new SetupError("Unknown Copilot hook event.");
+  return {
+    session_id: sessionId,
+    agent_id: agentId,
+    hook_event_name: name,
+    cwd,
+    prompt,
+    copilot: true,
+  };
+}
+
 if (import.meta.main) {
   let session: string | undefined;
   const did: NewEvent[] = [];
   const fail = (error: unknown) =>
     did.push({ kind: "failure", where: "hook", why: kindOf(error), ...(session && { session }) });
   try {
-    const input = JSON.parse(await text(process.stdin)) as HookInput;
+    const raw = JSON.parse(await text(process.stdin));
+    const event = process.env.GROVEMEMORY_COPILOT_EVENT;
+    const input: HookInput = event ? copilotInput(raw, event) : raw;
     if (process.env.GROVEMEMORY_MANAGED === "1") {
       const { alreadyHandled } = await import("./claude-hooks.ts");
       if (alreadyHandled(input, false)) process.exit();
@@ -705,8 +755,9 @@ if (import.meta.main) {
           ? Promise.resolve()
           : new Promise<void>((resolve, reject) => {
               const hookSpecificOutput = { hookEventName: on, additionalContext };
-              process.stdout.write(JSON.stringify({ hookSpecificOutput }), (error) =>
-                error ? reject(error) : resolve(),
+              process.stdout.write(
+                JSON.stringify(event ? { additionalContext } : { hookSpecificOutput }),
+                (error) => (error ? reject(error) : resolve()),
               );
             }),
     );

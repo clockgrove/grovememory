@@ -1,0 +1,10 @@
+{
+  "name": "grovememory",
+  "version": "1.0.0",
+  "description": "Share decisions across connected sessions. Use grovememory-setup to get started.",
+  "author": { "name": "Clockgrove" },
+  "repository": "https://github.com/clockgrove/grovememory",
+  "license": "MIT",
+  "skills": "./skills/",
+  "hooks": {}
+}

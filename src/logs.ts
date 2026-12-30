@@ -155,7 +155,7 @@ export async function* assistantRows(path: string) {
 /** Batch commands take individual projects. The feeder and hook take roots of live logs. */
 export type LogFolders = string[] | { roots: string[] };
 
-/** Explicit project folders or parents replace both agents' defaults. */
+/** Explicit project folders or parents replace the agents' defaults. */
 export function liveLogs(given: string[]) {
   if (given.length) return { roots: [...new Set(given)] };
   const defaults = agents.map((agent) => agent.folder);
@@ -171,8 +171,20 @@ export const unavailableFolder = (error: unknown) =>
 const projectLogs = ["*.jsonl", "*/remote-control/*.jsonl"];
 // A root may itself be a project, so its children can also be session folders.
 export type LogLevel =
-  "projects" | "root" | "project" | "session" | "remote" | "sessions" | "year" | "month" | "day";
+  | "projects"
+  | "root"
+  | "project"
+  | "session"
+  | "remote"
+  | "sessions"
+  | "year"
+  | "month"
+  | "day"
+  | "session-state"
+  | "copilot";
 export function logChild(level: LogLevel, name: string) {
+  if (level === "session-state") return "copilot";
+  if (level === "copilot") return name === "events.jsonl" ? "log" : undefined;
   if (level === "sessions") return /^\d{4}$/.test(name) ? "year" : undefined;
   if (level === "year") return /^\d{2}$/.test(name) ? "month" : undefined;
   if (level === "month") return /^\d{2}$/.test(name) ? "day" : undefined;
@@ -243,8 +255,9 @@ export async function scanLogs(source: LogFolders, skippedRoot?: (folder: string
         continue;
       }
       const cwd = await realpath(folder);
-      if (basename(folder) === "sessions") {
-        await scan(cwd, "sessions");
+      const level = basename(folder);
+      if (level === "sessions" || level === "session-state") {
+        await scan(cwd, level);
         watchingProjects = true;
       } else if (Array.isArray(source)) {
         let any = false;

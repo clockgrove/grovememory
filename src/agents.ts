@@ -1,8 +1,9 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CodexLog } from "./codex-logs.ts";
+import { CopilotLog } from "./copilot-logs.ts";
 
-type FirstRow = { type?: string; payload?: unknown } | null;
+type FirstRow = { data?: unknown; type?: string; payload?: unknown } | null;
 
 export interface Agent {
   shortName: string;
@@ -17,7 +18,7 @@ export interface Agent {
   afterTools: string;
   additionalContextLimit?: number;
   /** Return a translator for logs that need one. The original Claude rows pass through. */
-  reader: (first: FirstRow) => Pick<CodexLog, "row"> | undefined;
+  reader: (first: FirstRow) => Pick<CodexLog | CopilotLog, "row"> | undefined;
 }
 
 const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
@@ -64,7 +65,35 @@ const codex: Agent = {
   reader: (first) => (first?.type === "session_meta" ? new CodexLog(first.payload) : undefined),
 };
 
-export const agents = [claude, codex];
+export const copilotEvents = new Map([
+  ["postToolUse", "PostToolUse"],
+  ["preCompact", "PreCompact"],
+  ["sessionStart", "SessionStart"],
+  ["userPromptSubmitted", "UserPromptSubmit"],
+]);
+
+const copilotHome = () => process.env.COPILOT_HOME || join(homedir(), ".copilot");
+const copilot: Agent = {
+  name: "GitHub Copilot CLI",
+  shortName: "Copilot",
+  binary: "copilot",
+  get folder() {
+    return join(copilotHome(), "session-state");
+  },
+  get root() {
+    return this.folder;
+  },
+  get file() {
+    return join(copilotHome(), "hooks", "grovememory.json");
+  },
+  label: "Copilot hooks/grovememory.json",
+  marker: "GROVEMEMORY_COPILOT_MANAGED=1 ",
+  session: "COPILOT_AGENT_SESSION_ID",
+  afterTools: "PostToolUse",
+  reader: (first) => (first?.type === "session.start" ? new CopilotLog(first.data) : undefined),
+};
+
+export const agents = [claude, codex, copilot];
 export function readerFor(first: FirstRow) {
   for (const agent of agents) {
     const reader = agent.reader(first);

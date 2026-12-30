@@ -31,6 +31,7 @@ The optional web app runs in your own Cloudflare account, on a phone or a comput
 | --- | --- | --- | --- |
 | Claude Code | Yes | Yes, with the [plugin](docs/hook.md) | Yes |
 | Codex | Yes | Yes, with the [managed hook](docs/hook.md) | Yes |
+| GitHub Copilot CLI | Yes | Yes, from the first prompt with the [managed hook](docs/hook.md) | Yes |
 | Any MCP client | | | Yes, over [stdio](docs/tools.md#direct-mcp-access) or [HTTP](docs/server.md) |
 
 ## How well it remembers
@@ -48,7 +49,7 @@ It is not first at everything. The full conversation is better at combining fact
 
 ## Quick start
 
-You need [Node.js 26, Claude Code or Codex, the GitHub CLI and a model key](#requirements). Install the CLI and run the guided setup in a terminal.
+You need [Node.js 26, Claude Code, Codex or GitHub Copilot CLI, the GitHub CLI and a model key](#requirements). Install the CLI and run the guided setup in a terminal.
 
 ```sh
 npm install -g @clockgrove/grovememory
@@ -56,6 +57,8 @@ grovememory setup
 ```
 
 Enter your provider key at the hidden prompt. Choose **now** to skip old messages, or preview the cost of importing history. Set a daily spending limit. Setup also shows the $0.50 daily allowance for judging. Setup downloads the search models, installs the hook and starts the background service.
+
+In **GitHub Copilot CLI**, ask Copilot to run `grovememory connect on` in its shell. The next prompt gets what holds. For the optional [skills](#agent-skills), run `copilot plugin install clockgrove/grovememory` in a terminal.
 
 In **Codex**, review and trust the GroveMemory hooks when prompted. Ask Codex to run `grovememory connect on` in its session shell. For the optional [skills](#agent-skills), run `codex plugin marketplace add clockgrove/grovememory` in a terminal, then install GroveMemory from the plugin directory.
 
@@ -72,7 +75,7 @@ In another project session, connect the same way for that agent. Ask "What did I
 
 **Good to know**
 
-- GroveMemory reads the Claude Code and Codex logs of **all projects on the computer**. Connecting a session decides who hears updates, not what is read.
+- GroveMemory reads the Claude Code, Codex and Copilot logs of **all projects on the computer**. Connecting a session decides who hears updates, not what is read.
 - [Hosted models see your text](#what-stays-private) after known secrets are removed, and private details can slip through.
 - Reading costs about [**$4.27 per 1,000 new messages**](#what-it-costs). The server is optional and adds about $61 to $166 a month.
 - One server serves one computer.
@@ -81,7 +84,7 @@ In another project session, connect the same way for that agent. Ask "What did I
 
 1. If you have a [server](docs/deploy.md#taking-it-all-down), run `grovememory take-down` before removing the local tools. Type the record bucket's name only to erase its contents. Revoke the index bucket token as directed. If you added the shared MCP tools, run `claude mcp remove --scope user grovememory`. To **keep reading locally**, unset `GROVEMEMORY_SERVER`, run `grovememory setup` and stop here.
 2. Run `grovememory uninstall`. Add `--delete-record` only to erase local items and [their copies](docs/reading.md#by-itself). Resolve any service removal error before continuing.
-3. Remove any installed plugin in Codex’s plugin directory or with `/plugin uninstall grovememory@grovememory` in Claude Code, then in the shell run `npm uninstall --global @clockgrove/grovememory`. Uninstall lists the size and removal command for each remaining data folder. Use those commands only for data you want to discard. On Linux, disable lingering only if no other user service needs it. Original logs stay.
+3. Remove any installed plugin with `copilot plugin uninstall grovememory` in Copilot CLI, in Codex’s plugin directory or with `/plugin uninstall grovememory@grovememory` in Claude Code, then in the shell run `npm uninstall --global @clockgrove/grovememory`. Uninstall lists the size and removal command for each remaining data folder. Use those commands only for data you want to discard. On Linux, disable lingering only if no other user service needs it. Original logs stay.
 
 ## Why not just a notes file or another memory?
 
@@ -113,7 +116,7 @@ For 1,000 new messages in a month, that's **about $4.27 locally or $65-$170 with
 
 ## What stays private
 
-- **Log access** includes messages and the replies they answer across Claude Code projects and interactive Codex sessions, even when disconnected. Codex subagents and `codex exec` are excluded. [Log locations and filters](docs/logs.md).
+- **Log access** includes messages and the replies they answer across Claude Code projects and interactive Codex and Copilot sessions, even when disconnected. GroveMemory skips subagent and non-interactive turns when the log identifies them. [Log locations and filters](docs/logs.md).
 - **On your computer**, GroveMemory filters known secrets, random strings and your removal list. The original logs stay intact. Local search runs on your computer.
 - **Hosted models** through Vercel AI Gateway or OpenRouter see the remaining text to find names and addresses. Decision and evaluation models get screened messages, conversation context and relevant evidence. A relevance check can send your locally filtered prompt and candidate decisions before names are removed. Fresh updates to other sessions can contain names too.
 - **After a connected Claude Code session receives a memory**, GroveMemory sends a [short extract](docs/logs.md#after-a-delivery) of what Claude does next to hosted models that check for names. It can include Claude's text, tool names, descriptions, file paths and search terms. By default, session judges then read the redacted extract to assess whether the memory helped.
@@ -126,7 +129,7 @@ Installation takes a few minutes and about 1.6 GB on disk. You can ignore npm’
 
 - macOS with launchd or Linux with a systemd user service and permission to enable lingering. Use [Node.js](https://nodejs.org/) 26 or later with npm, a user-writable global install location and its bin directory on `PATH`.
 - [Git](https://git-scm.com/downloads) and [GitHub CLI](https://cli.github.com/). Run `gh auth login` so GroveMemory can check repository activity.
-- [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://developers.openai.com/codex/cli/) with local logging enabled. Start each installed agent once with `claude` or `codex`. Setup can use either one alone.
+- [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/) or GitHub Copilot CLI (tested with 1.0.129) with local logging enabled. Start each installed agent once with `claude`, `codex` or `copilot`. Any one is enough.
 - A funded key for [Vercel AI Gateway](https://vercel.com/ai-gateway) or [OpenRouter](https://openrouter.ai/).
 
 ## Documentation
@@ -155,7 +158,7 @@ Installation takes a few minutes and about 1.6 GB on disk. You can ignore npm’
 
 ## Agent skills
 
-The Claude Code plugin supplies the [hook](docs/hook.md) and shell tools for connected sessions without editing settings. For guided first-time setup, use `$grovememory-setup` in Codex or `/grovememory:grovememory-setup` in Claude Code. Ask about a decision to use the memory or describe a problem to run the doctor.
+The Claude Code plugin supplies the [hook](docs/hook.md) and shell tools for connected sessions without editing settings. For guided first-time setup, ask Copilot to use `grovememory-setup`, use `$grovememory-setup` in Codex or `/grovememory:grovememory-setup` in Claude Code. Ask about a decision to use the memory or describe a problem to run the doctor.
 
 Each plugin includes [grovememory-setup](skills/grovememory-setup/SKILL.md) for installation and connections, [grovememory](skills/grovememory/SKILL.md) for questions about decisions and [grovememory-doctor](skills/grovememory-doctor/SKILL.md) for troubleshooting.
 
@@ -169,7 +172,7 @@ Each plugin includes [grovememory-setup](skills/grovememory-setup/SKILL.md) for 
 
 ## Get help
 
-Run `grovememory setup --check` or ask `$grovememory-doctor` in Codex or `/grovememory:grovememory-doctor` in Claude Code. Use invented examples in [issues](https://github.com/clockgrove/grovememory/issues). Follow the [security policy](SECURITY.md) for vulnerabilities.
+Run `grovememory setup --check` or ask Copilot to use `grovememory-doctor`, `$grovememory-doctor` in Codex or `/grovememory:grovememory-doctor` in Claude Code. Use invented examples in [issues](https://github.com/clockgrove/grovememory/issues). Follow the [security policy](SECURITY.md) for vulnerabilities.
 
 ## License
 

@@ -1,6 +1,6 @@
 /**
  * Redacts the whole record again after `keep.txt` or `remove.txt` changed. It reads each message as it
- * was typed from Claude Code or Codex logs: `GROVEMEMORY_DIR=<folder> node src/redact-again.ts <folder of
+ * was typed from Claude Code, Codex or GitHub Copilot CLI logs: `GROVEMEMORY_DIR=<folder> node src/redact-again.ts <folder of
  * logs>...`. Prints how many items changed, and why any was left as it was. Run it again for those.
  */
 import { switches } from "./connect.ts";

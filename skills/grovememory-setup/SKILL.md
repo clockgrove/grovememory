@@ -1,6 +1,6 @@
 ---
 name: grovememory-setup
-description: Install or update the GroveMemory CLI, run local setup, connect or disconnect a Claude Code or Codex session from shared memory, or remove GroveMemory. Use for first use or changing participation. For a malfunction use grovememory-doctor. Skip project notes files and database setup.
+description: Install or update the GroveMemory CLI, run local setup, connect or disconnect a Claude Code, Codex or GitHub Copilot CLI session from shared memory, or remove GroveMemory. Use for first use or changing participation. For a malfunction use grovememory-doctor. Skip project notes files and database setup.
 license: MIT
 compatibility: Node.js 26 or later
 ---
