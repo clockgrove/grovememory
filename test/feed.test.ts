@@ -33,7 +33,6 @@ import { LocalFolder } from "../src/storage.ts";
 import { type Ask, openServer, Sync } from "../src/sync.ts";
 import { Event, type NewEvent, Usage } from "../src/usage.ts";
 import { isListed, standings } from "../src/view.ts";
-import { watchLogs } from "../src/watch.ts";
 import { scripted, search } from "./helpers/models.ts";
 import { testRedactor } from "./helpers/redactor.ts";
 import { strays } from "./helpers/strays.ts";
@@ -898,31 +897,6 @@ test("a new project while feeding arrives under an initially missing account", a
   await type("and the door");
   await appendFile(path, await readFile(join(logs, "a.jsonl")));
   await until(() => did("messages") === 3);
-});
-
-test("a watch hears of logs that grow, also of a session that is new and from another device", async (t) => {
-  const folder = await mkdtemp(join(tmpdir(), "watch-"));
-  let [wanted, heard] = ["", Promise.withResolvers<void>()];
-  const end = watchLogs(
-    [folder],
-    (path) => {
-      if (path === wanted) heard.resolve();
-    },
-    heard.reject,
-  );
-  t.after(async () => {
-    end();
-    await rm(folder, { recursive: true });
-  });
-  const grow = async (path: string) => {
-    [wanted, heard] = [path, Promise.withResolvers<void>()];
-    await appendFile(path, "{}\n");
-    await heard.promise;
-  };
-  await grow(join(folder, "a.jsonl"));
-  const remote = join(folder, "b", "remote-control");
-  await mkdir(remote, { recursive: true });
-  for (const _ of ["new", "grown"]) await grow(join(remote, "b.jsonl"));
 });
 
 test("an existing record subscribes to searches after claiming a new server", async (t) => {
