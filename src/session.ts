@@ -25,17 +25,38 @@ async function setting(folder: string, name: string) {
   }
 }
 
+function connectionFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code } = error as NodeJS.ErrnoException;
+  switch (code) {
+    case "ERR_ACCESS_DENIED":
+    case "EACCES":
+    case "EPERM":
+    case "ENOTFOUND":
+    case "EAI_AGAIN":
+    case "ECONNREFUSED":
+    case "ECONNRESET":
+    case "ENETDOWN":
+    case "ENETUNREACH":
+    case "EHOSTUNREACH":
+    case "ETIMEDOUT":
+    case "UND_ERR_CONNECT_TIMEOUT":
+      return true;
+    default:
+      return connectionFailure(error.cause);
+  }
+}
+
 async function call(folder: string, id: string, given: string[], home?: string) {
   const [name, json = "{}", ...extra] = given;
   function fail(message: string) {
     console.error(message);
     process.exitCode = 1;
   }
-  if (!name) return fail(sessionHelp(folder));
+  if (!name || extra.length) return fail(sessionHelp(folder));
   const inputs = toolInputs();
   const tool = JSON.stringify(name);
   if (!Object.hasOwn(inputs, name)) return fail(`Unknown GroveMemory tool ${tool}.`);
-  if (extra.length) return fail(`Give ${tool} only one JSON argument.`);
   let args;
   try {
     args = JSON.parse(json);
@@ -47,8 +68,12 @@ async function call(folder: string, id: string, given: string[], home?: string) 
   if (name === "add_note") args.session = id;
   const checked = inputs[name as keyof typeof inputs].safeParse(args);
   if (!checked.success) {
-    const field = checked.error.issues[0]?.path[0];
-    return fail(`Invalid argument${field ? " " + String(field) : ""} for ${tool}.`);
+    const issue = checked.error.issues[0];
+    if (!issue) return fail(`Invalid arguments for ${tool}.`);
+    const field = issue.path[0];
+    return fail(
+      `Invalid argument${field ? " " + String(field) : ""} for ${tool}. ${issue.message}`,
+    );
   }
 
   const address = override ?? (await setting(folder, "server"));
@@ -79,7 +104,7 @@ async function call(folder: string, id: string, given: string[], home?: string) 
             try {
               return await fetch(input, init);
             } catch (error) {
-              unreachable = url.hostname;
+              unreachable = connectionFailure(error) ? url.hostname : undefined;
               throw error;
             }
           },
