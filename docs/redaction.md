@@ -8,7 +8,7 @@
 
 The finder is `openai/gpt-6-luna` and the filter `google/gemini-decision-2`, unless `GROVEMEMORY_NAME_FINDER` and `GROVEMEMORY_NAME_FILTER` name others. [measuring.md](measuring.md#redaction) has how they compare.
 
-Project names are checked only against `remove.txt`. A name containing a listed word becomes a valid project name such as `-3fa9c1d2e0-`, made from a keyed hash of the whole name. The same name is used for where a session worked, both sides of a rename and the projects a decision applies to. Phrases also match their project spelling, treating hyphens, underscores and dots as equivalent separators. Other project names are kept as they are. When a word leaves the list, redacting again restores project names in decisions too if the original messages supply those names.
+Project names are checked only against `remove.txt`. A name containing a listed word becomes a valid project name such as `-3fa9c1d2e0-`, made from a keyed hash of the whole name. The same name is used for where a session worked, both sides of a rename and the projects a decision applies to. [The hook](hook.md) prints the same name. Phrases also match their project spelling, treating hyphens, underscores and dots as equivalent separators. Other project names are kept as they are. When a word leaves the list, redacting again restores project names in decisions too if the original messages supply those names.
 
 What a model wrote from the record alone, such as a decision, skips step 3: names caught on the way in are already placeholders. A missed name can survive in the decision too.
 

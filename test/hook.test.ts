@@ -16,7 +16,7 @@ import { LocalFolder } from "../src/storage.ts";
 import { type NewEvent, Usage } from "../src/usage.ts";
 import { does, late, readingOf, said, shown } from "./helpers/items.ts";
 import { recordOf } from "./helpers/record.ts";
-import { testRedactor } from "./helpers/redactor.ts";
+import { TEST_KEY, testRedactor } from "./helpers/redactor.ts";
 import { strays } from "./helpers/strays.ts";
 
 let logs: string;
@@ -474,6 +474,58 @@ test("hook quotes every line of titles, messages and replies", async () => {
     "They were answering this:",
     ...quoted("reply"),
   ]);
+});
+
+test("no field that the hook prints has a word from the owner's list", async () => {
+  const root = dirname(logs);
+  const [cwd, folder] = [join(root, "copperline-app"), join(root, "record")];
+  spawnSync("git", ["init", "-q", cwd]);
+  await connect(settings, "gate", true);
+  await writeFile(join(settings, "remove.txt"), "Copperline\n");
+  await writeFile(join(settings, "key"), TEST_KEY.toString("hex"), { mode: 0o600 });
+  const env = { GROVEMEMORY_DIR: folder };
+  const record = new MemoryRecord(
+    new LocalFolder(folder),
+    testRedactor({ remove: ["Copperline"] }),
+  );
+  for (const { receivedAt: _, ...item } of said("lamp", 1, { applies: "everywhere" }))
+    await record.add(item);
+  await add("gate", {
+    type: "user",
+    origin: { kind: "human" },
+    message: { content: "hang the copperline gate" },
+    cwd,
+  });
+  const start = run({ hook_event_name: "SessionStart", source: "startup", cwd }, logs, env);
+
+  await add("shed", { type: "custom-title", customTitle: "Copperline launch" });
+  await add("shed", {
+    type: "assistant",
+    message: {
+      content: [
+        { type: "text", text: "Shall I rename Copperline?" },
+        ...["robin/copperline", "robin/my_copperline.site", "robin/shed"].map((repo, n) => ({
+          ...{ type: "tool_use", id: `t${n}`, name: "Bash" },
+          input: { command: `gh pr list --repo ${repo}` },
+        })),
+      ],
+    },
+  });
+  await typed("shed", "Rename COPPERLINE.", { cwd });
+  const news = run({ hook_event_name: "UserPromptSubmit", cwd }, logs, env);
+
+  const printed = [start, news].map(({ stdout }) => {
+    const { additionalContext } = JSON.parse(stdout.toString()).hookSpecificOutput;
+    return String(additionalContext).replaceAll(root, "");
+  });
+  for (const text of printed) assert.doesNotMatch(text, /copperline/i);
+  const [holds = "", tells = ""] = printed;
+  const name = "-[0-9a-f]{10}-";
+  assert.match(holds, new RegExp(`that holds now, for ${name} and everywhere`));
+  assert.match(tells, new RegExp(`said to another session on ${name}, ${name}, ${name}, shed:`));
+  assert.match(tells, /Session title:\n> \[private:[0-9a-f]{10}\] launch\n/);
+  assert.match(tells, /They sent:\n> Rename \[private:[0-9a-f]{10}\]\.\n/);
+  assert.match(tells, /They were answering this:\n> Shall I rename \[private:[0-9a-f]{10}\]\?/);
 });
 
 test("simultaneous hooks tell the news once through delivery", async () => {
