@@ -4,11 +4,11 @@
 
 ## Codex
 
-The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It accepts interactive CLI and VS Code sources from `session_meta`, skipping exec runs and subagents. Only `event_msg` entries of type `user_message` supply the person’s words. User-role response items can include injected instructions and are ignored. Each message keeps its timestamp and session, the project found from the working directory and the preceding assistant reply. The session id and byte position identify the message on later scans. `--without-terminal` skips CLI prompts.
+The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It accepts interactive CLI and VS Code sources from `session_meta`, skipping exec runs and subagents. Only `event_msg` entries of type `user_message` supply the person’s words. User-role response items can include injected instructions and are ignored. Each message keeps its timestamp and session, the project found from the working directory and the preceding assistant reply. The session id and the time of the row identify the message on later scans, with a count when two have the same time. A fork can start with a copy of the original's rows. Turns that started before the session did are such copies and are left out. `--without-terminal` skips CLI prompts.
 
 ## GitHub Copilot CLI
 
-Under `COPILOT_HOME` (default `~/.copilot`), the feeder reads `session-state/<session id>/events.jsonl`. It uses the original `user.message` content and ignores `transformedContent`, which can include instructions added by Copilot. It keeps the timestamp, session and preceding assistant reply. The project follows the working directory at session start and when it changes.
+Under `COPILOT_HOME` (default `~/.copilot`), the feeder reads `session-state/<session id>/events.jsonl`. It uses the original `user.message` content and ignores `transformedContent`, which can include instructions added by Copilot. It keeps the timestamp, session and preceding assistant reply. The row's own id, which forks keep, identifies the message. The project follows the working directory at session start and when it changes.
 
 When Copilot is idle, the reader requires a `clientTurnId` to distinguish typed prompts from `copilot -p` runs. Messages typed while Copilot works can lack that ID. The reader keeps them when `delivery` is `queued` or `steering`. It skips marked subagent turns and automated messages, including those marked `agentAuthored`. A background `parentAgentTaskId` can appear on typed messages too. Use `--without-terminal` to leave out Copilot CLI prompts altogether.
 
