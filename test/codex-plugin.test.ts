@@ -12,7 +12,8 @@ test("Codex marketplace installs the three shared skills without Claude plugin h
   const plugin = JSON.parse(readFileSync(join(source, ".codex-plugin/plugin.json"), "utf8"));
   assert.equal(plugin.name, name);
   assert.equal(plugin.version, pkg.version);
-  assert.deepEqual(plugin.hooks, []);
+  // An empty list makes Codex load the hooks for Claude Code.
+  assert.deepEqual(plugin.hooks, {});
   const folder = join(source, plugin.skills);
   const skills = readdirSync(folder).sort();
   assert.deepEqual(skills, ["grovememory", "grovememory-doctor", "grovememory-setup"]);

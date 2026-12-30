@@ -80,6 +80,8 @@ async function bytes(folder: string) {
 async function remaining() {
   console.log("What remains:");
   console.log("Claude Code plugin: /plugin uninstall grovememory@grovememory");
+  console.log("Codex plugin: codex plugin remove grovememory@grovememory");
+  console.log("Copilot CLI plugin: copilot plugin uninstall grovememory");
   console.log("npm package: npm uninstall --global @clockgrove/grovememory");
   for (const [name, folder] of [
     ["Settings and keys", settings],

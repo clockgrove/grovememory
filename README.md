@@ -123,7 +123,13 @@ The optional plugin brings three skills, so you can also just ask:
 - **[grovememory-setup](skills/grovememory-setup/SKILL.md)** installs, connects, updates and removes.
 - **[grovememory-doctor](skills/grovememory-doctor/SKILL.md)** finds out why something was forgotten, wrong, silent or expensive.
 
-In Claude Code, install the plugin with `/plugin marketplace add clockgrove/grovememory`, then `/plugin install grovememory@grovememory`. For Codex, run `codex plugin marketplace add clockgrove/grovememory` and install it from the plugin directory. For Copilot CLI, run `copilot plugin install clockgrove/grovememory`.
+Install the plugin for the agents you use:
+
+| Agent | Commands |
+| --- | --- |
+| Claude Code, in a session | `/plugin marketplace add clockgrove/grovememory`<br>`/plugin install grovememory@grovememory` |
+| Codex, in a shell | `codex plugin marketplace add clockgrove/grovememory`<br>`codex plugin add grovememory@grovememory` |
+| Copilot CLI, in a shell | `copilot plugin marketplace add clockgrove/grovememory`<br>`copilot plugin install grovememory@grovememory` |
 
 ## Built on
 
