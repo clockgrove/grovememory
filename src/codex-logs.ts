@@ -58,7 +58,7 @@ export class CodexLog {
   readonly #began: number;
   #copied = false;
   #automated = false;
-  #review: { text: string; turn: number; copied: boolean } | undefined;
+  #review: { text: string; turn: number; copied: boolean; legacyIds: string[] } | undefined;
   readonly history?: { rollout: string; end: number };
 
   get lastReply() {
@@ -137,10 +137,12 @@ export class CodexLog {
     const review = customReview(payload);
     const prompt = review ?? codexPrompt(payload);
     if (!prompt) return;
-    // Migration can put the review's UserMessage in the original thread.
-    // Only the first prompt can be its copy, even if the person repeats the text.
+    // Migration can put several copies of the review instructions in the original thread.
     const repeated = !review && prompt.id && this.#review?.text === prompt.text;
-    this.#review = review ? { text: review.text, turn: this.#turn + 1, copied: false } : undefined;
+    if (!repeated)
+      this.#review = review
+        ? { text: review.text, turn: this.#turn + 1, copied: false, legacyIds: [] }
+        : undefined;
     if (!review && this.#automated && !this.#copied) return;
     if (!review && this.#copied) {
       if (allowed()) {
@@ -151,8 +153,13 @@ export class CodexLog {
     }
     // Migration numbers items from one in each rollout and replaces the old events.
     const migrated = prompt.id && /^item-\d+$/.test(prompt.id);
-    const legacyId = !prompt.id || migrated ? this.legacyId(this.session, timestamp) : undefined;
+    // Only UserMessage copies correspond to older user_message events.
+    const legacyId =
+      !review && (!prompt.id || migrated) ? this.legacyId(session, timestamp) : undefined;
+    const uuid = migrated ? `${session}-${prompt.id}` : (prompt.id ?? legacyId);
     if (!allowed()) return;
+    // The feeder may already know a copy from before or after migration.
+    if (repeated && legacyId && uuid) this.#review?.legacyIds.push(legacyId, uuid);
     const skipped =
       repeated ||
       (prompt.id && payload.thread_id != null && payload.thread_id !== session) ||
@@ -171,8 +178,8 @@ export class CodexLog {
       turn: this.#turn,
       legacy: !prompt.id,
       type: "user",
-      uuid: migrated ? `${this.session}-${prompt.id}` : (prompt.id ?? legacyId),
-      legacyId: migrated ? legacyId : undefined,
+      uuid,
+      legacyIds: this.#review?.legacyIds ?? (migrated && legacyId ? [legacyId] : undefined),
       agent: "codex",
       pointer: `Codex session ${this.session}, byte ${offset}`,
       origin: { kind: "human" },

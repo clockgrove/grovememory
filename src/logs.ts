@@ -691,7 +691,7 @@ async function* rows(
             row: {
               ...completed,
               reply: prior.reply,
-              legacyId: prior.legacy ? prior.uuid : undefined,
+              legacyIds: prior.legacy ? [prior.uuid] : undefined,
             },
             end: pending.end,
             reader,
@@ -804,7 +804,14 @@ export async function* find(
       if (places.length > LAST) places.shift();
     };
 
-    for await (const { row, end, reader } of rows(path, start, from, count, reached, allows)) {
+    prompts: for await (const { row, end, reader } of rows(
+      path,
+      start,
+      from,
+      count,
+      reached,
+      allows,
+    )) {
       const midTurn = reader instanceof CopilotLog && row.midTurn;
       if (reader instanceof CopilotLog && row.type === "assistant.turn_start") {
         // A tail may begin between calls, out of sight of the initiating prompt.
@@ -865,13 +872,11 @@ export async function* find(
       const content: Row = queued ? marks.prompt : local ? row.content : row.message?.content;
       if (typeof content !== "string" && !Array.isArray(content)) continue;
 
-      if (
-        reader instanceof CodexLog &&
-        row.legacyId &&
-        end > from &&
-        (await hasLegacy?.(`codex-${row.legacyId}`))
-      )
-        continue;
+      if (reader instanceof CodexLog && row.legacyIds && end > from && hasLegacy) {
+        for (const id of row.legacyIds) {
+          if (await hasLegacy(`codex-${id}`)) continue prompts;
+        }
+      }
       const uuid: string = row.uuid;
       const session: string = row.forkedFrom?.sessionId ?? row.sessionId;
       const when = new Date(row.sentAtMs ?? row.timestamp);

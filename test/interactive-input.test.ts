@@ -127,17 +127,43 @@ test("migrated-review saves the entry once and keeps a later identical prompt", 
   for (const id of ["item-1", "original-entry"]) {
     const entry = completed({ ...review.payload.item, id });
     const migrated = completed({ ...copy.payload.item, id: "item-2" });
-    const later = completed({ ...copy.payload.item, id: "item-3" });
-    const path = await log(t, codex, entry, start, migrated, start, later);
+    const second = completed({ ...copy.payload.item, id: "item-3" });
+    const later = completed({ ...copy.payload.item, id: "item-4" });
+    const path = await log(t, codex, entry, start, migrated, second, start, later);
     const { messages } = await messagesFrom(path, 0);
     assert.deepEqual(
       messages.map((m) => [m.text, m.saidAt]),
       [
         [instructions, time(1)],
-        [instructions, time(5)],
+        [instructions, time(6)],
       ],
     );
     assert.deepEqual(await messagesAfter(path, 0), messages);
+  }
+});
+
+test("saved-review recognizes older events and previously saved numbered copies", async (t) => {
+  const older = event({ type: "user_message", message: instructions });
+  const original = await log(
+    t,
+    codex,
+    start,
+    { ...older, timestamp: time(3) },
+    { ...older, timestamp: time(4) },
+  );
+  const { messages } = await messagesFrom(original, 0);
+  assert.equal(messages.length, 2);
+  const entry = completed({ ...review.payload.item, id: "item-1" });
+  const first = completed({ ...copy.payload.item, id: "item-2" });
+  const second = completed({ ...copy.payload.item, id: "item-3" });
+  const path = await log(t, codex, entry, start, first, second);
+  for (const saved of [
+    ...messages.map((m) => m.id),
+    "codex-garden-item-2",
+    "codex-garden-item-3",
+  ]) {
+    const remaining = await messagesFrom(path, 0, { hasLegacy: async (id) => id === saved });
+    assert.deepEqual(remaining.messages, [], saved);
   }
 });
 
