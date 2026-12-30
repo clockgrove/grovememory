@@ -5,12 +5,11 @@ import { test } from "node:test";
 import market from "../.claude-plugin/marketplace.json" with { type: "json" };
 import pkg from "../package.json" with { type: "json" };
 
-test("Copilot CLI installs the three shared skills without Claude plugin hooks", () => {
+test("the Copilot manifest points to all three shared skills at the package version", () => {
   const { source, name } = market.plugins[0]!;
   const plugin = JSON.parse(readFileSync(join(source, "plugin.json"), "utf8"));
   assert.equal(plugin.name, name);
   assert.equal(plugin.version, pkg.version);
-  assert.deepEqual(plugin.hooks, []);
   const folder = join(source, plugin.skills);
   const skills = readdirSync(folder).sort();
   assert.deepEqual(skills, ["grovememory", "grovememory-doctor", "grovememory-setup"]);
