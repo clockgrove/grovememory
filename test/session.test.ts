@@ -46,8 +46,10 @@ async function setup(t: TestContext) {
 test("same folder gives only the connected session guidance and local tools", async (t) => {
   const { run, env, logs, cwd, settings } = await setup(t);
   await writeFile(join(logs, "gate.jsonl"), "{}\n");
+  const memory = openRecord(env, testRedactor());
   for (const { receivedAt: _, ...item } of said("green", 1, { applies: "everywhere" }))
-    await openRecord(env, testRedactor()).add(item);
+    await memory.add(item);
+  await memory.finishChanges();
   const on = run("gate", "connect", "on");
   assert.equal(on.status, 0);
   const help = JSON.parse(run("gate", "hook", logs).stdout).hookSpecificOutput.additionalContext;
@@ -107,6 +109,7 @@ test("local brief pages resume from kept lines across commands", async (t) => {
       text: id + " long".repeat(4000),
     }))
       await record.add(item);
+  await record.finishChanges();
   const line = "kept" + " short".repeat(2000);
   const models = {
     answer: async () => ({ lines: [{ decisions: [1], text: line }] }),

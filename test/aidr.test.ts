@@ -157,8 +157,9 @@ test("a name given for the arbiter is in the documents and not in the record", a
     GROVEMEMORY_DIR: join(dir, "record"),
     GROVEMEMORY_ARBITER: "Robin",
   };
-  for (const { receivedAt: _, ...item } of said("green", 1))
-    await openRecord(env, testRedactor()).add(item);
+  const memory = openRecord(env, testRedactor());
+  for (const { receivedAt: _, ...item } of said("green", 1)) await memory.add(item);
+  await memory.finishChanges();
   const before = await openRecord(env).items();
   const script = join(import.meta.dirname, "../src/export.ts");
   const helper = new URL("./helpers/export-model.ts", import.meta.url);
@@ -265,6 +266,7 @@ test("timed decision exported on its own includes both local timestamps", async 
     untilAt: "2031-04-01T11:00:00.000Z",
   }))
     await record.add(item);
+  await record.finishChanges();
   const helper = new URL("./helpers/export-model.ts", import.meta.url);
   const preload = `import {provider} from "${helper}"; globalThis.fetch = provider();`;
   await promisify(execFile)(

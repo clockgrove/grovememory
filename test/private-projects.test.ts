@@ -41,6 +41,7 @@ test("listed projects agree in the record, retries and what holds", async (t) =>
     },
   ).map(({ receivedAt: _, ...item }) => item);
   for (const item of originals) await record.add(item);
+  await record.finishChanges();
   const message = await record.get("m-paint");
   assert.ok(message?.kind === "message");
   const name = Project.parse(message.project);
@@ -103,6 +104,7 @@ test("redo restores released projects in decisions from original messages", asyn
     ({ receivedAt: _, ...item }) => item,
   );
   for (const item of originals) await record.add(item);
+  await record.finishChanges();
   const reopened = openRecord(env, testRedactor());
   assert.deepEqual(await reopened.redo(originals.filter((item) => item.kind === "message")), {
     changed: 2,
