@@ -9,7 +9,10 @@ export class CopilotLog {
   cwd?: string;
   #newRun = false;
 
-  constructor(start: Row) {
+  readonly started: number;
+
+  constructor(start: Row, timestamp?: string) {
+    this.started = Date.parse(timestamp ?? "");
     if (typeof start?.sessionId !== "string" || start.detachedFromSpawningParentSessionId) return;
     this.session = start.sessionId;
     this.cwd = start.context?.cwd;

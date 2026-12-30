@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { CodexLog } from "./codex-logs.ts";
 import { CopilotLog } from "./copilot-logs.ts";
 
-type FirstRow = { data?: unknown; type?: string; payload?: unknown } | null;
+type FirstRow = { timestamp?: string; data?: unknown; type?: string; payload?: unknown } | null;
 
 export interface Agent {
   shortName: string;
@@ -90,7 +90,8 @@ const copilot: Agent = {
   marker: "GROVEMEMORY_COPILOT_MANAGED=1 ",
   session: "COPILOT_AGENT_SESSION_ID",
   afterTools: "PostToolUse",
-  reader: (first) => (first?.type === "session.start" ? new CopilotLog(first.data) : undefined),
+  reader: (first) =>
+    first?.type === "session.start" ? new CopilotLog(first.data, first.timestamp) : undefined,
 };
 
 export const agents = [claude, codex, copilot];

@@ -646,9 +646,20 @@ async function* rows(
 ) {
   let reader = start ? await readerAt(path) : undefined;
   let firstPrompt = !start;
+  const segment: { row: Row; end: number; reader: CopilotLog }[] = [];
+  let local = false;
+  let complete = from;
   let pending: { row: Row; end: number; reader: CodexLog } | undefined;
   for await (const { line, end, whole } of lines(path, start)) {
-    if (whole) reached(end);
+    // A scan can stop between copied prompts and the marker that names their owner.
+    if (!segment.length && complete > from) {
+      reached(complete);
+      complete = from;
+    }
+    if (whole) {
+      if (reader instanceof CopilotLog && !local) complete = end;
+      else reached(end);
+    }
     if (!line.trim()) continue;
     let row: Row;
     try {
@@ -659,6 +670,30 @@ async function* rows(
     }
     if (row === null || typeof row !== "object" || row.isSidechain) continue;
     reader ??= readerFor(row);
+    if (reader instanceof CopilotLog && reader.session && !local) {
+      const time = Date.parse(row.timestamp);
+      if (incomingFork(row)) {
+        const sessionId = await copilotParent(path, reader.session, row.data.message);
+        if (sessionId) {
+          for (const item of segment) {
+            item.row.forkedFrom = { sessionId };
+            yield item;
+          }
+        }
+        segment.length = 0;
+        continue;
+      }
+      if (time < reader.started || (segment.length && !(time > reader.started))) {
+        const translated = reader.row(row, end - Buffer.byteLength(line) - Number(whole));
+        if (translated) segment.push({ row: translated, end, reader });
+        continue;
+      }
+      if (time > reader.started) local = true;
+      if (segment.length) {
+        yield* segment;
+        segment.length = 0;
+      }
+    }
     if (reader) {
       row = reader.row(row, end - Buffer.byteLength(line) - Number(whole), allows);
       if (!row) continue;
@@ -700,6 +735,7 @@ async function* rows(
       pending = { row, end, reader };
     } else yield { row, end, reader };
   }
+  if (!segment.length && complete > from) reached(complete);
   if (pending) yield pending;
 }
 
@@ -1046,12 +1082,24 @@ export type CopyOf = Pick<Copy, "session" | "of" | "until">;
  */
 export const copyIn = async (path: string) => (await copiedInto(path)).copy;
 
+function incomingFork(row: Row) {
+  return (
+    row?.type === "session.info" &&
+    row.data?.infoType === "fork" &&
+    typeof row.data.message === "string" &&
+    row.data.message.startsWith("Forked from ")
+  );
+}
+
 async function copilotParent(path: string, session: string, message: unknown) {
   if (typeof message !== "string") return;
-  const match = /\(([\w-]+)(…|\.\.\.)?\)$/.exec(message);
+  const match =
+    /^Forked from ".*?" \(([\w-]+)(…|\.\.\.)?\)(?: as ".*" \([\w-]+(?:…|\.\.\.)?\))?\.?$/s.exec(
+      message,
+    );
   if (!match || !isSessionId(match[1])) return;
   const prefix = match[1];
-  if (!match[2]) return prefix;
+  if (!match[2]) return prefix === session ? undefined : prefix;
   const entries = await readdir(dirname(dirname(path)), { withFileTypes: true });
   const ids = entries.filter(
     ({ name }) => name !== session && isSessionId(name) && name.startsWith(prefix),
@@ -1123,7 +1171,7 @@ export async function copiedInto(
     }
     if (pilot) {
       const time = Date.parse(row?.timestamp);
-      if (row?.type === "session.info" && row.data?.infoType === "fork") {
+      if (incomingFork(row)) {
         // A nested fork can include an earlier marker in the copied events.
         marker = { message: row.data.message, until: until ?? row.timestamp };
       } else if (time > started) {
