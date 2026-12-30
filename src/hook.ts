@@ -299,7 +299,7 @@ async function prepare(
   let last = await lookOf(folder, session);
   const deferStart =
     copilot && (hook_event_name === "SessionStart" || hook_event_name === "PreCompact");
-  if (copilot && afterTools(hook_event_name) && (!last || last.startPending)) return undefined;
+  if (copilot && afterTools(hook_event_name) && !last) return undefined;
   if (last?.startPending && !deferStart) source = "startup";
   if (!allows(session)) {
     skipped();

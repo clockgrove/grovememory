@@ -36,6 +36,7 @@ test("Copilot defers decisions to the first prompt and gets news once per prompt
         cwd: home,
         timestamp: Date.now(),
         agentId,
+        ...(event === "preCompact" && { trigger: "auto" }),
         ...(event === "userPromptSubmitted"
           ? { prompt: "Which color?" }
           : event === "postToolUse"
@@ -67,8 +68,8 @@ test("Copilot defers decisions to the first prompt and gets news once per prompt
   for (const event of ["sessionStart", "userPromptSubmitted", "postToolUse"])
     assert.equal(run(event), "");
   await connect(settings, "orchard", true);
-  assert.equal(run("sessionStart"), "");
   assert.equal(run("postToolUse"), "");
+  assert.equal(run("sessionStart"), "");
   await typed("first", "Use mint.");
   expectContext("userPromptSubmitted", /\[green\][\s\S]*Use mint\./);
   assert.equal(run("sessionStart"), "");
@@ -106,7 +107,21 @@ test("Copilot defers decisions to the first prompt and gets news once per prompt
   await log("fork", own + turn("apples", "Plant apple trees."));
   assert.doesNotMatch(expectContext("postToolUse", /Plant apple trees/), /Keep the pear trees/);
   assert.equal(run("preCompact"), "");
+  await typed("third", "Use cedar.");
+  assert.doesNotMatch(
+    expectContext("postToolUse", /\[green\][\s\S]*Use cedar/),
+    /Plant apple trees/,
+  );
   assert.equal(run("postToolUse"), "");
+  assert.equal(run("userPromptSubmitted"), "");
+
+  // A start hook can finish after the prompt has already received context.
+  assert.equal(run("sessionStart"), "");
+  await typed("fourth", "Leave the gate open.");
+  assert.doesNotMatch(expectContext("postToolUse", /Leave the gate open/), /Use cedar/);
+  assert.equal(run("postToolUse"), "");
+
+  assert.equal(run("preCompact"), "");
   assert.doesNotMatch(expectContext("userPromptSubmitted", /\[green\]/), /Plant apple trees/);
   assert.equal(run("userPromptSubmitted"), "");
 });
