@@ -558,6 +558,31 @@ test("connected tools read, save and search through the Worker", async (t) => {
   );
   await filled();
   assert.match(await call("search_memory", { query: "latch" }), /The latch sticks\..*> shed/s);
+  const codex = async (...args: string[]) => {
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ["src/grovememory.ts", ...args],
+      {
+        env: { ...env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: "orchard" },
+      },
+    );
+    return stdout;
+  };
+  await codex("connect", "on");
+  assert.match(await codex("session", "what_holds"), /\[blue\]/);
+  assert.match(
+    await codex(
+      "session",
+      "add_note",
+      JSON.stringify({ text: "Replace the latch.", basis: "inferred", session: "other" }),
+    ),
+    /Saved as your session's inferred note/,
+  );
+  await filled();
+  assert.match(
+    await codex("session", "search_memory", '{"query":"latch"}'),
+    /Replace the latch\..*> orchard/s,
+  );
   await writeFile(file, keyOf("unknown"));
   await assert.rejects(call("what_holds"), {
     code: 1,

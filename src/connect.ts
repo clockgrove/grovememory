@@ -8,6 +8,7 @@
  *
  * The hook asks this for every session there is, so nothing big is loaded here before it is needed.
  */
+import { shellSession as here } from "./agents.ts";
 import { writeWhole } from "./whole-file.ts";
 import { access, mkdir, readdir, readFile, rm, utimes } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -168,7 +169,7 @@ export async function connected(settings: string) {
 }
 
 if (import.meta.main) {
-  const { GROVEMEMORY_CONFIG_DIR: settings, CLAUDE_CODE_SESSION_ID: here } = process.env;
+  const { GROVEMEMORY_CONFIG_DIR: settings } = process.env;
   try {
     if (!settings) throw new Error("GROVEMEMORY_CONFIG_DIR is not set.");
     const [what, ...given] = parseArgs({ allowPositionals: true }).positionals;

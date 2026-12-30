@@ -1,14 +1,15 @@
 /**
- * Reads Claude Code's session logs: what the person typed, or picked in a question dialog, as message
+ * Reads coding agents' session logs: what the person typed, or picked in a question dialog, as message
  * items. The log's own marks decide whose words a row holds, never the words themselves.
  *
  * Nothing leaves here unredacted: the record redacts what `src/save-logs.ts` adds, and `readLogs`
  * needs a step of its own.
  */
+import { readerFor } from "./agents.ts";
 import { inOrder } from "./order.ts";
 import { git } from "./git.ts";
 import { createHash } from "node:crypto";
-import { constants, createReadStream } from "node:fs";
+import { constants, createReadStream, existsSync } from "node:fs";
 import { access, glob, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
@@ -154,10 +155,14 @@ export async function* assistantRows(path: string) {
 /** Batch commands take individual projects. The feeder and hook take roots of live logs. */
 export type LogFolders = string[] | { roots: string[] };
 
-/** Explicit project folders or parents replace Claude Code's default. */
+/** Explicit project folders or parents replace both agents' defaults. */
 export function liveLogs(given: string[]) {
   const config = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
-  return { roots: given.length ? [...new Set(given)] : [join(config, "projects")] };
+  if (given.length) return { roots: [...new Set(given)] };
+  const projects = join(config, "projects");
+  const sessions = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
+  const roots = [projects, sessions].filter((path) => existsSync(path));
+  return { roots: roots.length ? roots : [projects, sessions] };
 }
 
 export const unavailableFolder = (error: unknown) =>
@@ -167,8 +172,13 @@ export const unavailableFolder = (error: unknown) =>
 
 const projectLogs = ["*.jsonl", "*/remote-control/*.jsonl"];
 // A root may itself be a project, so its children can also be session folders.
-export type LogLevel = "projects" | "root" | "project" | "session" | "remote";
+export type LogLevel =
+  "projects" | "root" | "project" | "session" | "remote" | "sessions" | "year" | "month" | "day";
 export function logChild(level: LogLevel, name: string) {
+  if (level === "sessions") return /^\d{4}$/.test(name) ? "year" : undefined;
+  if (level === "year") return /^\d{2}$/.test(name) ? "month" : undefined;
+  if (level === "month") return /^\d{2}$/.test(name) ? "day" : undefined;
+  if (level === "day") return name.endsWith(".jsonl") ? "log" : undefined;
   if (level === "projects") return "project";
   if (level !== "session" && name.endsWith(".jsonl")) return "log";
   if (level === "root") return "project";
@@ -235,7 +245,10 @@ export async function scanLogs(source: LogFolders, skippedRoot?: (folder: string
         continue;
       }
       const cwd = await realpath(folder);
-      if (Array.isArray(source)) {
+      if (basename(folder) === "sessions") {
+        await scan(cwd, "sessions");
+        watchingProjects = true;
+      } else if (Array.isArray(source)) {
         let any = false;
         for await (const path of glob(projectLogs, { cwd })) {
           files.add(join(cwd, path));
@@ -351,14 +364,14 @@ function originalPastes(text: string) {
 }
 
 /** The words of a message, with each picture and file named and a long paste cut to its opening. */
-function wordsOf(content: Row, legacy = false): Words {
+function wordsOf(content: Row, legacy = false, claude = true): Words {
   const blocks: Row[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
-  const typed = blocks
+  const raw = blocks
     .filter((block) => block.type === "text")
     .map((block) => block.text)
     .join("\n")
-    .toWellFormed()
-    .replace(/<system-reminder>.*?<\/system-reminder>/gs, "");
+    .toWellFormed();
+  const typed = claude ? raw.replace(/<system-reminder>.*?<\/system-reminder>/gs, "") : raw;
   const { shorter, pasted, cut: pasteCut } = legacy ? originalPastes(typed) : pastes(typed);
   let cut = pasteCut;
   // The app puts an upload in its own folder and its path in the message.
@@ -474,6 +487,18 @@ function answeringOf({ at, text, model }: { at: string; text: string; model?: st
 export const wholeFiles = async (folders: string[]) =>
   (await filesOf(folders)).map((path): Part => ({ path, from: 0, start: 0 }));
 
+/** A tail scan needs the rollout header even when it starts halfway through a turn. */
+async function readerAt(path: string) {
+  for await (const { line } of lines(path, 0)) {
+    if (!line.trim()) continue;
+    try {
+      return readerFor(JSON.parse(line));
+    } catch {
+      return;
+    }
+  }
+}
+
 /** Every message in the parts of logs, once, not yet redacted. It must not be exported. */
 export async function* find(
   parts: Part[],
@@ -555,6 +580,7 @@ export async function* find(
   };
 
   for (const { path, from, start } of parts) {
+    let reader = start ? await readerAt(path) : undefined;
     /** What the session said in this file, in order. */
     const said: { at: string; text: string; model?: string }[] = [];
     /** The model that asked and when, by the id of the call. */
@@ -579,6 +605,11 @@ export async function* find(
         continue;
       }
       if (row === null || typeof row !== "object" || row.isSidechain) continue;
+      reader ??= readerFor(row);
+      if (reader) {
+        row = reader.row(row, end - Buffer.byteLength(line) - Number(whole));
+        if (!row) continue;
+      }
       if (
         allows &&
         !allows(
@@ -635,16 +666,22 @@ export async function* find(
         continue;
       }
       const saidAt = when.toISOString();
-      const agent = "claude-code";
-      const base = { id: `claude-${uuid}`, kind: "message", saidAt, session, agent } as const;
+      const agent: string = reader ? row.agent : "claude-code";
+      const base = {
+        id: `${reader ? agent : "claude"}-${uuid}`,
+        kind: "message",
+        saidAt,
+        session,
+        agent,
+      } as const;
       const wordsForRow = (content: Row) => {
         if (useOriginal) {
-          const original = wordsOf(content, true);
+          const original = wordsOf(content, true, !reader);
           if (useOriginal(base.id, original.text)) return original;
         }
-        return wordsOf(content);
+        return wordsOf(content, false, !reader);
       };
-      const pointer = `Claude Code session ${session}, row ${uuid}`;
+      const pointer: string = reader ? row.pointer : `Claude Code session ${session}, row ${uuid}`;
       /** Undefined for a copy, in a resumed or forked session, of a message already found. */
       const once = async (
         message: Omit<NewMessage, "kind" | "saidAt" | "session" | "agent">,
@@ -806,6 +843,7 @@ export async function copiedInto(
     } catch {
       continue;
     }
+    if (readerFor(row)) return { copy, own: true };
     if (!row?.uuid) continue; // about the session, and not a part of it
     const { sessionId: session, forkedFrom, timestamp } = row;
     if (!forkedFrom?.sessionId) return { copy, own: true };

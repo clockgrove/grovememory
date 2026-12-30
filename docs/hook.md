@@ -1,11 +1,13 @@
 # Telling a running session
 
-A session keeps acting on what it read, though the person has since changed it in another one. `src/hook.ts` is a hook for Claude Code that tells a connected session four things:
+A session keeps acting on what it read, though the person has since changed it in another one. `src/hook.ts` is a hook for Claude Code and Codex that tells a connected session four things:
 
 - **On its first look, at startup and after compaction,** how to call the [memory tools](tools.md) from its shell.
 - **At its start and after a compaction, what holds** for the projects it works on and everywhere: a short list, the newest first.
 - **When a prompt arrives and the current list overflows,** older decisions that bear on what the person just asked. The hook looks at what still holds for the session's current projects and everywhere. It gives a decision once per context unless what it says changes.
 - **With each prompt and after each round of tool calls, what is new:** what the person sent to their other sessions since it last looked, plus messages that had to wait for room. When any of those appear, the hook tells the session to compare send times because it may already have seen a newer instruction. Each line of the title, message and reply starts with `>`. The title fits one line of up to 120 characters. [Pastes and picks](logs.md) keep their marks. Each message has the session it was said to, where that one works, the time, and the end of what it answered. The hook and the judge keep the last 500 UTF-16 code units, leaving out a character that crosses the cut. The hook marks a shortened reply with `...`.
+
+**In Codex**, setup adds command hooks to `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`). Review and trust them in Codex. The plugin supplies the skills. The managed hook returns `hookSpecificOutput.additionalContext` for `SessionStart`, `UserPromptSubmit` and `PostToolUse` when there is something to tell a connected session. Claude Code uses `PostToolBatch` for the last of these. Uninstall removes only the entries marked `GROVEMEMORY_CODEX_MANAGED=1` in Codex.
 
 **With the Claude Code plugin**, put the installed `grovememory` on PATH. The plugin checks for setup (`feeder.json`) and gives one line of guidance at session start if setup or the executable is missing. It passes each event to `grovememory hook`, which gives connected sessions their [tool commands](tools.md). No MCP registration is needed.
 
@@ -31,7 +33,7 @@ For each event the plugin steps aside for an existing GroveMemory command in Cla
 
 When running the source directly without `GROVEMEMORY_DIR` it tells only what is new. Set `GROVEMEMORY_BRIEF_DIR` too for the lines of [briefs](briefs.md) that are kept there, and `GROVEMEMORY_USAGE_DIR` to count what it did.
 
-The hook reads all projects in `~/.claude/projects` or, when set, `$CLAUDE_CONFIG_DIR/projects`. To use other folders, append the same full paths as for [the feeder](reading.md#by-itself). One project's folder also works. Add `--without-terminal` if the feeder uses it.
+The hook reads Codex logs in `$CODEX_HOME/sessions` (default `~/.codex/sessions`) and all Claude Code projects in `~/.claude/projects` or, when set, `$CLAUDE_CONFIG_DIR/projects`. To use other folders, append the same full paths as for [the feeder](reading.md#by-itself). One project's folder also works. Add `--without-terminal` if the feeder uses it.
 
 **To turn it on and off,** for non-default settings prefix each command below with `GROVEMEMORY_CONFIG_DIR='<settings folder>'` using the same full path as the hook.
 
@@ -42,7 +44,7 @@ The hook reads all projects in `~/.claude/projects` or, when set, `$CLAUDE_CONFI
 | `grovememory connect` | Lists the connected ones |
 | `touch <settings' folder>/off` | Quiets it for all. Remove the file, and each is told what came in the meantime |
 
-Run `grovememory connect on` inside the session for immediate instructions. While globally off, the hook stays quiet and gives the instructions on its first look after the memory is back on. The installed [tool commands](tools.md) need `grovememory` on the session shell's PATH. They include `GROVEMEMORY_CONFIG_DIR` when settings have moved. Direct checkout commands include both the settings folder and the full script path. Neither requires GroveMemory variables when starting Claude Code. Claude Code supplies `CLAUDE_CODE_SESSION_ID`. Nothing is installed in the working folder. Each call checks the connection again, so `off` stops even a command the session remembers.
+Run `grovememory connect on` inside the session for immediate instructions. While globally off, the hook stays quiet and gives the instructions on its first look after the memory is back on. The installed [tool commands](tools.md) need `grovememory` on the session shell's PATH. They include `GROVEMEMORY_CONFIG_DIR` when settings have moved. Direct checkout commands include both the settings folder and the full script path. Neither requires GroveMemory variables when starting either agent. Codex supplies `CODEX_THREAD_ID` and Claude Code supplies `CLAUDE_CODE_SESSION_ID`. Nothing is installed in the working folder. Each call checks the connection again, so `off` stops even a command the session remembers.
 
 **The [page](page.md#settings) switches one connected session separately.** Once the computer takes over an off switch, that session hears nothing at its next prompt or tool call. Other hooks and the feeder skip messages sent by that session while switched off. Turning it on resumes delivery. What it heard and what the record already holds stays. The settings file `switches` keeps the times the computer changed each switch so reading logs again skips the same messages. A connected copy has its own switch.
 
@@ -69,4 +71,4 @@ While the computer is offline it follows the last settings it received. A tool c
 
 At startup and after compaction a session gets its standing permissions, including those from the shared part of a resumed or copied log. An order for one occasion stays off the list. Once a message has been read as permissions alone, the hook leaves it out of other sessions’ news. Unread news gives no authority.
 
-Holds and prohibitions remain shared. A grant explicitly opened to everyone includes the person's words and what they cover. It covers nothing else. For money, deleting, publishing or releasing, keys or access, other sessions must ask first even when a grant names everyone. Memory cannot answer a Claude Code permission prompt.
+Holds and prohibitions remain shared. A grant explicitly opened to everyone includes the person's words and what they cover. It covers nothing else. For money, deleting, publishing or releasing, keys or access, other sessions must ask first even when a grant names everyone. Memory cannot answer either agent’s permission prompt.

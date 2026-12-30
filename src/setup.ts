@@ -12,16 +12,8 @@ import { statusOf } from "./failure.ts";
 import { z } from "zod";
 import { momentOf, timeZoneOf } from "./days.ts";
 import { previewHistory, type Estimate } from "./dream.ts";
-import {
-  environment,
-  hook,
-  logs,
-  projects,
-  read,
-  save,
-  settings,
-  uninstallFlags,
-} from "./installation.ts";
+import { agents, type Agent } from "./agents.ts";
+import { environment, hook, read, save, settings, uninstallFlags } from "./installation.ts";
 import { searchModels } from "./search.ts";
 import { expectedService, LingerError, service } from "./service.ts";
 
@@ -151,8 +143,8 @@ function price(label: string, { steps, usd }: Estimate) {
   console.log(label + " - " + count + " new messages, " + cost);
 }
 
-async function history(ask: Ask) {
-  const preview = await previewHistory(projects);
+async function history(ask: Ask, roots: string[]) {
+  const preview = await previewHistory(...roots);
   const now = new Date().toISOString();
   price("From now", preview(now));
   price("Everything", preview());
@@ -193,15 +185,24 @@ export async function setup(check: boolean, models = searchModels) {
     }).status === 0;
   const git = works("git", "--version");
   const gh = works("gh", "--version");
-  const hasLogs = (await stat(logs).catch(() => undefined))?.isDirectory() ?? false;
+  const installed: Agent[] = [];
+  for (const agent of agents) {
+    const found = (await stat(agent.folder).catch(() => undefined))?.isDirectory();
+    if (found || works(agent.binary, "--version")) installed.push(agent);
+    else if (check)
+      console.log(
+        agent.shortName + " logs and " + agent.shortName + " hook skipped (not detected).",
+      );
+  }
+  const roots = installed.map((agent) => agent.root);
+  const detected = installed.length > 0;
   const prerequisites: [string, boolean, string][] = [
     ["Node 26+", Number(process.versions.node.split(".")[0]) >= 26, "npm install --global node@26"],
     ["git", git, git ? "" : installHint("git", works)],
     ["gh", gh, gh ? "" : installHint("gh", works)],
   ];
   if (gh) prerequisites.push(["gh sign-in", works("gh", "auth", "status"), "gh auth login"]);
-  const missingLogs =
-    "Claude logs are missing. Run claude to start Claude Code once and create them.";
+  const missingLogs = "Start Claude Code or Codex once to create session logs.";
   if (!check) {
     const blocked = prerequisites.filter(([, ready]) => !ready);
     for (const [name, , fix] of blocked) {
@@ -210,17 +211,17 @@ export async function setup(check: boolean, models = searchModels) {
         name + " is missing or invalid. Run " + (fix.startsWith("https:") ? open + " " : "") + fix,
       );
     }
-    if (!hasLogs) console.log(missingLogs);
+    if (!detected) console.log(missingLogs);
     if (!process.stdin.isTTY)
       console.log("GroveMemory setup needs a terminal. Open one to continue.");
-    if (blocked.length || !hasLogs || !process.stdin.isTTY) {
+    if (blocked.length || !detected || !process.stdin.isTTY) {
       console.log("Complete the steps above, then run grovememory setup again.");
       return false;
     }
   }
   for (const step of prerequisites) report(...step);
   for (const [name, value] of Object.entries(environment)) {
-    if (name.endsWith("_DIR") || name.startsWith("GROVEINDEX_")) {
+    if (name === "CODEX_HOME" || name.endsWith("_DIR") || name.startsWith("GROVEINDEX_")) {
       if (!isAbsolute(value)) throw new Error("Set " + name + " to an absolute path.");
     }
   }
@@ -237,12 +238,13 @@ export async function setup(check: boolean, models = searchModels) {
   let keyStatus: string;
   if (!check) {
     await mkdir(join(homedir(), ".grovememory"), { recursive: true, mode: 0o700 });
+    for (const { folder } of installed) await mkdir(folder, { recursive: true, mode: 0o700 });
     const input = questions();
     try {
       keyStatus = await key(input.ask);
       if (keyStatus === "ok" && (!since || !limit)) {
         if (!since) {
-          since = await history(input.ask);
+          since = await history(input.ask, roots);
           await save(config, JSON.stringify({ since, limit }) + "\n");
         }
         while (!limit) {
@@ -274,8 +276,12 @@ export async function setup(check: boolean, models = searchModels) {
       repair,
       keyStatus === "missing" ? "is missing" : "failed the check (" + keyStatus + ")",
     );
-  if (hasLogs) console.log("Claude logs OK");
-  else {
+  for (const agent of installed)
+    report(
+      agent.shortName + " logs",
+      !!(await stat(agent.folder).catch(() => undefined))?.isDirectory(),
+    );
+  if (!detected) {
     console.log(missingLogs);
     ok = false;
   }
@@ -311,16 +317,20 @@ export async function setup(check: boolean, models = searchModels) {
   }
   report("Search models", !!ready, repair, "are missing or invalid");
   if (installLocal && !ready) return stop(modelFix);
-  let hooksReady = false;
-  const hookFix = "Check the JSON and permissions of Claude Code settings.json";
-  try {
-    if (installLocal) await hook("install");
-    hooksReady = await hook("check");
-  } catch {
-    if (check) console.error(hookFix + ".");
+  for (const agent of installed) {
+    let hooksReady = false;
+    const hookFix = "Check the JSON and permissions of " + agent.label;
+    try {
+      if (installLocal) await hook(agent, "install", roots);
+      hooksReady = await hook(agent, "check", roots);
+    } catch {
+      if (check) console.error(hookFix + ".");
+    }
+    report(agent.shortName + " hook", hooksReady);
+    if (installLocal && !hooksReady) return stop(hookFix);
+    if (agent.name === "Codex" && hooksReady)
+      console.log("Review and trust the GroveMemory hooks in Codex when prompted.");
   }
-  report("Claude hook", hooksReady);
-  if (installLocal && !hooksReady) return stop(hookFix);
   let serviceReady = false;
   const command =
     process.platform === "darwin"
@@ -328,7 +338,7 @@ export async function setup(check: boolean, models = searchModels) {
       : "systemctl --user daemon-reload";
   const serviceFix = "Log in as your usual user and run " + command;
   try {
-    const expected = since && limit ? await expectedService(since, limit) : undefined;
+    const expected = since && limit ? await expectedService(since, limit, roots) : undefined;
     if (installLocal) await service("install", expected);
     serviceReady = await service("check", expected);
   } catch (error) {
@@ -348,7 +358,7 @@ export async function setup(check: boolean, models = searchModels) {
   if (ok && !check) {
     for (const flag of uninstallFlags()) await rm(flag, { force: true });
   }
-  if (ok) console.log("Ready. Run grovememory connect on in a Claude Code session.");
+  if (ok) console.log("Ready. Run grovememory connect on in your agent session.");
   return ok;
 }
 if (import.meta.main) {

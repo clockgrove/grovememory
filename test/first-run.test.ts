@@ -21,16 +21,17 @@ test("setup reports each missing part once in an empty home", () => {
   const lines = stdout.trimEnd().split("\n");
   assert.match(lines.pop()!, /^Optional Cloudflare server /);
   assert.deepEqual(lines, [
+    "Claude logs and Claude hook skipped (not detected).",
+    "Codex logs and Codex hook skipped (not detected).",
     "Node 26+ OK",
     "git is missing or invalid, so see https://git-scm.com/downloads.",
     "gh is missing or invalid, so see https://cli.github.com/.",
     "Models key (0600) is missing.",
-    "Claude logs are missing. Run claude to start Claude Code once and create them.",
+    "Start Claude Code or Codex once to create session logs.",
     "History has no start time or import choice.",
     "Daily spending limit is missing or invalid.",
     "Daily judging limit $0.50 OK",
     "Search models are missing or invalid.",
-    "Claude hook is missing or invalid.",
     "Feeder service is missing or invalid.",
     "Run grovememory setup to finish or repair the installation.",
   ]);

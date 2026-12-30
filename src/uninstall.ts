@@ -5,6 +5,7 @@ import { quote } from "./session-help.ts";
 import { parseArgs } from "node:util";
 import { eraseLines } from "./brief.ts";
 import { onlyFeeder } from "./feed.ts";
+import { agents } from "./agents.ts";
 import { hook, save, settings, uninstallFlags } from "./installation.ts";
 import { folderIn, openRecord } from "./open.ts";
 import { openUsage } from "./open-usage.ts";
@@ -124,7 +125,8 @@ if (import.meta.main) {
     }
   }
   for (const flag of uninstallFlags()) await attempt("silence the plugin", () => save(flag, ""));
-  await attempt("remove the managed hook", () => hook("remove"));
+  for (const agent of agents)
+    await attempt("remove the managed " + agent.name + " hook", () => hook(agent, "remove"));
   await attempt("remove the service (it may still run, retry grovememory service remove)", () =>
     service("remove"),
   );

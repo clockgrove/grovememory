@@ -1,6 +1,12 @@
 # Reading session logs
 
-`src/logs.ts` reads what the person typed from Claude Code's logs. `src/save-logs.ts` saves it, and the record redacts each message as it is added.
+`src/logs.ts` reads what the person typed from Claude Code and Codex logs. `src/save-logs.ts` saves it, and the record redacts each message as it is added.
+
+## Codex
+
+The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It accepts interactive CLI and VS Code sources from `session_meta`, skipping exec runs and subagents. Only `event_msg` entries of type `user_message` supply the person’s words. User-role response items can include injected instructions and are ignored. Each message keeps its timestamp and session, the project found from the working directory and the preceding assistant reply. The session id and byte position identify the message on later scans. `--without-terminal` skips CLI prompts.
+
+## Claude Code
 
 Setup uses a quoted `projects/*` to read each project folder and watch new ones, including remote-control logs. An empty projects directory is allowed. An individual folder argument still needs session logs.
 

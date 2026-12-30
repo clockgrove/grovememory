@@ -430,12 +430,12 @@ export async function withoutErased(record: MemoryRecord, messages: readonly New
 }
 
 /** One scan for all the first-start previews. No model or search is opened. */
-export async function previewHistory(folder: string) {
+export async function previewHistory(...folders: string[]) {
   const record = openRecord();
   const items = await record.items();
   const messages = await withoutErased(
     record,
-    await messagesIn([folder], {
+    await messagesIn(folders, {
       notMine: await notMine(),
       allows: (await switches(process.env.GROVEMEMORY_CONFIG_DIR ?? "")).allows,
     }),

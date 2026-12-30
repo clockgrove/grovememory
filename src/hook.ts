@@ -1,5 +1,5 @@
 /**
- * A hook for Claude Code: `node src/hook.ts [--without-terminal] [<folder of logs>...]`, with
+ * A hook for Claude Code and Codex: `node src/hook.ts [--without-terminal] [<folder of logs>...]`, with
  * GROVEMEMORY_CONFIG_DIR set. It tells a connected session what the person sent to their other
  * sessions since it last looked, and at its start, with GROVEMEMORY_DIR set, what holds.
  *
@@ -11,6 +11,7 @@
  *
  * It runs for every event of every session, so all that is big is loaded only once it is needed.
  */
+import { afterTools } from "./agents.ts";
 import { notMine } from "./not-mine.ts";
 import { bySaidAt } from "./order.ts";
 import { draftOf } from "./whole-file.ts";
@@ -38,7 +39,7 @@ import type { NewEvent, Omission, Draw, Usage } from "./usage.ts";
 
 export { isOff };
 
-/** What Claude Code gives a hook, as far as it is used here. */
+/** What each agent gives a hook, as far as it is used here. */
 export interface HookInput {
   session_id: string;
   hook_event_name: string;
@@ -226,8 +227,7 @@ export async function look(
         break;
       } catch (error) {
         if ((error as { errcode?: number }).errcode !== 5) throw error;
-        if (input.hook_event_name === "PostToolBatch" && input.source === undefined)
-          return undefined;
+        if (afterTools(input.hook_event_name) && input.source === undefined) return undefined;
         if (performance.now() >= until) {
           contextOnly = true;
           break;
@@ -258,7 +258,7 @@ export async function look(
 }
 
 async function prepare(
-  { session_id: session, source, cwd, hook_event_name, prompt }: HookInput,
+  { session_id: session, source, cwd, hook_event_name, prompt, transcript_path }: HookInput,
   folders: string[],
   settings: string,
   redactor: () => Promise<Redactor>,
@@ -295,7 +295,9 @@ async function prepare(
   }
   const { files, complete } = await scanLogs({ roots: folders });
   const sizes = await sizesOf(files);
-  const own = Object.keys(sizes).find((path) => basename(path) === `${session}.jsonl`);
+  const own = Object.keys(sizes).find(
+    (path) => path === transcript_path || basename(path) === `${session}.jsonl`,
+  );
   const help = !last || last.helpPending || source !== undefined ? instructions : "";
   const isStart = !last || source !== undefined;
   // Bound the shared part at each fork, even when the parent never ran the hook.
@@ -595,7 +597,7 @@ async function prepare(
     !draws.length &&
     (!parts.length || (parts.length === 1 && help)) &&
     omitted.length &&
-    hook_event_name !== "PostToolBatch"
+    !afterTools(hook_event_name)
   ) {
     did.push({
       kind: "told",
@@ -730,22 +732,19 @@ if (import.meta.main) {
     }
     // That it looked is written once for a prompt, and not after each round of tool calls.
     let batchMs: number | undefined;
-    if (
-      process.env.GROVEMEMORY_USAGE_DIR &&
-      (on === "PostToolBatch" || on === "UserPromptSubmit")
-    ) {
+    if (process.env.GROVEMEMORY_USAGE_DIR && (afterTools(on) || on === "UserPromptSubmit")) {
       try {
         const { batches } = await import("./comparison.ts");
         batchMs = batches(
           settings,
           session,
-          on === "PostToolBatch" ? Math.round(performance.now()) : undefined,
+          afterTools(on) ? Math.round(performance.now()) : undefined,
         );
       } catch (error) {
         fail(error);
       }
     }
-    if (on !== "PostToolBatch")
+    if (!afterTools(on))
       did.push({
         kind: "health",
         session,
