@@ -25,6 +25,8 @@ export type NewMessage = Omit<Message, "receivedAt">;
 export type Redact = (message: NewMessage) => Promise<NewMessage>;
 
 export interface LogOptions {
+  /** A legacy event may already have been saved before its completed item arrived. */
+  hasLegacy?: (id: string) => Promise<boolean>;
   notMine?: (text: string) => boolean;
   /** Only for re-redaction. Keep the layout the record received. */
   useOriginal?: (id: string, text: string) => boolean;
@@ -570,12 +572,21 @@ async function* rows(path: string, start: number, count: Count, reached: (end: n
         const prior = pending.row;
         if (
           prior.turn === row.turn &&
-          !row.reply &&
+          (!row.reply || row.reply === prior.reply) &&
           prior.legacy !== row.legacy &&
           prior.message.content[0].text === row.message.content[0].text
         ) {
-          if (prior.legacy) yield { row: { ...row, reply: prior.reply }, end, reader };
-          else yield pending;
+          // A scan that reached the first row has already seen this prompt.
+          const completed = prior.legacy ? row : prior;
+          yield {
+            row: {
+              ...completed,
+              reply: prior.reply,
+              legacyId: prior.legacy ? prior.uuid : undefined,
+            },
+            end: pending.end,
+            reader,
+          };
           pending = undefined;
           continue;
         }
@@ -593,6 +604,7 @@ export async function* find(
   {
     allows,
     useOriginal,
+    hasLegacy,
     notMine,
     projects = {},
     withoutTerminal = false,
@@ -732,6 +744,13 @@ export async function* find(
       const content: Row = queued ? marks.prompt : local ? row.content : row.message?.content;
       if (typeof content !== "string" && !Array.isArray(content)) continue;
 
+      if (
+        reader instanceof CodexLog &&
+        row.legacyId &&
+        end > from &&
+        (await hasLegacy?.(`codex-${row.legacyId}`))
+      )
+        continue;
       const uuid: string = row.uuid;
       const session: string = row.forkedFrom?.sessionId ?? row.sessionId;
       const when = new Date(row.sentAtMs ?? row.timestamp);

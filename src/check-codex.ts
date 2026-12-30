@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { codexPrompt } from "./codex-logs.ts";
+import { CodexLog, codexPrompt } from "./codex-logs.ts";
 import { filesOf, lines } from "./logs.ts";
 
 /** Check the format independently of whether the owner wants a prompt saved. */
@@ -15,6 +15,7 @@ async function unknownVersion(path: string, since: number) {
       continue;
     }
     if (row?.type === "session_meta") {
+      if (!new CodexLog(row.payload).session) return;
       const value = row.payload?.cli_version;
       version = typeof value === "string" ? value : "(unknown version)";
     }

@@ -35,3 +35,29 @@ test("unknown Codex versions surface in setup --check only for recent logs with 
   assert.match(check, /GroveMemory does not understand Codex 0\.202\.0\./);
   assert.doesNotMatch(check, /Private pears/);
 });
+
+test("subagent turns without user items do not fail the setup check", async (t) => {
+  const h = await home(t, false);
+  const day = join(h.root, ".codex", "sessions", "2026", "12", "30");
+  await mkdir(day, { recursive: true });
+  h.setup("made-up-value\nnow\n2.5\n");
+  const rows = [
+    {
+      type: "session_meta",
+      payload: { id: "child", source: "cli", thread_source: "subagent", cli_version: "0.177.3" },
+    },
+    { type: "event_msg", payload: { type: "task_started" } },
+    {
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        item: { type: "AgentMessage", content: [{ type: "Text", text: "Done." }] },
+      },
+    },
+  ];
+  await writeFile(
+    join(day, "rollout-child.jsonl"),
+    rows.map((row) => JSON.stringify(row) + "\n").join(""),
+  );
+  assert.doesNotMatch(h.setup("", 0, true), /does not understand/);
+});

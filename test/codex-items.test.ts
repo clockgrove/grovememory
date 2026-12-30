@@ -4,7 +4,7 @@ import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { messagesAfter, messagesIn } from "../src/logs.ts";
+import { messagesAfter, messagesFrom, messagesIn } from "../src/logs.ts";
 
 // Shortened Codex 0.177.3 rollout from the issue, before changing it to an interactive session.
 const meta = {
@@ -264,5 +264,102 @@ test("replies collect completed agent messages in order only since the previous 
       ["Yes.", "I counted three.\nKeep all three?", at],
       ["Wait.", undefined, undefined],
     ],
+  );
+});
+
+const older = (message: string, type = "user_message") => ({
+  type: "event_msg",
+  timestamp: prompt.timestamp,
+  payload: { type, message },
+});
+
+test("steering a goal and submitting a queued prompt both count", async (t) => {
+  const { write, read } = await rollout(t);
+  await write(heading(), turn("goal"), prompt, turn("queue"), item("more", "Keep the pears too."));
+  assert.deepEqual(
+    (await read()).map((m) => m.text),
+    ["Leave the plum trees.", "Keep the pears too."],
+  );
+});
+
+test("side chats saved by the terminal contain typed messages", async (t) => {
+  const { write, read } = await rollout(t);
+  await write(heading({ thread_source: "tui_side_chat" }), turn(), prompt);
+  assert.deepEqual(
+    (await read()).map((m) => m.text),
+    ["Leave the plum trees."],
+  );
+  assert.deepEqual(await read(true), []);
+});
+
+test("consecutive older prompts still answer the same question", async (t) => {
+  const { write, read } = await rollout(t);
+  await write(
+    heading(),
+    turn(),
+    older("Check the pears."),
+    older("Prune them?", "agent_message"),
+    older("Yes."),
+    older("And the plums."),
+  );
+  assert.deepEqual(
+    (await read()).map((m) => m.answering),
+    [undefined, "Prune them?", "Prune them?"],
+  );
+});
+
+test("copied fork answers remain available to the first own prompt", async (t) => {
+  const { write, read } = await rollout(t);
+  await write(
+    heading({ forked_from_id: "parent" }),
+    { ...start, payload: { type: "task_started", started_at: 1 } },
+    older("Check the trees."),
+    older("Shall I prune?", "agent_message"),
+    turn(),
+    older("Yes, prune."),
+  );
+  assert.deepEqual(
+    (await read()).map((m) => [m.text, m.answering]),
+    [["Yes, prune.", "Shall I prune?"]],
+  );
+});
+
+test("automated turns contribute assistant context but no prompt", async (t) => {
+  const { write, read } = await rollout(t);
+  await write(
+    heading(),
+    turn(),
+    prompt,
+    answer("Three trees.", prompt.timestamp),
+    turn("automation"),
+    item("auto", "Inspect."),
+    answer("Prune them?", "2026-12-30T08:24:58.000Z"),
+    turn(),
+    item("yes", "Yes."),
+  );
+  assert.deepEqual(
+    (await read()).map((m) => [m.text, m.answering]),
+    [
+      ["Leave the plum trees.", undefined],
+      ["Yes.", "Three trees.\nPrune them?"],
+    ],
+  );
+});
+
+test("incremental reads count a mixed pair at its first row", async (t) => {
+  const { write, path, read } = await rollout(t);
+  await write(heading(), turn(), older("Prune?", "agent_message"), older("Leave the plum trees."));
+  const first = await messagesFrom(path, 0);
+  assert.deepEqual(
+    first.messages.map((m) => m.id),
+    ["codex-b157e21ee9d47f9e7d36e66dcad49b06"],
+  );
+  await appendFile(path, jsonl(prompt));
+  const second = await messagesFrom(path, first.end);
+  assert.deepEqual(second.messages, []);
+  assert.ok(second.end > first.end);
+  assert.deepEqual(
+    (await read()).map((m) => [m.id, m.answering]),
+    [["codex-" + prompt.payload.item.id, "Prune?"]],
   );
 });

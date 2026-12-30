@@ -40,7 +40,7 @@ export class CodexLog {
   cwd?: string;
   model?: string;
   readonly #began: number;
-  #skip = false;
+  #skipPrompt = false;
   #turn = 0;
   #last = { timestamp: undefined as unknown, count: 0 };
   #reply: { at: string; text: string; model: string | undefined } | undefined;
@@ -56,7 +56,9 @@ export class CodexLog {
       (meta?.source === "cli" || meta?.source === "vscode") &&
       typeof meta.id === "string" &&
       meta.originator !== "codex_exec" &&
-      (meta.thread_source == null || meta.thread_source === "user")
+      (meta.thread_source == null ||
+        meta.thread_source === "user" ||
+        meta.thread_source === "tui_side_chat")
     ) {
       this.session = meta.id;
       this.cwd = meta.cwd;
@@ -74,10 +76,12 @@ export class CodexLog {
       this.#turn++;
       const trigger = payload.turn_attribution?.turn_trigger;
       // Older forks re-stamp copied rows but retain the original turn's start.
-      this.#skip = payload.started_at < this.#began || (trigger != null && trigger !== "user");
+      // A person can steer a goal or submit a queued message.
+      this.#skipPrompt =
+        payload.started_at < this.#began ||
+        (trigger != null && trigger !== "user" && trigger !== "goal" && trigger !== "queue");
       return;
     }
-    if (this.#skip) return;
     if (type === "response_item" && payload.type === "message" && payload.role === "assistant") {
       this.reply(timestamp, textOf(payload, "output_text", "\n"));
       return;
@@ -87,10 +91,12 @@ export class CodexLog {
       return this.reply(timestamp, payload.message);
     if (payload.type === "item_completed" && payload.item?.type === "AgentMessage")
       return this.reply(timestamp, textOf(payload.item, "Text"), true);
+    if (this.#skipPrompt) return;
     const prompt = codexPrompt(payload);
     if (!prompt) return;
     const reply = this.#reply;
-    this.#reply = undefined;
+    // Consecutive legacy prompts answer the same last reply.
+    if (prompt.id) this.#reply = undefined;
     this.#items = false;
     return {
       timestamp,
