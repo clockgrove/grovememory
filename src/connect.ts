@@ -9,6 +9,7 @@
  * The hook asks this for every session there is, so nothing big is loaded here before it is needed.
  */
 import { shellSession as here } from "./agents.ts";
+import { isSessionId } from "./ids.ts";
 import { writeFailure } from "./sandbox.ts";
 import { writeWhole } from "./whole-file.ts";
 import { access, mkdir, readdir, readFile, rm, utimes } from "node:fs/promises";
@@ -29,10 +30,6 @@ const textOf = (path: string) =>
     if (missing(error)) return undefined;
     throw error;
   });
-
-/** Whether it can be the name of a file. An id from a log can be anything. */
-export const isSessionId = (text: unknown): text is string =>
-  typeof text === "string" && /^[A-Za-z0-9][\w-]*$/.test(text);
 
 async function put(folder: string, session: string, text: string) {
   if (!isSessionId(session)) throw new Error("That is no id of a session.");
