@@ -14,7 +14,7 @@ import { testRedactor } from "./helpers/redactor.ts";
 test("the feeder saves only Codex typing with the preceding reply, project and time", async (t) => {
   const home = await mkdtemp(join(tmpdir(), "rollout-"));
   const env = process.env;
-  process.env = { ...env, CODEX_HOME: home, CLAUDE_CONFIG_DIR: join(home, "other") };
+  process.env = { ...env, CODEX_HOME: home, CLAUDE_CONFIG_DIR: home, COPILOT_HOME: home };
   t.after(async () => {
     process.env = env;
     await rm(home, { recursive: true, force: true });

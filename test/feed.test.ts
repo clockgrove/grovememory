@@ -754,12 +754,11 @@ test("a second feeder of one record is told so, until the first has ended", asyn
 
 test("Claude project sources default to the configured projects folder", async (t) => {
   const { logs, type, start, until, did, items } = await world(t);
-  const before = process.env.CLAUDE_CONFIG_DIR;
+  const { env } = process;
   t.after(() => {
-    if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-    else process.env.CLAUDE_CONFIG_DIR = before;
+    process.env = env;
   });
-  process.env.CLAUDE_CONFIG_DIR = logs;
+  process.env = { ...env, CLAUDE_CONFIG_DIR: logs, CODEX_HOME: logs, COPILOT_HOME: logs };
   const projects = join(logs, "projects");
   const remote = join(projects, "gate", "b", "remote-control");
   await mkdir(remote, { recursive: true });
