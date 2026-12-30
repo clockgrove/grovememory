@@ -661,6 +661,8 @@ async function* rows(
     reader ??= readerFor(row);
     if (reader) {
       row = reader.row(row, end - Buffer.byteLength(line) - Number(whole), allows);
+      // A review's own task_started follows its entry and identifies inherited turns.
+      if (pending?.row.review?.copied) pending = undefined;
       if (!row) continue;
     }
 
@@ -676,6 +678,8 @@ async function* rows(
       if (pending) {
         const prior = pending.row;
         if (
+          !prior.review &&
+          !row.review &&
           prior.turn === row.turn &&
           (!row.reply || row.reply === prior.reply) &&
           prior.legacy !== row.legacy &&

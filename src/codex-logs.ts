@@ -58,6 +58,7 @@ export class CodexLog {
   readonly #began: number;
   #copied = false;
   #automated = false;
+  #review: { text: string; turn: number; copied: boolean } | undefined;
   readonly history?: { rollout: string; end: number };
 
   get lastReply() {
@@ -111,6 +112,11 @@ export class CodexLog {
       // Older forks re-stamp copied rows but retain the original turn's start.
       // A person can steer a goal or submit a queued message.
       this.#copied = payload.started_at < this.#began;
+      if (this.#review) {
+        // The reader still holds the entry until the next prompt or end of file.
+        if (this.#review.turn === this.#turn) this.#review.copied = this.#copied;
+        else this.#review = undefined;
+      }
       this.#automated =
         trigger != null && trigger !== "user" && trigger !== "goal" && trigger !== "queue";
       return;
@@ -127,12 +133,16 @@ export class CodexLog {
       return this.reply(timestamp, payload.message);
     if (payload.type === "item_completed" && payload.item?.type === "AgentMessage" && allowed())
       return this.reply(timestamp, textOf(payload.item, "Text"), true);
-    // Review entry precedes task_started, so the trigger still belongs to the previous turn.
+    // Review entry precedes task_started, so both turn flags still belong to the previous turn.
     const review = customReview(payload);
-    if (!review && this.#automated && !this.#copied) return;
     const prompt = review ?? codexPrompt(payload);
     if (!prompt) return;
-    if (this.#copied) {
+    // Migration can put the review's UserMessage in the original thread.
+    // Only the first prompt can be its copy, even if the person repeats the text.
+    const repeated = !review && prompt.id && this.#review?.text === prompt.text;
+    this.#review = review ? { text: review.text, turn: this.#turn + 1, copied: false } : undefined;
+    if (!review && this.#automated && !this.#copied) return;
+    if (!review && this.#copied) {
       if (allowed()) {
         this.#reply = undefined;
         this.#items = false;
@@ -144,6 +154,7 @@ export class CodexLog {
     const legacyId = !prompt.id || migrated ? this.legacyId(this.session, timestamp) : undefined;
     if (!allowed()) return;
     const skipped =
+      repeated ||
       (prompt.id && payload.thread_id != null && payload.thread_id !== session) ||
       (!review && prompt.text.startsWith(initOpening));
     const reply = this.#reply;
@@ -156,6 +167,7 @@ export class CodexLog {
       sessionId: this.session,
       cwd: this.cwd,
       reply,
+      review: this.#review,
       turn: this.#turn,
       legacy: !prompt.id,
       type: "user",
@@ -182,6 +194,7 @@ export class CodexLog {
 
   private reply(at: string, text?: string, item = false) {
     if (!text?.trim() || (this.#items && !item)) return;
+    this.#review = undefined;
     // The same answer can also appear as a response item or a legacy event.
     const previous = this.#items ? this.#reply?.text : undefined;
     this.#items = item;

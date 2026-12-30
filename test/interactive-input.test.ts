@@ -122,3 +122,50 @@ test("hook-agreement reads the same typed messages as the feeder", async (t) => 
     assert.deepEqual(await messagesAfter(path, 0), messages);
   }
 });
+
+test("migrated-review saves the entry once and keeps a later identical prompt", async (t) => {
+  for (const id of ["item-1", "original-entry"]) {
+    const entry = completed({ ...review.payload.item, id });
+    const migrated = completed({ ...copy.payload.item, id: "item-2" });
+    const later = completed({ ...copy.payload.item, id: "item-3" });
+    const path = await log(t, codex, entry, start, migrated, start, later);
+    const { messages } = await messagesFrom(path, 0);
+    assert.deepEqual(
+      messages.map((m) => [m.text, m.saidAt]),
+      [
+        [instructions, time(1)],
+        [instructions, time(5)],
+      ],
+    );
+    assert.deepEqual(await messagesAfter(path, 0), messages);
+  }
+});
+
+test("fork-review keeps the first new review and the last inherited answer", async (t) => {
+  const fork = { ...codex, payload: { ...codex.payload, forked_from_id: "parent" } };
+  const inherited = event({ type: "task_started", started_at: 1 });
+  const answer = completed({
+    type: "AgentMessage",
+    id: "reply",
+    content: [{ type: "Text", text: "Ready to sow?" }],
+  });
+  const path = await log(
+    t,
+    fork,
+    inherited,
+    automatedPrompt,
+    completed({ ...review.payload.item, id: "old" }),
+    inherited,
+    completed({ ...copy.payload.item, id: "item-2" }),
+    answer,
+    review,
+    start,
+    copy,
+  );
+  const { messages } = await messagesFrom(path, 0);
+  assert.deepEqual(
+    messages.map((m) => [m.text, m.saidAt, m.answering, m.answeringAt]),
+    [[instructions, time(7), "Ready to sow?", time(6)]],
+  );
+  assert.deepEqual(await messagesAfter(path, 0), messages);
+});
