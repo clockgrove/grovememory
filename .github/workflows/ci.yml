@@ -58,6 +58,9 @@ jobs:
       - name: Test
         run: corepack pnpm test
 
+      - name: Start the Worker
+        run: CLOUDFLARE_CF_FETCH_ENABLED=false node --test test/worker/access.test.ts
+
       - name: Test the long test files that the pull request edits
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: |

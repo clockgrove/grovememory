@@ -1,4 +1,4 @@
-/** Short forms of ids, for the tools to show and take. */
+/** Short forms of ids, for the tools to show and take, and what the id of a session can be. */
 
 /** How many characters more than it needs today a short id's beginning has, so it stays the only one a while. */
 const SPARE = 4;
@@ -77,3 +77,7 @@ export function findIds(ids: readonly string[], given: string): string[] {
 }
 
 /** What holds, shortened: a line that stands in for the decisions it names. */
+
+/** Whether it can be the name of a file. An id from a log can be anything. */
+export const isSessionId = (text: unknown): text is string =>
+  typeof text === "string" && /^[A-Za-z0-9][\w-]*$/.test(text);
