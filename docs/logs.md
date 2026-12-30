@@ -4,7 +4,16 @@
 
 ## Codex
 
-The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It accepts interactive CLI and VS Code sources from `session_meta`, skipping exec runs and subagents. Only `event_msg` entries of type `user_message` supply the person’s words. User-role response items can include injected instructions and are ignored. Each message keeps its timestamp and session, the project found from the working directory and the preceding assistant reply. The session id and the time of the row identify the message on later scans, with a count when two have the same time. A fork can start with a copy of the original's rows. Turns that started before the session did are such copies and are left out. `--without-terminal` skips CLI prompts.
+The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It reads interactive `cli` and `vscode` sessions, skipping exec runs, subagents and turns marked with a trigger other than `user`. `--without-terminal` skips `cli` and sessions whose originator is `codex_cli_rs`, even with a `vscode` source.
+
+Tests use invented messages in two Codex log formats.
+
+- **0.177.3** writes `event_msg` rows of type `item_completed`. A `UserMessage` supplies its own item id and the text inputs, including pasted text and messages sent during a turn. Images are ignored. The preceding reply combines the `AgentMessage` items since the previous prompt in log order, with the time of the last one.
+- **0.145.0** uses `user_message` events. The session id, row time and a count for messages at the same time identify each prompt. The reader takes replies from `agent_message` events or assistant `response_item` messages. When a prompt has both forms, the completed item supplies its id.
+
+Each prompt keeps the row time, session and project from the working directory. User-role response items can contain injected instructions and are ignored. Forks can point to an earlier session. In forks that copy rows, turns started before the fork are skipped.
+
+`grovememory setup --check` reports the Codex version and fails if a log modified in the last 24 hours has turns but no recognized user message rows. Even an image-only prompt counts as a recognized row.
 
 ## GitHub Copilot CLI
 

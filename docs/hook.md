@@ -37,6 +37,8 @@ When running the source directly without `GROVEMEMORY_DIR` it tells only what is
 
 The hook reads Copilot logs in `$COPILOT_HOME/session-state`, Codex logs in `$CODEX_HOME/sessions` (default `~/.codex/sessions`) and all Claude Code projects in `~/.claude/projects` or, when set, `$CLAUDE_CONFIG_DIR/projects`. To use other folders, append the same full paths as for [the feeder](reading.md#by-itself). One project's folder also works. Add `--without-terminal` if the feeder uses it.
 
+The hook shares the [Codex log reader](logs.md#codex) with the feeder. Tests cover Codex 0.177.3 `item_completed` events (`UserMessage` and `AgentMessage`) and the 0.145.0 format (`user_message`, `agent_message` and assistant `response_item` rows). Run `grovememory setup --check` to check recent logs for an unfamiliar format.
+
 **To turn it on and off,** for non-default settings prefix each command below with `GROVEMEMORY_CONFIG_DIR='<settings folder>'` using the same full path as the hook.
 
 | Command | What it does |
