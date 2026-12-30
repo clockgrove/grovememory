@@ -152,6 +152,7 @@ export function createSaver(run: FeedRun, { read, interrupt, requestRound }: OnS
             settled.add(path);
           const how = {
             notMine: scripted,
+            hasLegacy: async (id: string) => waiting.has(id) || record.knows(id),
             allows,
             withoutTerminal,
             since,

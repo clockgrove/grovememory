@@ -5,6 +5,7 @@
  * Nothing leaves here unredacted: the record redacts what `src/save-logs.ts` adds, and `readLogs`
  * needs a step of its own.
  */
+import { CodexLog } from "./codex-logs.ts";
 import { agents, readerFor } from "./agents.ts";
 import { inOrder } from "./order.ts";
 import { git } from "./git.ts";
@@ -24,6 +25,8 @@ export type NewMessage = Omit<Message, "receivedAt">;
 export type Redact = (message: NewMessage) => Promise<NewMessage>;
 
 export interface LogOptions {
+  /** A legacy event may already have been saved before its completed item arrived. */
+  hasLegacy?: (id: string) => Promise<boolean>;
   notMine?: (text: string) => boolean;
   /** Only for re-redaction. Keep the layout the record received. */
   useOriginal?: (id: string, text: string) => boolean;
@@ -542,12 +545,72 @@ async function readerAt(path: string) {
   }
 }
 
+async function* rows(
+  path: string,
+  start: number,
+  count: Count,
+  reached: (end: number) => void,
+  allows?: LogOptions["allows"],
+) {
+  let reader = start ? await readerAt(path) : undefined;
+  let pending: { row: Row; end: number; reader: CodexLog } | undefined;
+  for await (const { line, end, whole } of lines(path, start)) {
+    if (whole) reached(end);
+    if (!line.trim()) continue;
+    let row: Row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      count("damaged rows"); // or still being written: the next run reads it
+      continue;
+    }
+    if (row === null || typeof row !== "object" || row.isSidechain) continue;
+    reader ??= readerFor(row);
+    if (reader) {
+      row = reader.row(row, end - Buffer.byteLength(line) - Number(whole), allows);
+      if (!row) continue;
+    }
+
+    if (reader instanceof CodexLog) {
+      // Hold one prompt so a legacy event and its completed item can arrive
+      // in either order. Repeated identical prompts of the same kind are distinct.
+      if (pending) {
+        const prior = pending.row;
+        if (
+          prior.turn === row.turn &&
+          (!row.reply || row.reply === prior.reply) &&
+          prior.legacy !== row.legacy &&
+          prior.message.content[0].text === row.message.content[0].text
+        ) {
+          // A scan that reached the first row has already seen this prompt.
+          const completed = prior.legacy ? row : prior;
+          yield {
+            row: {
+              ...completed,
+              reply: prior.reply,
+              legacyId: prior.legacy ? prior.uuid : undefined,
+            },
+            end: pending.end,
+            reader,
+          };
+          pending = undefined;
+          continue;
+        }
+        yield pending;
+      }
+      pending = { row, end, reader };
+    } else yield { row, end, reader };
+  }
+  if (pending) yield pending;
+}
+
 /** Every message in the parts of logs, once, not yet redacted. It must not be exported. */
 export async function* find(
   parts: Part[],
   {
     allows,
     useOriginal,
+    hasLegacy,
     notMine,
     projects = {},
     withoutTerminal = false,
@@ -623,7 +686,6 @@ export async function* find(
   };
 
   for (const { path, from, start } of parts) {
-    let reader = start ? await readerAt(path) : undefined;
     /** What the session said in this file, in order. */
     const said: { at: string; text: string; model?: string }[] = [];
     /** The model that asked and when, by the id of the call. */
@@ -637,23 +699,11 @@ export async function* find(
       if (places.length > LAST) places.shift();
     };
 
-    for await (const { line, end, whole } of lines(path, start)) {
-      if (whole) reached(end);
-      if (!line.trim()) continue;
-      let row: Row;
-      try {
-        row = JSON.parse(line);
-      } catch {
-        count("damaged rows"); // or still being written: the next run reads it
-        continue;
-      }
-      if (row === null || typeof row !== "object" || row.isSidechain) continue;
-      reader ??= readerFor(row);
-      if (reader) {
-        row = reader.row(row, end - Buffer.byteLength(line) - Number(whole));
-        if (!row) continue;
-      }
+    for await (const { row, end, reader } of rows(path, start, count, reached, allows)) {
+      // A tail can miss the turn attribution, or part of a multi-item answer.
+      if (start && end > from && reader instanceof CodexLog) count(UNSEEN);
       if (
+        !(reader instanceof CodexLog) &&
         allows &&
         !allows(
           row.forkedFrom?.sessionId ?? row.sessionId,
@@ -701,6 +751,13 @@ export async function* find(
       const content: Row = queued ? marks.prompt : local ? row.content : row.message?.content;
       if (typeof content !== "string" && !Array.isArray(content)) continue;
 
+      if (
+        reader instanceof CodexLog &&
+        row.legacyId &&
+        end > from &&
+        (await hasLegacy?.(`codex-${row.legacyId}`))
+      )
+        continue;
       const uuid: string = row.uuid;
       const session: string = row.forkedFrom?.sessionId ?? row.sessionId;
       const when = new Date(row.sentAtMs ?? row.timestamp);
@@ -799,7 +856,8 @@ export async function* find(
         continue;
       }
 
-      const before = said.findLast(({ at }) => at <= saidAt);
+      const before =
+        reader instanceof CodexLog ? row.reply : said.findLast(({ at }) => at <= saidAt);
       const answering = before && answeringOf(before);
       const origin = marks.origin?.kind;
       if (row.isCompactSummary) {

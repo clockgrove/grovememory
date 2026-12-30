@@ -12,6 +12,7 @@ import { statusOf } from "./failure.ts";
 import { z } from "zod";
 import { momentOf, timeZoneOf } from "./days.ts";
 import { previewHistory, type Estimate } from "./dream.ts";
+import { unknownCodexVersions } from "./check-codex.ts";
 import { agents, type Agent } from "./agents.ts";
 import { environment, hook, read, save, settings, uninstallFlags } from "./installation.ts";
 import { searchModels } from "./search.ts";
@@ -276,11 +277,18 @@ export async function setup(check: boolean, models = searchModels) {
       repair,
       keyStatus === "missing" ? "is missing" : "failed the check (" + keyStatus + ")",
     );
-  for (const agent of installed)
-    report(
-      agent.shortName + " logs",
-      !!(await stat(agent.folder).catch(() => undefined))?.isDirectory(),
-    );
+  for (const agent of installed) {
+    const present = !!(await stat(agent.folder).catch(() => undefined))?.isDirectory();
+    report(agent.shortName + " logs", present);
+    if (check && present && agent.name === "Codex") {
+      for (const version of await unknownCodexVersions(agent.folder)) {
+        console.log(
+          `GroveMemory does not understand Codex ${version}. A recent log has turns but no recognized user messages.`,
+        );
+        ok = false;
+      }
+    }
+  }
   if (!detected) {
     console.log(missingLogs);
     ok = false;

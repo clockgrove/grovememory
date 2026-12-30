@@ -4,7 +4,16 @@
 
 ## Codex
 
-The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It accepts interactive CLI and VS Code sources from `session_meta`, skipping exec runs and subagents. Only `event_msg` entries of type `user_message` supply the person’s words. User-role response items can include injected instructions and are ignored. Each message keeps its timestamp and session, the project found from the working directory and the preceding assistant reply. The session id and the time of the row identify the message on later scans, with a count when two have the same time. A fork can start with a copy of the original's rows. Turns that started before the session did are such copies and are left out. `--without-terminal` skips CLI prompts.
+The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It reads interactive `cli` and `vscode` sessions, including saved terminal side chats. It reads prompts in `user`, `goal` and `queue` turns and older turns without a trigger. It skips exec runs, subagents and automated prompts. `--without-terminal` skips `cli` and sessions whose originator is `codex_cli_rs` or `codex-tui`, even with a `vscode` source.
+
+Tests use invented messages in two Codex log formats.
+
+- **0.177.3** writes `event_msg` rows of type `item_completed`. A `UserMessage` supplies its own item id and the text inputs, including pasted text and messages sent during a turn. Migrated logs number items from `item-1` in each session, so these ids include the session id. Images are ignored. The preceding reply combines the `AgentMessage` items since the previous prompt in log order, with the time of the last one.
+- **0.145.0** uses `user_message` events. The session id, row time and a count for messages at the same time identify each prompt. Consecutive prompts can answer the same last reply from `agent_message` events or assistant `response_item` messages. When a prompt has both forms, the completed item supplies its id. If the feeder already saved the older event, it keeps that record once.
+
+Each prompt keeps the row time, session and project from the working directory. User-role response items can contain injected instructions and are ignored. Forks can point to an earlier session. In forks that copy rows, prompts from turns started before the fork are skipped. Each copied prompt starts a fresh reply. Replies from copied and automated turns still count as context. Switching a session off excludes both prompts and replies during that interval.
+
+`grovememory setup --check` reports the Codex version and fails if an interactive log modified in the last 24 hours has user or queued turns but no recognized user message rows. Goals and shell commands alone need no user message. Even an image-only prompt counts as a recognized row.
 
 ## GitHub Copilot CLI
 

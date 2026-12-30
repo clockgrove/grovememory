@@ -48,3 +48,39 @@ test("the saver distinguishes log growth from the initial import and remembers i
   assert.deepEqual(pendingAtRead, [["first", "also-history"], [], []]);
   assert.deepEqual(saver.pending(), []);
 });
+
+test("restarting the saver after a completed item appears keeps the saved older prompt once", async (t) => {
+  const { run, log, record } = await feedRun(t);
+  const append = (type: string, payload: object) =>
+    appendFile(
+      log,
+      JSON.stringify({ type, payload, timestamp: "2026-12-30T08:24:34.378Z" }) + "\n",
+    );
+  const scan = async () => {
+    const saver = createSaver(run, {
+      read: () => {},
+      interrupt: () => false,
+      requestRound: () => {},
+    });
+    try {
+      saver.ask();
+      await saver.over();
+    } finally {
+      saver.stop();
+    }
+    return (await record.items()).filter((m) => m.kind === "message").map((m) => m.id);
+  };
+  await append("session_meta", { source: "cli", id: "orchard" });
+  await append("event_msg", { type: "user_message", message: "Keep the plums." });
+  const first = await scan();
+  assert.equal(first.length, 1);
+  await append("event_msg", {
+    type: "item_completed",
+    item: {
+      type: "UserMessage",
+      id: "plums",
+      content: [{ type: "text", text: "Keep the plums." }],
+    },
+  });
+  assert.deepEqual(await scan(), first);
+});
