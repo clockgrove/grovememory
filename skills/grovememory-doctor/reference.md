@@ -1,10 +1,33 @@
 # Trace one symptom
 
-Run `grovememory setup --check` for prerequisites, provider, logs, models, hook and service. In Codex check hook trust and `CODEX_THREAD_ID`. In Copilot check `COPILOT_AGENT_SESSION_ID`. In Claude Code check `CLAUDE_CODE_SESSION_ID`. Run `grovememory connect` in the affected shell. A missing executable calls for installation. Repair a failed prerequisite and repeat `grovememory setup` interactively when needed. A refused provider key needs private replacement, exhausted credit needs the owner's decision.
+## Where to look
 
-Inspect only the relevant UTC window in `$GROVEMEMORY_USAGE_DIR/events/YYYY-MM-DD/<source>.ndjson` (default base `~/.grovememory/usage`). Filter locally by source, time and kind. Correlate ids privately. For `failure` check where and why, then look for success of the same work by that source. No events can also mean tracking was disabled.
+Events are in `$GROVEMEMORY_USAGE_DIR/events/YYYY-MM-DD/<source>.ndjson`, by default under `~/.grovememory/usage`. Days are UTC. Read only the day in question, and filter by source, time and kind. For a `failure`, see where and why, then look for a later success of the same work. No events at all can mean that tracking is off.
 
-- **Forgot.** Check feeder `message_in`, then `judged`, `decision_ended` and `health` for pending work. Missing capture calls for checking log selection and service. Let pending work finish. Compare `told` with `served` and `searched`. A short hook list or a search miss calls for every page of `grovememory session what_holds` in the correct project.
-- **Wrong.** Check `correction` and `decision_ended`. If necessary inspect just the disputed id with `grovememory session statement_history '{"id":"decision-id"}'`. Distinguish an old hit or session note from the current decision. Refresh the view or ask the owner to correct the decision on the page or state the change. Never overwrite the record.
-- **Silent.** Check `grovememory connect` privately, global and session switches, then `grovememory service status`. With consent use `grovememory connect on` in the intended session or `grovememory service start` for a stopped feeder. Check hook `health` on a prompt. The first look sets a baseline. Verify `told` after a new message in a different session.
-- **Cost.** Group feeder `dream_step` and hook `hook_charge` by UTC day and step. Check failures including hook_spending before trusting totals. Inspect only the limit and history cutoff in the settings folder's feeder.json. Agree a lower positive daily limit or later cutoff with the owner and rerun `grovememory setup` after changing them. Compare the next day's charges. Briefs and note redaction are outside these totals.
+## Forgot
+
+1. `message_in` from the feeder: the message was captured. If it is missing, check `grovememory service status` and that the agent writes logs.
+2. `judged`: a model has read it. If it is missing, `health` shows what still waits. Let it finish.
+3. `decision_ended`: it no longer holds, and the memory was right to leave it out.
+4. `told`: the hook passed it to a session. `served` and `searched` show what a tool call returned.
+
+A search or the hook's short list can miss a decision that is there. The repair is to read all pages of `grovememory session what_holds '{"project":"<repository name>"}'`.
+
+## Wrong
+
+Run `grovememory session statement_history '{"id":"decision-id"}'` for that one id. Tell apart a replaced decision, a decision of another project and a session's note. The person corrects it by saying what holds now, or in the web app.
+
+## Silent
+
+1. `grovememory connect` lists the connected sessions. If this one is missing, offer `grovememory connect on`.
+2. `grovememory service status`. If it is stopped, offer `grovememory service start`.
+3. In Codex, the hooks must be trusted.
+4. The session's shell must have its id: `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `COPILOT_AGENT_SESSION_ID`.
+
+The first look only sets a starting point. To test, have the person type a message in another session, then look for `told` after this session's next prompt.
+
+## Too expensive
+
+1. Add up `dream_step` by UTC day and `step`: `sessions` and `corrections` are judging, the others are reading. Add up `hook_charge` for prompt lookups. Cloudflare's bill is not in the events.
+2. A sudden rise in reading usually means old history is being read. Check the start date and daily limit in `feeder.json` in the settings folder.
+3. Agree a lower `limit` or a later `since` with the person, change it in `feeder.json`, and have them run `grovememory setup` to apply it. Setup does not ask for either again.

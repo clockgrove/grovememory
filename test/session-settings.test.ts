@@ -58,11 +58,10 @@ test("printed commands from the hook and connect work only for a connected sessi
   assert.deepEqual(lines, commands(help));
   for (const line of lines) {
     assert.ok(!line.includes(session));
-    assert.deepEqual(run(line, { CLAUDE_CODE_SESSION_ID: "elsewhere" }), {
-      status: 1,
-      stdout: "",
-      stderr: "",
-    });
+    const elsewhere = run(line, { CLAUDE_CODE_SESSION_ID: "elsewhere" });
+    assert.equal(elsewhere.status, 1);
+    assert.equal(elsewhere.stdout, "");
+    assert.match(elsewhere.stderr, /not connected to GroveMemory/);
   }
   const held = run(lines[0]);
   assert.equal(held.status, 0, held.stderr);

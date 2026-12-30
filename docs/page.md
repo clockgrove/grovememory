@@ -1,6 +1,6 @@
-# The web app
+# The web app, view by view
 
-Review the memory from a phone or a computer: whether it helps, what waits for the owner's word, and what it did.
+Start with [the web app](web-app.md) for what it is and how to install it. This page describes each view.
 
 | View | Shows |
 | --- | --- |

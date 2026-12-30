@@ -1,0 +1,59 @@
+# Install, update and remove
+
+## What you need
+
+- **macOS or Linux**, with [Node.js](https://nodejs.org/) 26 or later and npm. GroveMemory runs in the background through launchd or a systemd user service. On Linux, setup turns on lingering for your user, so that the service goes on after you log out. If it isn't allowed to, it prints the `sudo` command to run.
+- **[Git](https://git-scm.com/downloads) and the [GitHub CLI](https://cli.github.com/)**, signed in with `gh auth login`. GroveMemory uses it to see what was merged or closed.
+- **At least one agent:** [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/) or [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli). Start it once, so that it has a session log.
+- **A model key** with credit for [Vercel AI Gateway](https://vercel.com/ai-gateway) or [OpenRouter](https://openrouter.ai/).
+- **About 1.6 GB on disk.** The search models are part of that and run on your computer.
+
+On minimal Debian or Ubuntu systems, Node 26 needs `libatomic1`: `sudo apt install libatomic1`.
+
+## Install
+
+```sh
+npm install -g @clockgrove/grovememory
+grovememory setup
+```
+
+It takes a few minutes. You can ignore npm's notice about install scripts that did not run. GroveMemory works without them.
+
+Setup asks three things:
+
+1. **Your model key**, at a hidden prompt.
+2. **How far back to read.** Choose **now** to skip old messages. For older ones it shows the price first.
+3. **The most it may spend in a day.** Reading stops at that limit and goes on the next day.
+
+Then it downloads the search models (about 260 MB), adds its hooks to each agent's settings and starts the background service.
+
+`grovememory setup --check` shows whether everything works. Run `grovememory setup` again to repair it, or after you add an agent.
+
+## Connect sessions
+
+A session hears from the memory only after you connect it. `grovememory connect on` connects the session in whose shell it runs, and `grovememory connect off` ends that. `grovememory connect` lists the connected ones.
+
+- **Claude Code:** type `! grovememory connect on`.
+- **Codex:** review and trust the GroveMemory hooks first, then ask Codex to run the command.
+- **GitHub Copilot CLI:** ask Copilot to run the command. The next prompt gets what holds.
+
+[Telling a running session](hook.md) says what a session hears and when.
+
+## Update
+
+```sh
+npm install -g @clockgrove/grovememory
+grovememory setup
+```
+
+Update the plugin in your agent's plugin manager. If you added the [web app](web-app.md#update-it), update it too.
+
+## Remove
+
+If you added the optional web app, [remove it](web-app.md#remove-it) first: Cloudflare goes on charging for it until you do.
+
+1. **The service and the hooks:** `grovememory uninstall`. Your memory stays on the computer. To erase it too, add `--delete-record`.
+2. **The plugin:** `/plugin uninstall grovememory@grovememory` in Claude Code, `copilot plugin uninstall grovememory` for Copilot CLI, or the plugin directory in Codex.
+3. **The program:** `npm uninstall -g @clockgrove/grovememory`.
+
+Step 1 lists each folder that is left, with its size and the command that removes it. Remove the plugin before you delete the settings folder. Your agents' own logs are never touched.

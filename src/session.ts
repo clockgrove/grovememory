@@ -9,7 +9,7 @@ import { isConnected, isOff, switches } from "./connect.ts";
 import { projectName } from "./items.ts";
 import { openProjects } from "./open.ts";
 import { readSecret } from "./models.ts";
-import { sessionHelp } from "./session-help.ts";
+import { sessionHelp, toolCommand } from "./session-help.ts";
 
 const { GROVEMEMORY_CONFIG_DIR: settings, GROVEMEMORY_SERVER: override } = process.env;
 
@@ -112,12 +112,13 @@ async function call(folder: string, id: string, given: string[], home?: string) 
 export async function runSession(args: string[], home?: string) {
   try {
     if (!settings || !session || !(await isConnected(settings, { session_id: session }))) {
-      if (home && args[0] === "what_holds")
-        console.error(
-          `This session is not connected to GroveMemory. Run grovememory connect on in ${shellAgent?.name ?? "your session"}.`,
-        );
+      const command = settings ? toolCommand("connect", settings) : "grovememory connect";
+      console.error(
+        `This session is not connected to GroveMemory. Run ${command} on in ${shellAgent?.name ?? "your session"}.`,
+      );
       process.exitCode = 1;
     } else if (!(await switches(settings)).allows(session) || (await isOff(settings))) {
+      console.error("The person switched GroveMemory off for this session.");
       process.exitCode = 1;
     } else {
       await call(settings, session, args, home);

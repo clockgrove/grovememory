@@ -1,5 +1,7 @@
 # Deploying the server
 
+The details behind [installing the web app](web-app.md#install-it).
+
 `grovememory deploy --owner <email address>` makes the buckets, the keys, the Worker with its settings and the search index's server, and the Access application, and then looks at the server from outside. It changes nothing that is right already, so run it again after a stop, or to deploy newer code.
 
 Use the [installed command](../README.md#quick-start) on Linux or macOS (x64 or arm64). It includes Wrangler, the Cloudflare SDK and the Worker. The settings folder defaults to `~/.grovememory/settings`. For another location, export `GROVEMEMORY_CONFIG_DIR` for `grovememory deploy` and the sessions that use it.
@@ -47,7 +49,7 @@ grovememory deploy --owner <email address>
 
 ## What it costs a month
 
-Budget **about $61 a month idle or $166 at continuous full load** for the default server, plus [model calls](../README.md#what-it-costs) and any overages. Like `--dry-run`, this uses a 730-hour month and rounds each line before adding. It ignores included container usage, which can lower the bill. The R2 estimate in the command uses the higher storage rate.
+Budget **about $61 a month idle or $166 at continuous full load** for the default server, plus [model calls](costs.md) and any overages. Like `--dry-run`, this uses a 730-hour month and rounds each line before adding. It ignores included container usage, which can lower the bill. The R2 estimate in the command uses the higher storage rate.
 
 | What | Cost |
 | --- | --- |
@@ -77,7 +79,7 @@ Open the page's address on the phone, type the owner's email address, and type t
 
 `grovememory take-down` does it, with the same settings and account token. It deletes the Worker, the search index with its server and bucket, the Access application and this computer's keys and saved server address, and asks before it deletes the bucket with the record. It deletes the copies of the image too. It says to delete the token of the index's bucket, and where, as it can't. The account's address, its Zero Trust team and the codes by email stay, as other things may use them. They cost nothing.
 
-If you added the shared MCP tools, run `claude mcp remove --scope user grovememory`. Unset `GROVEMEMORY_SERVER` in your shell and remove any startup export. To keep reading locally, run `grovememory setup` now. It removes the server address from the managed service and restarts it. The `local-only` file in settings makes setup ignore even a stale export until a successful deployment clears it. To remove the local tools too, skip setup and follow [Remove](../README.md#remove).
+If you added the shared MCP tools, run `claude mcp remove --scope user grovememory`. Unset `GROVEMEMORY_SERVER` in your shell and remove any startup export. To keep reading locally, run `grovememory setup` now. It removes the server address from the managed service and restarts it. The `local-only` file in settings makes setup ignore even a stale export until a successful deployment clears it. To remove the local tools too, skip setup and follow [Remove](install.md#remove).
 
 **What stays after that,** and for how long:
 

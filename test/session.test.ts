@@ -62,17 +62,20 @@ test("same folder gives only the connected session guidance and local tools", as
   assert.equal(held.status, 0);
   assert.match(held.stdout, /\[green\]/);
   assert.deepEqual(await readdir(cwd), []);
-  const quiet = (id: string) => {
+  const quiet = (id: string, why: RegExp) => {
     assert.deepEqual(run(id, "hook", logs), { status: 0, stdout: "", stderr: "" });
-    for (const tool of ["what_holds", "search_memory", "add_note", ""])
-      assert.deepEqual(run(id, "session", tool), { status: 1, stdout: "", stderr: "" });
+    for (const tool of ["what_holds", "search_memory", "add_note", ""]) {
+      const { status, stdout, stderr } = run(id, "session", tool);
+      assert.deepEqual({ status, stdout }, { status: 1, stdout: "" });
+      assert.match(stderr, why);
+    }
   };
-  quiet("shed");
+  quiet("shed", /not connected to GroveMemory\. Run .*connect.* on in Claude Code/);
   await writeFile(join(settings, "off"), "");
-  quiet("gate");
+  quiet("gate", /switched GroveMemory off/);
   await rm(join(settings, "off"));
   assert.equal(run("gate", "connect", "off").status, 0);
-  quiet("gate");
+  quiet("gate", /not connected/);
 });
 
 test("private key is required and never echoed on failure", async (t) => {

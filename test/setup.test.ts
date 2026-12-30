@@ -80,13 +80,12 @@ test("setup requires a terminal before asking for a key", async (t) => {
 });
 
 test("installation guidance covers disk, time, scripts and minimal Linux systems", async () => {
-  for (const path of ["README.md", "skills/grovememory-setup/reference.md"]) {
+  for (const path of ["docs/install.md", "skills/grovememory-setup/reference.md"]) {
     const guide = await text(path);
-    const requirements =
-      path === "README.md" ? guide.split("## Requirements")[1]!.split("## ")[0]! : guide;
-    assert.match(requirements, /few minutes and about 1\.6 GB on disk/);
-    assert.match(requirements, /ignore npm.*install scripts.*GroveMemory works without them/);
-    assert.match(requirements, /minimal Debian or Ubuntu.*Node 26 needs .*libatomic1/);
+    assert.match(guide, /few minutes/);
+    assert.match(guide, /about 1\.6 GB on disk/i);
+    assert.match(guide, /ignore npm.*install scripts.*GroveMemory works without them/);
+    assert.match(guide, /minimal Debian or Ubuntu.*Node 26 needs .*libatomic1/);
   }
 });
 
