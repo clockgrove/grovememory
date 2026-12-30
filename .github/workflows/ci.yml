@@ -144,5 +144,5 @@ jobs:
       - name: Install the locked dependencies
         run: corepack pnpm install --frozen-lockfile
 
-      - name: Test local setup and launchd configuration in temporary homes
-        run: node --test test/setup.test.ts test/integration/feed.test.ts
+      - name: Test local setup, launchd configuration and the watch of the logs in temporary homes
+        run: node --test test/setup.test.ts test/watch.test.ts test/integration/feed.test.ts

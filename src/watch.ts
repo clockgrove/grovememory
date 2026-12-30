@@ -12,6 +12,10 @@ import {
 import { basename, dirname, join, sep } from "node:path";
 import { logChild, type LogLevel, unavailableFolder } from "./logs.ts";
 
+/** On macOS each new watch starts all the others again, and what changes in that moment is missed. So one
+ * watch hears of the whole tree there. */
+const deep = process.platform === "darwin";
+
 /**
  * Calls `changed` with the path of each log that changes, or without one when the system does not say
  * which. `failed` hears when a folder can no longer be watched. Gives back what ends it.
@@ -24,7 +28,8 @@ export function watchLogs(
   changed: (path?: string) => void,
   failed: (error: Error) => void,
 ): () => void {
-  const watchers = new Map<string, FSWatcher>();
+  /** Without a watcher of its own, a folder is in a tree that is watched. */
+  const watchers = new Map<string, FSWatcher | undefined>();
   const pending = new Map<string, LogLevel>();
   let retry: NodeJS.Timeout | undefined;
   const forget = (folder: string) => {
@@ -38,12 +43,42 @@ export function watchLogs(
     }
   };
   const hear = (path: string, listener: (name: string | null) => void) => {
-    const watcher = watch(path, (_, name) => listener(name));
+    const watcher = watch(path, { recursive: deep }, (_, name) => listener(name));
     watcher.on("error", failed);
     watchers.set(path, watcher);
   };
 
-  const visit = (given: string, level: LogLevel, arriving: boolean) => {
+  const inspect = (folder: string, level: LogLevel, name: string, notify: boolean) => {
+    const child = logChild(level, name);
+    if (!child) return;
+    const path = join(folder, name);
+    try {
+      const entry = lstatSync(path, { throwIfNoEntry: false });
+      const linked = entry?.isSymbolicLink();
+      const target = linked ? statSync(path) : entry;
+      if (child === "log") {
+        if (!target?.isFile()) return forget(path);
+        // Writes through a link don't change anything in the containing directory.
+        if (linked && !watchers.has(path)) hear(path, () => changed(path));
+        if (notify) changed(path);
+      } else if (target?.isDirectory()) visit(path, child, notify, deep && !linked);
+      else forget(path);
+    } catch (error) {
+      if (!unavailableFolder(error)) throw error;
+    }
+  };
+  /** Takes `name` from the watched folder down to the first folder that is new, or to the end. */
+  const follow = (folder: string, level: LogLevel, name: string) => {
+    const cut = name.indexOf(sep);
+    const first = cut < 0 ? name : name.slice(0, cut);
+    const child = logChild(level, first);
+    const path = join(folder, first);
+    if (cut < 0 || !child || child === "log" || !watchers.has(path))
+      inspect(folder, level, first, true);
+    else follow(path, child, name.slice(cut + 1));
+  };
+
+  const visit = (given: string, level: LogLevel, arriving: boolean, inTree = false) => {
     let folder = given;
     try {
       if (
@@ -54,29 +89,11 @@ export function watchLogs(
       )
         folder = realpathSync(given);
       if (watchers.has(folder)) return;
-      const inspect = (name: string, notify: boolean) => {
-        const child = logChild(level, name);
-        if (!child) return;
-        const path = join(folder, name);
-        try {
-          const entry = lstatSync(path, { throwIfNoEntry: false });
-          const linked = entry?.isSymbolicLink();
-          const target = linked ? statSync(path) : entry;
-          if (child === "log") {
-            if (!target?.isFile()) return forget(path);
-            // Writes through a link don't change anything in the containing directory.
-            if (linked && !watchers.has(path)) hear(path, () => changed(path));
-            if (notify) changed(path);
-          } else if (target?.isDirectory()) visit(path, child, notify);
-          else forget(path);
-        } catch (error) {
-          if (!unavailableFolder(error)) throw error;
-        }
-      };
       accessSync(folder, constants.R_OK | constants.X_OK);
-      hear(folder, (name) => (name === null ? changed() : inspect(name, true)));
+      if (inTree) watchers.set(folder, undefined);
+      else hear(folder, (name) => (name === null ? changed() : follow(folder, level, name)));
       // Install the watch before listing: a new project may already contain its first log.
-      for (const name of readdirSync(folder)) inspect(name, arriving);
+      for (const name of readdirSync(folder)) inspect(folder, level, name, arriving);
     } catch (error) {
       if (!unavailableFolder(error)) throw error;
       forget(folder);
@@ -103,7 +120,7 @@ export function watchLogs(
   return () => {
     clearTimeout(retry);
     pending.clear();
-    for (const watcher of watchers.values()) watcher.close();
+    for (const watcher of watchers.values()) watcher?.close();
     watchers.clear();
   };
 }
