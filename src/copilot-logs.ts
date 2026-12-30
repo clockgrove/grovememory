@@ -6,7 +6,8 @@ type Row = any;
 /** The displayed prompt is content. transformedContent includes instructions added by Copilot. */
 export class CopilotLog {
   readonly session?: string;
-  cwd?: string;
+  readonly initialCwd?: string;
+  changedCwd?: string;
   #newRun = false;
 
   readonly started: number;
@@ -15,7 +16,7 @@ export class CopilotLog {
     this.started = Date.parse(timestamp ?? "");
     if (typeof start?.sessionId !== "string" || start.detachedFromSpawningParentSessionId) return;
     this.session = start.sessionId;
-    this.cwd = start.context?.cwd;
+    this.initialCwd = start.context?.cwd;
   }
 
   row({ type, id, agentId, checkpoint, timestamp, data }: Row, offset: number) {
@@ -28,11 +29,11 @@ export class CopilotLog {
     if (!data) return;
     if (type === "session.context_changed" || type === "session.resume") {
       const cwd = type === "session.resume" ? data.context?.cwd : data.cwd;
-      if (typeof cwd === "string") this.cwd = cwd;
+      if (typeof cwd === "string") this.changedCwd = cwd;
       return;
     }
     if (typeof data.content !== "string") return;
-    const base = { timestamp, sessionId: this.session, cwd: this.cwd };
+    const base = { timestamp, sessionId: this.session, cwd: this.changedCwd ?? this.initialCwd };
     const content = [{ type: "text", text: data.content }];
     if (type === "assistant.message")
       return {

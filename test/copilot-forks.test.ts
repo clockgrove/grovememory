@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { connect } from "../src/connect.ts";
 import { copyIn, find, messagesAfter, messagesIn } from "../src/logs.ts";
 import { saveMessages } from "../src/save-logs.ts";
@@ -12,7 +13,8 @@ import { feedRun } from "./helpers/feed.ts";
 const at = (minute: number) => Date.UTC(2031, 3, 1, 10, minute);
 const row = (n: number, type: string, data: object) =>
   JSON.stringify({ type, id: "event-" + n, timestamp: new Date(at(n)), data }) + "\n";
-const start = (n: number, sessionId: string) => row(n, "session.start", { sessionId });
+const start = (n: number, sessionId: string, cwd?: string) =>
+  row(n, "session.start", { sessionId, context: { cwd } });
 const typed = (n: number, content: string) =>
   row(n, "user.message", { clientTurnId: "turn-" + n, content });
 const fork = (n: number, of: string, to: string) =>
@@ -21,7 +23,7 @@ const fork = (n: number, of: string, to: string) =>
     message: `Forked from "Plums 🌱" (${of}) as "Plums 🌱 (fork)" (${to}).`,
   });
 
-test("Copilot saves each fork segment under its own switch in either order", async (t) => {
+async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "grove-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const logs = join(home, "session-state");
@@ -30,6 +32,74 @@ test("Copilot saves each fork segment under its own switch in either order", asy
     await mkdir(dirname(path(id)), { recursive: true });
     await appendFile(path(id), rows);
   };
+  return { home, logs, path, append };
+}
+
+test("Copilot preserves projects in either order across folder changes", async (t) => {
+  const { home, path, append } = await fixture(t);
+  const garden = join(home, "garden");
+  const orchard = join(home, "orchard");
+  for (const cwd of [garden, orchard]) execFileSync("git", ["init", "-q", cwd]);
+  const copies =
+    typed(1, "Plant.") + row(2, "session.context_changed", { cwd: orchard }) + typed(3, "Water.");
+  await append("tree", start(0, "tree", garden) + copies);
+  await append(
+    "leaf",
+    start(4, "leaf", orchard) + copies + fork(5, "tree", "leaf") + typed(6, "Pick."),
+  );
+  for (const ids of [
+    ["tree", "leaf"],
+    ["leaf", "tree"],
+  ]) {
+    const parts = ids.map((id) => ({ path: path(id), from: 0, start: 0 }));
+    const messages = await Array.fromAsync(
+      find(parts, {}, () => {}),
+      ({ message }) => [message.text, message.project],
+    );
+    assert.deepEqual(messages, [
+      ["Plant.", "garden"],
+      ["Water.", "orchard"],
+      ["Pick.", "orchard"],
+    ]);
+  }
+});
+
+test("Copilot skips outgoing notices newer than the fork start", async (t) => {
+  const { logs, append } = await fixture(t);
+  await append(
+    "leaf",
+    start(2, "leaf") +
+      typed(1, "Plant.") +
+      row(3, "session.info", {
+        infoType: "fork",
+        message: 'Forked this session into "Plums (fork)" (leaf).',
+      }) +
+      fork(4, "tree", "leaf") +
+      typed(5, "Pick."),
+  );
+  const messages = await messagesIn([logs], { allows: (id) => id !== "tree" });
+  assert.deepEqual(
+    messages.map((m) => m.text),
+    ["Pick."],
+  );
+});
+
+test("Copilot requires full fork IDs and a matching direct destination", async (t) => {
+  const { path, append } = await fixture(t);
+  await append("rose", start(0, "rose"));
+  for (const [id, message] of [
+    ["bud", 'Forked from "Plums" (ro…)'],
+    ["twig", 'Forked from "Plums" (rose).'],
+    ["leaf", 'Forked from "Plums" (ro...) as "Branch" (leaf).'],
+    ["root", 'Forked from "Plums" (rose) as "Branch" (bud).'],
+  ] as const) {
+    await append(id, start(2, id) + row(3, "session.info", { infoType: "fork", message }));
+    assert.equal(await copyIn(path(id)), undefined);
+  }
+});
+
+test("Copilot saves each fork segment under its own switch in either order", async (t) => {
+  const { logs, path, append } = await fixture(t);
   const long = "Plant plums. ".repeat(330);
   const original = typed(1, long) + typed(3, "Leave out.") + typed(5, "Keep pears.");
   const branch = fork(7, "tree", "branch") + typed(8, "Water them.");
