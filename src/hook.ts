@@ -297,7 +297,8 @@ async function prepare(
   };
 
   let last = await lookOf(folder, session);
-  const deferStart = copilot && hook_event_name === "SessionStart";
+  const deferStart =
+    copilot && (hook_event_name === "SessionStart" || hook_event_name === "PreCompact");
   if (copilot && afterTools(hook_event_name) && (!last || last.startPending)) return undefined;
   if (last?.startPending && !deferStart) source = "startup";
   if (!allows(session)) {
@@ -402,6 +403,10 @@ async function prepare(
     // Read only the owed IDs from before the cursor. Other omissions may be intentional.
     if (backlog && backlog.from < from) await read(backlog.from, new Set(backlog.ids));
     if (size > from) await read(from);
+  }
+  // Copilot forks repeat the original event IDs under the fork's session ID.
+  if (copilot && own && [...found.values()].some((message) => message.agent === "copilot")) {
+    for (const { id } of await messagesAfter(own, 0, options)) found.delete(id);
   }
   if (found.size) for (const id of await erased()) found.delete(id);
   let messages = [...found.values()].sort(bySaidAt);

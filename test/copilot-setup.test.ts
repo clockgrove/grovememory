@@ -23,6 +23,7 @@ test("Copilot alone gets user hooks and a feeder, with drift checked and unrelat
   assert.equal(config.version, 1);
   assert.deepEqual(Object.keys(config.hooks).sort(), [
     "postToolUse",
+    "preCompact",
     "sessionStart",
     "userPromptSubmitted",
   ]);

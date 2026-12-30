@@ -16,6 +16,8 @@ test("Copilot defers decisions to the first prompt and gets news once per prompt
   t.after(() => rm(home, { recursive: true }));
   const logs = join(home, "logs");
   await mkdir(logs);
+  const state = join(home, "session-state");
+  await mkdir(state);
   const settings = join(home, "settings");
   const env = {
     HOME: home,
@@ -27,7 +29,7 @@ test("Copilot defers decisions to the first prompt and gets news once per prompt
   for (const { receivedAt: _, ...item } of said("green", 1, { applies: "everywhere" }))
     await openRecord(env, testRedactor()).add(item);
   const run = (event: string, agentId?: string) =>
-    execFileSync(process.execPath, ["src/grovememory.ts", "hook", logs], {
+    execFileSync(process.execPath, ["src/grovememory.ts", "hook", logs, state], {
       env: { ...env, GROVEMEMORY_COPILOT_EVENT: event },
       input: JSON.stringify({
         sessionId: "orchard",
@@ -80,4 +82,31 @@ test("Copilot defers decisions to the first prompt and gets news once per prompt
   const health = events.filter((e) => e.kind === "health");
   assert.equal(health.length, 5);
   assert.ok(health.at(-1)!.batchMs! > 0);
+
+  const turn = (id: string, content: string) =>
+    JSON.stringify({
+      type: "user.message",
+      id,
+      timestamp: new Date(Date.now() + 1000).toISOString(),
+      data: { content, clientTurnId: id, parentAgentTaskId: "task" },
+    }) + "\n";
+  const log = async (sessionId: string, rows: string) => {
+    const dir = join(state, sessionId);
+    await mkdir(dir);
+    await appendFile(
+      join(dir, "events.jsonl"),
+      JSON.stringify({ type: "session.start", data: { sessionId, context: { cwd: home } } }) +
+        "\n" +
+        rows,
+    );
+  };
+  const own = turn("pears", "Keep the pear trees.");
+  await log("orchard", own);
+  assert.equal(run("userPromptSubmitted"), "");
+  await log("fork", own + turn("apples", "Plant apple trees."));
+  assert.doesNotMatch(expectContext("postToolUse", /Plant apple trees/), /Keep the pear trees/);
+  assert.equal(run("preCompact"), "");
+  assert.equal(run("postToolUse"), "");
+  assert.doesNotMatch(expectContext("userPromptSubmitted", /\[green\]/), /Plant apple trees/);
+  assert.equal(run("userPromptSubmitted"), "");
 });

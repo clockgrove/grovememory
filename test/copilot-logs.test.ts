@@ -27,7 +27,13 @@ test("the feeder saves only Copilot typing with the preceding reply, project and
   for (const folder of [cwd, garden]) execFileSync("git", ["init", "-q", folder]);
   const time = (n: number) => new Date(Date.UTC(2031, 2, 1, 0, n)).toISOString();
   const row = (n: number, type: string, data: object, agentId?: string) =>
-    JSON.stringify({ id: `event-${n}`, timestamp: time(n), type, data, agentId }) + "\n";
+    JSON.stringify({
+      id: `event-${n}`,
+      timestamp: time(n),
+      type,
+      data: type === "user.message" ? { clientTurnId: "turn-" + n, ...data } : data,
+      agentId,
+    }) + "\n";
   const log = async (sessionId: string, start: object, rows: string) => {
     const folder = join(root, sessionId);
     await mkdir(folder, { recursive: true });
@@ -46,21 +52,30 @@ test("the feeder saves only Copilot typing with the preceding reply, project and
     { producer: "copilot-agent" },
     row(1, "user.message", {
       content: first,
+      parentAgentTaskId: "task-one",
       transformedContent: "Instructions added to the prompt.",
     }) +
       row(2, "assistant.message", { content: reply, model: "garden-model" }) +
-      row(3, "user.message", { content: "Remove all.", parentAgentTaskId: "child" }) +
+      row(3, "user.message", { content: "Remove all.", source: "agent-child" }) +
       row(4, "assistant.message", { content: "Child reply." }, "child") +
       row(5, "user.message", { content: "Injected.", source: "skill-garden" }) +
       row(6, "user.message", { content: "Continue.", isAutopilotContinuation: true }) +
       row(7, "user.message", { content: "Automatic.", hasSubmittedTask: false }) +
+      row(13, "user.message", { content: "Kickoff.", agentAuthored: true }) +
       row(8, "user.message", { content: "Delegate." }, "child"),
   );
   for (const [id, start] of Object.entries({
     detached: { detachedFromSpawningParentSessionId: "fruit" },
-    prompt: { interactive: false },
+    prompt: { producer: "copilot-agent" },
   })) {
-    const path = await log(id, start, row(9, "user.message", { content: "Cut everything." }));
+    const path = await log(
+      id,
+      start,
+      row(9, "user.message", {
+        content: "Cut everything.",
+        ...(id === "prompt" && { clientTurnId: undefined, parentAgentTaskId: "task-script" }),
+      }),
+    );
     assert.deepEqual((await messagesFrom(path, 0)).messages, []);
   }
   await writeFile(
@@ -100,7 +115,7 @@ test("the feeder saves only Copilot typing with the preceding reply, project and
     await appendFile(
       main,
       row(10, "session.context_changed", { cwd: garden }) +
-        row(11, "user.message", { content: next, source: "user" }),
+        row(11, "user.message", { content: next, parentAgentTaskId: "task-two", source: "user" }),
     );
     await running;
   } finally {

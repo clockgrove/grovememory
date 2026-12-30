@@ -10,7 +10,7 @@ The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/
 
 Under `COPILOT_HOME` (default `~/.copilot`), the feeder reads `session-state/<session id>/events.jsonl`. It uses the original `user.message` content and ignores `transformedContent`, which can include instructions added by Copilot. It keeps the timestamp, session and preceding assistant reply. The project follows the working directory at session start and when it changes.
 
-The reader skips marked subagent turns, automated messages and identifiable non-interactive runs. A prompt without an origin marker can look exactly like a typed one. Use `--without-terminal` to leave out Copilot CLI prompts altogether.
+The reader requires a `clientTurnId`, which interactive prompts carry and `copilot -p` prompts lack. It skips marked subagent turns and automated messages, including those marked `agentAuthored`. A background `parentAgentTaskId` can appear on typed messages too. Use `--without-terminal` to leave out Copilot CLI prompts altogether.
 
 ## Claude Code
 

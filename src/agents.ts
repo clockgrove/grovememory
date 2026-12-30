@@ -67,6 +67,7 @@ const codex: Agent = {
 
 export const copilotEvents = new Map([
   ["postToolUse", "PostToolUse"],
+  ["preCompact", "PreCompact"],
   ["sessionStart", "SessionStart"],
   ["userPromptSubmitted", "UserPromptSubmit"],
 ]);

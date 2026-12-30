@@ -9,22 +9,13 @@ export class CopilotLog {
   cwd?: string;
 
   constructor(start: Row) {
-    if (
-      typeof start?.sessionId !== "string" ||
-      start.detachedFromSpawningParentSessionId ||
-      start.parentAgentTaskId ||
-      start.producer === "cli-prompt" ||
-      start.interactive === false ||
-      start.isInteractive === false ||
-      start.nonInteractive === true
-    )
-      return;
+    if (typeof start?.sessionId !== "string" || start.detachedFromSpawningParentSessionId) return;
     this.session = start.sessionId;
     this.cwd = start.context?.cwd;
   }
 
   row({ type, id, agentId, checkpoint, timestamp, data }: Row, offset: number) {
-    if (!this.session || !data || agentId || checkpoint || data.parentAgentTaskId) return;
+    if (!this.session || !data || agentId || checkpoint) return;
     if (type === "session.context_changed" || type === "session.resume") {
       const cwd = type === "session.resume" ? data.context?.cwd : data.cwd;
       if (typeof cwd === "string") this.cwd = cwd;
@@ -41,6 +32,9 @@ export class CopilotLog {
       };
     if (
       type !== "user.message" ||
+      // Interactive turns carry a client ID. Background task IDs occur on both kinds.
+      !data.clientTurnId ||
+      data.agentAuthored === true ||
       (data.source !== undefined && data.source !== "user") ||
       data.isAutopilotContinuation ||
       data.hasSubmittedTask === false
