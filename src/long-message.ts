@@ -1,47 +1,88 @@
+import { findFormats } from "./formats.ts";
 import { lineStart, startsLine } from "./lines.ts";
+import { NAME_OVERLAP } from "./names.ts";
 import { PLACEHOLDER } from "./redact.ts";
 
 const HALF = 2000;
 const MARK = "[pasted] ";
 
 // Only on the way from a log to redaction. Object spreads keep it, JSON and the item schema don't.
-const original = Symbol("before the message cut");
+const original = Symbol("around the message cuts");
 export interface LongMessage {
-  [original]?: { body: string; pictures: string };
+  [original]?: { length: number; pictures: string; parts: string[] };
 }
 
-/** Both the log preview and the redacted text use the count before redaction. */
-function ends(text: string, length: number) {
-  let left = Math.min(HALF, Math.ceil(text.length / 2));
-  let right = Math.max(left, text.length - HALF);
-  // A replacement can span either cut. Never keep a broken placeholder.
+function tail(text: string, from: number) {
+  const start = lineStart(text, from);
+  let mark = "";
+  if (from > start && text.startsWith(MARK, start) && !startsLine(text.slice(from))) {
+    mark = MARK;
+    from = Math.max(from, start + MARK.length);
+  }
+  return mark + text.slice(from).replace(/^[\uDC00-\uDFFF]/, "");
+}
+
+function head(text: string, until: number) {
+  return text.slice(0, until).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+function outsidePlaceholder(text: string, cut: number, side: "left" | "right") {
   for (const match of text.matchAll(new RegExp(PLACEHOLDER, "g"))) {
     const end = match.index + match[0].length;
-    if (match.index < left && end > left) left = match.index;
-    if (match.index < right && end > right) right = end;
+    if (match.index < cut && end > cut) return side === "left" ? match.index : end;
   }
-  const start = lineStart(text, right);
-  let mark = "";
-  if (right > start && text.startsWith(MARK, start) && !startsLine(text.slice(right))) {
-    mark = MARK;
-    right = Math.max(right, start + MARK.length);
-    left = Math.min(left, HALF - MARK.length);
+  return cut;
+}
+
+function ends(length: number, first: string, last?: string) {
+  const end = last ?? first;
+  const middle = last === undefined ? Math.ceil(first.length / 2) : first.length;
+  const right = Math.max(0, end.length - HALF, last === undefined ? middle : 0);
+  const kept = tail(end, outsidePlaceholder(end, right, "right"));
+  const left = Math.min(HALF, middle, 2 * HALF - kept.length);
+  return (
+    head(first, outsidePlaceholder(first, left, "left")) +
+    `\n[cut from ${length} characters]\n` +
+    kept
+  );
+}
+
+/** Give the name finder its usual overlap at each cut. Check formats on the whole
+ * message first, as even a key block longer than that overlap must disappear. */
+function aroundCuts(body: string) {
+  let left = HALF + NAME_OVERLAP;
+  let right = body.length - left;
+  if (right <= left) return [body];
+  for (const { start, end } of findFormats(body)) {
+    if (start < left && end > left) left = start;
+    if (start < right && end > right) right = end;
   }
-  const head = text.slice(0, left).replace(/[\uD800-\uDBFF]$/, "");
-  const tail = text.slice(right).replace(/^[\uDC00-\uDFFF]/, "");
-  return `${head}\n[cut from ${length} characters]\n${mark}${tail}`;
+  // Copy both slices so queued messages don't retain the omitted middle.
+  return [head(body, left), tail(body, right)].map((part) => Buffer.from(part).toString());
 }
 
 export function messageText(body: string, pictures: string) {
-  if (body.length <= 2 * HALF) return { text: body + pictures, cut: false };
-  return { text: ends(body, body.length) + pictures, cut: true, [original]: { body, pictures } };
+  const length = body.length;
+  if (length <= 2 * HALF) return { text: body + pictures, cut: false };
+  const parts = aroundCuts(body);
+  return {
+    text: ends(length, parts[0] ?? "", parts[1]) + pictures,
+    cut: true,
+    [original]: { length, pictures, parts },
+  };
 }
 
-/** Redact whole values even when a cut would hide what identifies a secret or a name. */
-export function beforeCut(message: { text: string } & LongMessage) {
+/** Redact the extra context together with the other fields, then keep only the two ends. */
+export async function redactMessage(
+  message: { text: string } & LongMessage,
+  fields: string[],
+  redact: (fields: string[]) => Promise<string[]>,
+) {
   const full = message[original];
-  return {
-    text: full?.body ?? message.text,
-    finish: (safe: string) => (full ? ends(safe, full.body.length) + full.pictures : safe),
-  };
+  const at = full ? fields.indexOf(message.text) : -1;
+  if (!full || at < 0) return redact(fields);
+  const safe = await redact(fields.toSpliced(at, 1, ...full.parts));
+  const [first = "", last] = safe.splice(at, full.parts.length);
+  safe.splice(at, 0, ends(full.length, first, last) + full.pictures);
+  return safe;
 }

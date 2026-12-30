@@ -12,7 +12,7 @@
  * Nothing leaves the record but by `erase`. `erased/<id>` then says that the id is not to come back,
  * and holds nothing. No id says anything of its item's text.
  */
-import { beforeCut, type LongMessage } from "./long-message.ts";
+import { redactMessage, type LongMessage } from "./long-message.ts";
 import { forEach } from "./workers.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -324,13 +324,13 @@ export class MemoryRecord {
   ): Promise<Item | undefined> {
     if (this.skipped(item.id) || (await this.#isErased(item))) return undefined;
     // Validate the entire shape with a provisional time. Redaction may take minutes.
-    const words = beforeCut(item);
     let whole = await this.#redact(
-      Item.parse({ ...item, text: words.text, receivedAt: item.saidAt }),
+      Item.parse({ ...item, receivedAt: item.saidAt }),
       (id) => this.get(id),
       operation,
+      undefined,
+      item,
     );
-    whole.text = words.finish(whole.text);
     const kept = fromMarkdown(Buffer.from(toMarkdown(whole)).toString());
     if (!isDeepStrictEqual(kept, whole))
       throw new Error(`Item ${item.id} has text that a file cannot keep exactly.`);
@@ -387,9 +387,8 @@ export class MemoryRecord {
     const given = new Set<string>();
     const restoredProjects = new Map<string, string>();
     const result: Redone = { changed: 0, failures: {} };
-    const put = async (old: Item, whole: Item, finish?: (text: string) => string) => {
-      const next = await this.#redact(whole, find, "redo", known);
-      if (finish) next.text = finish(next.text);
+    const put = async (old: Item, whole: Item, source?: NewItem) => {
+      const next = await this.#redact(whole, find, "redo", known, source);
       saved.set(next.id, next);
       if (isDeepStrictEqual(old, next)) return;
       await this.#replace(next);
@@ -406,8 +405,7 @@ export class MemoryRecord {
       const old = saved.get(item.id);
       if (!old) return;
       given.add(item.id);
-      const words = beforeCut(item);
-      const whole = Item.parse({ ...item, text: words.text, receivedAt: old.receivedAt });
+      const whole = Item.parse({ ...item, receivedAt: old.receivedAt });
       const projects = await this.#redactor.projects();
       const blank = (one: Item) => withTexts(one, () => "-", projects.identity);
       if (isDeepStrictEqual(blank(old), blank(whole))) {
@@ -420,7 +418,7 @@ export class MemoryRecord {
             return name;
           },
         );
-        await put(old, whole, words.finish).catch(fail);
+        await put(old, whole, item).catch(fail);
       } else fail(Object.assign(new Error("It is another item."), { name: "MoreThanTextDiffers" }));
     });
     // What an item names is done before it, so that no quote of what was private is taken for a good one.
@@ -459,6 +457,7 @@ export class MemoryRecord {
     find: (id: string) => Promise<Item | undefined>,
     operation: "add" | "put" | "redo",
     known?: Map<string, Map<string, string>>,
+    source?: NewItem,
   ): Promise<Item> {
     // The first batch of messages can arrive together. Only one needs to claim the key.
     await (this.#keyCheck ??= this.#checkKey().catch((error) => {
@@ -490,7 +489,9 @@ export class MemoryRecord {
     const fromRecord = WRITTEN_FROM_THE_RECORD.includes(item.kind) && named.length === ids.length;
     // The list or the models may see now what they missed in the record, so `redo` reads all.
     const readNames = known !== undefined || !fromRecord;
-    const redacted = await this.#redactor.redact(open, { readNames, known: mine });
+    const redacted = await redactMessage(source ?? item, open, (fields) =>
+      this.#redactor.redact(fields, { readNames, known: mine }),
+    );
     const next = new Map(open.map((text, at) => [text, redacted[at] ?? ""]));
     if (item.kind === "extract") {
       // Replacing a short private value with a placeholder can grow the body.
