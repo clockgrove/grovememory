@@ -191,8 +191,15 @@ async function tangle(h: Awaited<ReturnType<typeof home>>) {
   await h.claude("c/s7", result("s7", "t9", 4, "word orphan") + title("s8", "Named early"));
   await h.claude("q/s8", title("s8", "Named") + typed("s8", "a8", 1, "word nine"));
   await h.claude("d/s9", title("s9", "No entries"));
+  const message = {
+    ...JSON.parse(typed("s1", "a1", 1, "word as message")),
+    origin: { kind: "peer" },
+  };
+  await h.claude("e/copies", line(message) + call("s1", "denied", 5, "word copy"));
+  await h.claude("f/excluded", call("nest", "denied", 5, "hidden call"));
   // Four levels of helpers. The session at the top was off for a while; every child's log sorts
   // before its parent's.
+  await h.codex("a-bloom", child("bloom", "leaf") + prompt(5, "hidden bloom"));
   await h.codex("a-leaf", child("leaf", "bud") + prompt(1, "word leaf") + prompt(5, "hidden leaf"));
   await h.codex("b-bud", child("bud", "twig") + prompt(2, "word bud") + prompt(6, "hidden bud"));
   await h.codex(
@@ -211,9 +218,12 @@ test("fill 1 any order and any number of readers give the same store", async (t)
   await scanHistory(h.scan("serial", { readers: 1, order: "path" }));
   const serial = dump(h.scan("serial").record);
   assert.equal(serial.entries.length, 15);
+  assert.equal(serial.helpers.length, 4);
   assert.ok(!JSON.stringify(serial).includes("hidden"));
   await absent(h.scan("serial").record, "hidden");
   const by = Object.fromEntries(serial.entries.map((entry) => [entry.body, entry]));
+  assert.equal(by["word one"]?.kind, "typed");
+  assert.ok(!by["command\nword copy"]);
   // The copy in the log with the lowest key is the one kept, and so is its result.
   const copies = ["word two", "command\nword three"].map((body) => by[body]!);
   assert.equal(new Set(copies.map((entry) => entry.session)).size, 1);

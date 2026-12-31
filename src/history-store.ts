@@ -131,7 +131,7 @@ function open(record: string) {
         const entries = db.prepare("SELECT type FROM sqlite_schema WHERE name='entries'").get();
         if (entries) db.exec(entries.type === "view" ? "DROP VIEW entries" : "DROP TABLE entries");
         db.exec(`DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS items;
-           DROP TABLE IF EXISTS logs; DROP TABLE IF EXISTS pending;
+          DROP TABLE IF EXISTS logs; DROP TABLE IF EXISTS pending;
           DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS flags;
           DROP TABLE IF EXISTS waiting; DROP TABLE IF EXISTS meta;
           CREATE TABLE IF NOT EXISTS removed(id TEXT PRIMARY KEY);
@@ -775,7 +775,9 @@ export class HistoryFill {
   #arrivals = new Set<string>();
   changed(path: string) {
     this.#arrivals.add(path);
-    this.#changed?.();
+    if (!this.#changed) return false;
+    this.#changed();
+    return true;
   }
 
   readonly #committed: (() => void) | undefined;
@@ -943,14 +945,16 @@ export class HistoryFill {
         signal,
       );
       found = [];
+      const again = new Set<string>();
       for (const n of writer.again) {
         const key = writer.keyOf.get(n)!;
         const row = writer.logs.get(key);
         if (row) row.stamp = row.resume = null;
-        for (const candidate of this.#listing.byPath.values())
-          if (candidate.key === key) found.push(candidate);
+        again.add(key);
       }
       writer.again.clear();
+      if (again.size)
+        found = [...this.#listing.byPath.values()].filter((candidate) => again.has(candidate.key));
     }
   }
 
@@ -958,7 +962,7 @@ export class HistoryFill {
     const { settings } = this.#scan;
     const { db } = writer;
     const queue = [...changed];
-    let total = changed.length;
+    let total = changed.filter((one) => !one.kind.includes("title")).length;
     let done = 0;
     let nextJob = 1;
     const running = new Map<number, Running>();
@@ -1021,11 +1025,11 @@ export class HistoryFill {
       // What was read under other settings than those that hold now is read again.
       const now = settingsStampSync(settings);
       if ([...tx.stamps].some((stamp) => stamp !== now)) return rollback();
-      const left = queue.length + running.size;
-      const oldest = [...queue, ...[...running.values()].map((job) => job.candidate)].reduce(
-        (max, { modified, kind }) => (kind.includes("title") ? max : Math.max(max, modified)),
-        0,
+      const remaining = [...queue, ...[...running.values()].map((job) => job.candidate)].filter(
+        (one) => !one.kind.includes("title"),
       );
+      const left = remaining.length;
+      const oldest = remaining.reduce((max, one) => Math.max(max, one.modified), 0);
       writer.progress({
         left,
         logs: total,
@@ -1049,6 +1053,7 @@ export class HistoryFill {
     const settle = () => {
       if (
         tx &&
+        !discovering &&
         (performance.now() - tx.began >= lastCommit / COMMIT_SHARE ||
           tx.size >= TRANSACTION ||
           (!queue.length && !running.size))
@@ -1096,8 +1101,10 @@ export class HistoryFill {
         };
         // A Claude log that only grew is read on from where it was read to.
         const row = writer.logs.get(candidate.key);
-        if (candidate.kind === "claude-code" && row?.stamp && row.resume) {
-          const { at, guard, dev, ino, state } = JSON.parse(row.resume) as Resumed;
+        const pending = tx?.ended.findLast((job) => job.candidate.key === candidate.key);
+        const resume = pending ? pending.resume : row?.resume;
+        if (candidate.kind === "claude-code" && resume) {
+          const { at, guard, dev, ino, state } = JSON.parse(resume) as Resumed;
           const [device, inode] = candidate.stamp.split("/");
           if (
             device === dev &&
@@ -1192,12 +1199,13 @@ export class HistoryFill {
           } satisfies Resumed);
         }
         const { kind } = job.candidate;
-        writer.checkpoint(
-          log,
-          job.candidate.stamp,
-          job.resume ?? null,
-          kind === "codex" || kind === "copilot" ? kind : null,
-        );
+        if (!writer.again.has(log.n))
+          writer.checkpoint(
+            log,
+            job.candidate.stamp,
+            job.resume ?? null,
+            kind === "codex" || kind === "copilot" ? kind : null,
+          );
         tx!.ended.push(job);
 
         if (!job.candidate.kind.includes("title")) done++;
@@ -1216,9 +1224,13 @@ export class HistoryFill {
           this.#remember(listing);
           for (const [child, parent] of listing.links)
             if (!this.#rules!.helpers.some(([key]) => key === child)) links.set(child, parent);
-          for (const fresh of listing.byPath.values()) {
+          const arrivals = [...listing.byPath.values()].sort((a, b) => a.modified - b.modified);
+          for (const fresh of arrivals) {
             if (
               writer.logs.get(fresh.key)?.stamp === fresh.stamp ||
+              tx?.ended.some(
+                ({ candidate }) => candidate.key === fresh.key && candidate.stamp === fresh.stamp,
+              ) ||
               [...running.values()].some(
                 ({ candidate }) => candidate.key === fresh.key && candidate.stamp === fresh.stamp,
               )
@@ -1226,7 +1238,7 @@ export class HistoryFill {
               continue;
             const queued = queue.findIndex((one) => one.key === fresh.key);
             if (queued >= 0) queue.splice(queued, 1);
-            else total++;
+            else if (!fresh.kind.includes("title")) total++;
             queue.unshift(fresh);
           }
           discovering = false;
@@ -1292,8 +1304,10 @@ export class HistoryFill {
     freshRules();
     const timer = setInterval(() => {
       try {
-        settle();
-        dispatch();
+        if (!retry) {
+          settle();
+          dispatch();
+        }
       } catch (error) {
         failure ??= error;
         finished.resolve();
@@ -1313,11 +1327,11 @@ export class HistoryFill {
       signal?.removeEventListener("abort", abort);
     }
     if (failure || signal?.aborted) {
-      // What is whole is kept. Logs that were being read are read again by the next pass.
+      // Keep only committed batches. The next pass replays interrupted logs.
       await Promise.all(this.#pool.map(({ worker }) => worker.terminate()));
       this.#pool = [];
       try {
-        commit();
+        rollback();
       } catch {
         if (db.isTransaction) db.exec("ROLLBACK");
       }

@@ -47,8 +47,7 @@ if (import.meta.main && process.send) {
       scan.roots,
       (path) => {
         if (!path) return;
-        named.add(path);
-        fill.changed(path);
+        if (!fill.changed(path)) named.add(path);
         wake?.();
       },
       () => {

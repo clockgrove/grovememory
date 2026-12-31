@@ -170,8 +170,6 @@ export interface Resume {
   replies: ReplyAt[];
   /** Whether `replies` has every reply from the start of the log. */
   whole: boolean;
-  /** Whether a reply could not be given a place: then nothing is looked up in `replies`. */
-  gaps: boolean;
   /** Questions not answered yet, by the hash of the id, with the place of the row that asked. */
   dialogs: [id: string, begin: number, end: number][];
   /** When the last timed row of each session was, by the hash of its name. */
@@ -1208,7 +1206,6 @@ export async function* find(
     const placed = !!historyStore && !history && !helper && !!observe;
     const replies: ReplyAt[] = [];
     let allReplies = true;
-    let gaps = false;
     const dialogPlaces = new Map<string, [begin: number, end: number]>();
     const earlierTimes = new Map<string, number>();
     async function rowAt(begin: number, end: number): Promise<Row> {
@@ -1231,13 +1228,14 @@ export async function* find(
       return { sourceSession: owner, projects: project ? [project] : undefined };
     }
     async function earlier(until: number, at: string, dialogId?: string) {
-      if (placed && !gaps) {
+      if (placed) {
         const wanted = dialogId && placeKey(dialogId);
         for (let index = replies.length - 1; index >= 0; index--) {
           const place = replies[index]!;
           if (place.end >= until || place.at > at) continue;
           if (wanted ? !place.asked?.includes(wanted) : !place.said) continue;
           const row = await rowAt(place.begin, place.end);
+          if (row.timestamp > at) continue;
           if (
             allows &&
             !allows(row.forkedFrom?.sessionId ?? row.sessionId, Date.parse(row.timestamp))
@@ -1298,18 +1296,17 @@ export async function* find(
       // What a read from the start would know at this place, found again from the saved places.
       // The rules are applied as they are now.
       let found = false;
-      if (!resume.gaps)
-        for (const place of resume.replies.toReversed()) {
-          if (!place.said) continue;
-          const row = await rowAt(place.begin, place.end);
-          const source = await accepted(row);
-          const value = source && statement(row);
-          if (!value) continue;
-          latest = { ...value, ...source };
-          found = true;
-          break;
-        }
-      if (resume.gaps || (!found && !resume.whole)) {
+      for (const place of resume.replies.toReversed()) {
+        if (!place.said) continue;
+        const row = await rowAt(place.begin, place.end);
+        const source = await accepted(row);
+        const value = source && statement(row);
+        if (!value) continue;
+        latest = { ...value, ...source };
+        found = true;
+        break;
+      }
+      if (!found && !resume.whole) {
         // The saved places cannot tell: the log is read from its start.
         start = 0;
         resume = undefined;
@@ -1388,7 +1385,6 @@ export async function* find(
           part.ended?.(at, {
             replies: cut ? replies.slice(said.at(-REPLIES_KEPT)) : replies,
             whole: allReplies && !cut,
-            gaps,
             dialogs: [...dialogPlaces].map(([id, [begin, end]]) => [placeKey(id), begin, end]),
             times: [...earlierTimes],
           });
@@ -1414,16 +1410,16 @@ export async function* find(
         );
         const said = !!statement(row);
         if (said || asked.length) {
-          // Only a time in the one form that sorts as text can be saved and compared later.
-          const time = new Date(row.timestamp);
-          if (
-            begin === undefined ||
-            Number.isNaN(time.getTime()) ||
-            time.toISOString() !== row.timestamp
-          )
-            gaps = true;
-          else
-            replies.push({ begin, end, at: row.timestamp, said, ...(asked.length && { asked }) });
+          // Only canonical timestamps go into a cursor. For other spellings compare the
+          // original value after seeking to this row, as a read from the start would.
+          if (begin !== undefined) {
+            const time = new Date(row.timestamp);
+            const at =
+              Number.isFinite(time.getTime()) && time.toISOString() === row.timestamp
+                ? row.timestamp
+                : "";
+            replies.push({ begin, end, at, said, ...(asked.length && { asked }) });
+          }
         }
       }
       let place: Promise<string | undefined> | undefined;

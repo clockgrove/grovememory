@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { switches } from "../src/connect.ts";
-import { HistoryFill, scanHistory, historyFolder, historyFile } from "../src/history-store.ts";
+import { scanHistory, historyFolder, historyFile } from "../src/history-store.ts";
 import { MemoryRecord } from "../src/record.ts";
 import { LocalFolder } from "../src/storage.ts";
 import { ServerError, Sync } from "../src/sync.ts";
@@ -340,13 +340,14 @@ test("history is owner-only, readable without WAL and independent of record, mod
     await assert.rejects(stat(folder), { code: "ENOENT" });
 });
 
-test("a stopped history pass replays once in the service process", async (t) => {
+test("a stopped history batch replays once in the service process", async (t) => {
   const h = await setup(t);
   const rows = Array.from({ length: 150 }, (_, n) => user(n + 1, "tile " + n));
   await writeFile(h.file, lines(...rows.slice(0, 128)));
   await writeFile(join(h.project, "later.jsonl"), lines(...rows.slice(128)));
   const scan = { record: h.record, settings: h.settings, roots: [h.logs] };
   const stop = new AbortController();
+  const { HistoryFill } = await import("../src/history-store.ts");
   const fill = new HistoryFill({ ...scan, readers: 1, order: "path" }, () => {
     if (h.bodies().length) stop.abort();
   });
