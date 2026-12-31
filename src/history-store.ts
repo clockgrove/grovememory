@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { visitClaude } from "./claude-entries.ts";
 import { codexPart } from "./codex-entries.ts";
 import { copilotPart } from "./copilot-entries.ts";
-import { keptResult, memoryCall, scriptFailed, visit } from "./history.ts";
+import { HistoryProjects, keptResult, memoryCall, scriptFailed, visit } from "./history.ts";
 import { switches } from "./connect.ts";
 import { findFormats, type Found } from "./formats.ts";
 import { type LogOptions, scanLogs } from "./logs.ts";
@@ -305,8 +305,10 @@ export async function scanHistory(
       return denied.get(s, p, spawning?.session === session ? spawning.key : null, at);
     }
     const unattended = new Set<string>();
+    const fallback = new HistoryProjects();
     const sink: Parameters<typeof visitClaude>[2] = {
       historyStore: true,
+      fallback,
       signal,
       title() {},
       mark(session) {
@@ -318,7 +320,9 @@ export async function scanHistory(
         suppressCall(id);
         await end();
       },
-      async entry(entry) {
+      async entry(entry, location) {
+        if (location && !entry.project && options.projects?.[entry.session] === undefined)
+          entry.project = await fallback.resolve(entry.session, location);
         begin();
         const { id, at, session, project = "", helper = "" } = entry;
         const s = "s" + hash(session),
@@ -387,7 +391,9 @@ export async function scanHistory(
         }
         await end();
       },
-      async result(id, result) {
+      async result(id, result, location) {
+        if (location && !result.project && options.projects?.[result.session] === undefined)
+          result.project = await fallback.resolve(result.session, location);
         if (!allowed(result.session, result.at)) return;
         begin();
         const run = call.get(id);
@@ -422,7 +428,12 @@ export async function scanHistory(
     const harness = readers.get(path);
     if (harness) {
       const part = harness === "codex" ? codexPart(path, sink) : copilotPart(path, sink);
-      await visit([{ ...part, history: { ...part.history, onHelper } }], filters, harness, sink);
+      await visit(
+        [{ ...part, history: { ...part.history, onHelper, files } }],
+        filters,
+        harness,
+        sink,
+      );
     } else await visitClaude([path], filters, sink);
     begin();
     checkpoint.run(key, stamp);

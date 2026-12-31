@@ -49,26 +49,33 @@ export function copilotPart(path: string, sink: Sink) {
     const runId = `copilot-run-${session}-${call}`;
     if (type === "tool.execution_start") {
       if (call && typeof data.toolName === "string" && data.toolName)
-        await sink.entry({
-          ...source,
-          id: runId,
-          project: await project(),
-          kind: "run",
-          name: data.toolName,
-          input: data.arguments,
-          running: true,
-        });
+        await sink.entry(
+          {
+            ...source,
+            id: runId,
+            project: await project(),
+            kind: "run",
+            name: data.toolName,
+            input: data.arguments,
+            running: true,
+          },
+          row,
+        );
       return;
     }
     if (type === "tool.execution_complete") {
       if (call)
-        await sink.result(runId, {
-          session,
-          project: sink.historyStore ? await project() : undefined,
-          at,
-          failed: data.success === false,
-          text: typeof data.result?.content === "string" ? data.result.content : "",
-        });
+        await sink.result(
+          runId,
+          {
+            session,
+            project: sink.historyStore ? await project() : undefined,
+            at,
+            failed: data.success === false,
+            text: typeof data.result?.content === "string" ? data.result.content : "",
+          },
+          row,
+        );
       return;
     }
     const text = data.content;
@@ -77,24 +84,36 @@ export function copilotPart(path: string, sink: Sink) {
       const peer =
         data.source === "agent" ||
         (typeof data.source === "string" && data.source.startsWith("agent-"));
-      if (!peer && !(helper || data.agentAuthored)) return;
       if (!peer && data.source !== undefined && data.source !== "user") return;
       if (data.isAutopilotContinuation || data.hasSubmittedTask === false) return;
+      if (!peer && !helper && !data.agentAuthored) {
+        if (
+          row.type === "user" ||
+          data.delivery !== "idle" ||
+          data.clientTurnId ||
+          (data.agentMode != null && data.agentMode !== "plan" && data.agentMode !== "autopilot")
+        )
+          return;
+        if (sink instanceof History) sink.unattended.add(session);
+      }
     }
     const kind = type === "assistant.message" ? "said" : "message";
-    await sink.entry({
-      ...source,
-      id: `copilot-${kind}-${id}`,
-      project: await project(),
-      kind,
-      text,
-    });
+    await sink.entry(
+      {
+        ...source,
+        id: `copilot-${kind}-${id}`,
+        project: await project(),
+        kind,
+        text,
+      },
+      row,
+    );
   }
   return {
     path,
     historyStore: sink.historyStore,
     start: 0,
     from: 0,
-    history: { harness: "copilot" as const, observe },
+    history: { harness: "copilot" as const, fallback: sink.fallback, observe },
   };
 }

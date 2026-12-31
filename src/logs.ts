@@ -97,6 +97,8 @@ type Place = () => Promise<string> | string;
 /** How a message was given: on its own, while the session worked, in a dialog, as `/name words`, as `!`. */
 export type Way = "typed" | "mid-turn" | "dialog" | "command" | "shell";
 interface Found {
+  cwd?: string;
+  place?: Place;
   legacyIds?: string[];
   message: NewMessage;
   way: Way;
@@ -115,6 +117,11 @@ interface Part {
   history?: {
     harness: "codex" | "copilot";
     onHelper?: (session: string, parent: string) => void;
+    files?: string[];
+    fallback?: {
+      repositories: Map<string, { cwd: string; place: Place }>;
+      parents: Map<string, string>;
+    };
     observe: (
       row: Row,
       project: () => Promise<string | undefined>,
@@ -691,6 +698,22 @@ async function inheritedReply(
   }
 }
 
+async function parentMetadata(files: string[], session: string) {
+  for (const path of files) {
+    if (!rollout(path) || !basename(path).includes(session)) continue;
+    for await (const { line } of lines(path, 0, true)) {
+      if (!line.trim()) continue;
+      try {
+        const row = JSON.parse(line);
+        if (row?.type === "session_meta" && row.payload?.id === session) return row.payload;
+      } catch {
+        /* Damaged header. */
+      }
+      break;
+    }
+  }
+}
+
 async function* rows(
   path: string,
   start: number,
@@ -699,7 +722,7 @@ async function* rows(
   reached: (end: number) => void,
   allows?: LogOptions["allows"],
   helper = false,
-  history?: Part["history"],
+  history?: Part["history"] & { placeOf: (from: string) => Place | undefined },
 ) {
   let reader = start ? await readerAt(path) : undefined;
   let firstPrompt = !start;
@@ -730,11 +753,36 @@ async function* rows(
     if (row === null || typeof row !== "object" || (row.isSidechain && !helper)) continue;
     if (!reader && history) {
       let header: CodexLog | CopilotLog;
-      if (history.harness === "codex" && row.type === "session_meta")
+      if (history.harness === "codex" && row.type === "session_meta") {
         header = new CodexLog(row.payload, true);
-      else if (history.harness === "copilot" && row.type === "session.start")
+        if (history.fallback) {
+          let log = header;
+          let meta = row.payload;
+          const seen = new Set<string>();
+          while (log.session && !seen.has(log.session)) {
+            seen.add(log.session);
+            const from = meta?.git?.repository_url;
+            if (typeof log.cwd === "string" && typeof from === "string") {
+              const place = history.placeOf(from.trim());
+              if (place) {
+                history.fallback.repositories.set(log.session, { cwd: log.cwd, place });
+                break;
+              }
+            }
+            const parent = log.parentSession;
+            if (!parent) break;
+            history.fallback.parents.set(log.session, parent);
+            // Streaming scans resolve a helper before its parent's turn, even if
+            // the parent is unchanged and will be skipped on this pass.
+            if (!history.files) break;
+            meta = await parentMetadata(history.files, parent);
+            if (!meta) break;
+            log = new CodexLog(meta, true);
+          }
+        }
+      } else if (history.harness === "copilot" && row.type === "session.start") {
         header = new CopilotLog(row.data, row.timestamp, true);
-      else continue;
+      } else continue;
       reader = header;
       if (header.session && header.parentSession)
         history.onHelper?.(header.session, header.parentSession);
@@ -756,12 +804,16 @@ async function* rows(
           for (const item of segment) {
             item.row.forkedFrom = { sessionId };
             item.row.sessionId = sessionId;
-            if (parent && item.initial) item.row.cwd = parent.initialCwd;
+            if (item.initial) {
+              if (parent) item.row.cwd = parent.initialCwd;
+              if (history) item.row.repository = parent?.initialRepository;
+            }
             yield item;
           }
         } else count("damaged rows");
         // A copied context change belongs only to the segment it came from.
         reader.changedCwd = undefined;
+        reader.changedRepository = undefined;
         sawSegmentStart = true;
         segment.length = 0;
         older = false;
@@ -927,18 +979,23 @@ export async function* find(
     }
     return found;
   };
+  const placeOf = (from: string): Place | undefined => {
+    const address = addressOf(from);
+    if (address) return () => named(address);
+    const name = projectName(from);
+    if (!name) return;
+    return () => {
+      onGitHub?.(name, undefined);
+      return name;
+    };
+  };
   const placeAt = (folder: string) => {
     let found = repositories.get(folder);
     if (!found) {
-      found = repositoryAt(folder).then((from): Place | undefined => {
-        const address = from && addressOf(from);
-        if (address) return () => named(address);
-        const name = from && projectName(from);
-        if (!name) return void known.missing(folder);
-        return () => {
-          onGitHub?.(name, undefined);
-          return name;
-        };
+      found = repositoryAt(folder).then((from) => {
+        const place = from ? placeOf(from) : undefined;
+        if (!place) known.missing(folder);
+        return place;
       });
       repositories.set(folder, found);
     }
@@ -975,10 +1032,11 @@ export async function* find(
       reached,
       allows,
       helper,
-      history,
+      history && { ...history, placeOf },
     )) {
       if (historyStore && reader && !history) break;
       if (history) {
+        if (reader instanceof CopilotLog && row.repository) row.place = placeOf(row.repository);
         const project = async () => projectOf(row, row.sessionId);
         if (row.event)
           await history.observe(
@@ -1135,6 +1193,7 @@ export async function* find(
           message: { ...base, ...message, ...evidence },
           way,
           terminal,
+          ...(history && { cwd: row.cwd, place: row.place }),
           ...(aliases && { legacyIds: aliases.map((id: string) => "codex-" + id) }),
         };
       };

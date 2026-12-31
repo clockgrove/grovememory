@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { type Entry, type Run, wholeResult } from "./entries.ts";
 import { toolInputs } from "./mcp.ts";
 import { find, type LogOptions, type NewMessage } from "./logs.ts";
@@ -83,9 +84,10 @@ export interface Result extends Completion {
 
 export interface Sink {
   historyStore?: boolean;
+  fallback?: HistoryProjects;
   signal?: AbortSignal;
-  entry(entry: Entry): Promise<void> | void;
-  result(id: string, result: Result): Promise<void> | void;
+  entry(entry: Entry, location?: Location): Promise<void> | void;
+  result(id: string, result: Result, location?: Location): Promise<void> | void;
 }
 
 export async function visit(
@@ -95,40 +97,93 @@ export async function visit(
   sink: Sink,
 ) {
   const filters = { ...options, notMine: options.notMine ?? (await notMine()) };
-  for await (const { message, legacyIds } of find(
+  for await (const found of find(
     parts,
     filters,
     () => {},
     () => sink.signal?.throwIfAborted(),
   )) {
-    if (message.agent === harness) await sink.entry(typed(message, harness, legacyIds));
+    const { message, legacyIds } = found;
+    if (message.agent === harness) await sink.entry(typed(message, harness, legacyIds), found);
+  }
+}
+
+type Place = () => Promise<string> | string;
+interface Location {
+  cwd?: string;
+  place?: Place;
+}
+
+async function gone(cwd: string) {
+  try {
+    await stat(cwd);
+    return false;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    return code === "ENOENT" || code === "ENOTDIR";
+  }
+}
+
+export class HistoryProjects {
+  private readonly missing = new Map<string, boolean>();
+  readonly repositories = new Map<string, { cwd: string; place: Place }>();
+  readonly parents = new Map<string, string>();
+
+  // A helper's log can sort before its parent's, or be all that remains.
+  private repository(session: string, cwd: string) {
+    const own = this.repositories.get(session);
+    if (own) return own.cwd === cwd ? own.place : undefined;
+    let id = this.parents.get(session);
+    if (!id) return;
+    const seen = new Set([session]);
+    while (id && !seen.has(id)) {
+      const header = this.repositories.get(id);
+      if (header) return header.cwd === cwd ? header.place : undefined;
+      seen.add(id);
+      id = this.parents.get(id);
+    }
+  }
+
+  async resolve(session: string, { cwd, place }: Location) {
+    if (typeof cwd !== "string" || !cwd) return;
+    const fallback = place ?? this.repository(session, cwd);
+    if (!fallback) return;
+    if (!this.missing.has(cwd)) this.missing.set(cwd, await gone(cwd));
+    if (this.missing.get(cwd)) return fallback();
   }
 }
 
 export class History {
-  readonly entries = new Map<string, Entry>();
+  readonly fallback = new HistoryProjects();
+  readonly entries = new Map<string, Location & { entry: Entry }>();
   readonly results = new Map<string, Completion>();
   readonly titles = new Map<string, string>();
+  readonly unattended = new Set<string>();
 
   result(id: string, result: Result) {
     this.results.set(id, result);
   }
 
-  entry(entry: Entry) {
-    if (!this.entries.has(entry.id)) this.entries.set(entry.id, entry);
+  entry(entry: Entry, { cwd, place }: Location = {}) {
+    if (!this.entries.has(entry.id)) this.entries.set(entry.id, { entry, cwd, place });
   }
 
   async read(parts: Parameters<typeof find>[0], options: Options, harness: string) {
     await visit(parts, options, harness, this);
     // A resumed rollout may still contain the legacy event replaced in another copy.
-    for (const entry of this.entries.values()) {
+    for (const { entry } of this.entries.values()) {
       if (entry.kind === "typed" && entry.legacyIds)
         for (const id of entry.legacyIds) if (id !== entry.id) this.entries.delete(id);
     }
     const history: Entry[] = [];
-    for (let entry of this.entries.values()) {
+    for (let { entry, cwd, place } of this.entries.values()) {
       const result = this.results.get(entry.id);
       if (entry.kind === "run" && result) entry = finish(entry, result);
+      if (!entry.project && options.projects?.[entry.session] === undefined) {
+        const project = await this.fallback.resolve(entry.session, { cwd, place });
+        if (project) entry.project = project;
+      }
+      if (this.unattended.has(entry.session)) entry.unattended = true;
       const title = this.titles.get(entry.session);
       if (title) entry.title = title;
       history.push(entry);

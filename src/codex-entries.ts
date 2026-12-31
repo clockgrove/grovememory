@@ -76,13 +76,16 @@ export function codexPart(path: string, sink: Sink) {
     if (row.type === "user") {
       const text = row.message.content[0].text;
       if (text.trim())
-        await sink.entry({
-          ...source,
-          id: "codex-" + row.uuid,
-          project: await project(),
-          kind: "message",
-          text,
-        });
+        await sink.entry(
+          {
+            ...source,
+            id: "codex-" + row.uuid,
+            project: await project(),
+            kind: "message",
+            text,
+          },
+          row,
+        );
       return;
     }
     const item = event.payload;
@@ -93,27 +96,34 @@ export function codexPart(path: string, sink: Sink) {
       case "function_call":
       case "custom_tool_call":
         if (call && typeof item.name === "string" && item.name)
-          await sink.entry({
-            ...source,
-            project: await project(),
-            id,
-            kind: "run",
-            name: item.name,
-            input: item.type === "function_call" ? argumentsOf(item.arguments) : item.input,
-            running: true,
-          });
+          await sink.entry(
+            {
+              ...source,
+              project: await project(),
+              id,
+              kind: "run",
+              name: item.name,
+              input: item.type === "function_call" ? argumentsOf(item.arguments) : item.input,
+              running: true,
+            },
+            row,
+          );
         return;
       case "function_call_output":
       case "custom_tool_call_output": {
         const text = textOf(item.output);
         if (call)
-          await sink.result(id, {
-            session,
-            project: sink.historyStore ? await project() : undefined,
-            at,
-            text,
-            failed: item.is_error === true || item.status === "failed",
-          });
+          await sink.result(
+            id,
+            {
+              session,
+              project: sink.historyStore ? await project() : undefined,
+              at,
+              text,
+              failed: item.is_error === true || item.status === "failed",
+            },
+            row,
+          );
         return;
       }
       case "message":
@@ -124,13 +134,16 @@ export function codexPart(path: string, sink: Sink) {
         const key =
           item.id ?? (event.ordinal != null ? `ordinal-${event.ordinal}` : `${at}-${row.offset}`);
         if (text.trim())
-          await sink.entry({
-            ...source,
-            id: `codex-${kind}-${session}-${key}`,
-            project: await project(),
-            kind,
-            text,
-          });
+          await sink.entry(
+            {
+              ...source,
+              id: `codex-${kind}-${session}-${key}`,
+              project: await project(),
+              kind,
+              text,
+            },
+            row,
+          );
       }
     }
   }
@@ -139,6 +152,6 @@ export function codexPart(path: string, sink: Sink) {
     historyStore: sink.historyStore,
     start: 0,
     from: 0,
-    history: { harness: "codex" as const, observe },
+    history: { harness: "codex" as const, fallback: sink.fallback, observe },
   };
 }
