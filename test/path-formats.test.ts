@@ -26,3 +26,14 @@ test("only lowercase slash runs isolate a random component", () => {
   for (const text of [path.replace("dir", "Dir"), path.replaceAll("/", "-")])
     assert.deepEqual(findFormats(text), [{ type: "secret", start: 0, end: text.length }]);
 });
+
+test("lowercase paths isolate prefixed and grouped random components", () => {
+  for (const part of [
+    "session_k3j4h5g6f7d8s9a0q1w2e3r4t5y6u7i8o9p0",
+    "ab12-cd34-ef56-gh78-ij90-kl12-mn34-op56",
+  ]) {
+    assert.deepEqual(findFormats("dir/sub/" + part + "/tail"), [
+      { type: "secret", start: 8, end: 8 + part.length },
+    ]);
+  }
+});

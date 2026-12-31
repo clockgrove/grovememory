@@ -285,6 +285,15 @@ function inLink({ groups, indices }: RegExpExecArray): Found[] {
   return found;
 }
 
+const UUIDS = new RegExp(UUID, "gi");
+
+function isOpaque(value: string) {
+  const rest = value.replace(UUIDS, "");
+  return (
+    rest.length >= 32 && !/^[\da-f-]+$/i.test(rest) && /\d/.test(rest) && changes(rest) >= 0.42
+  );
+}
+
 /** Long random strings, but not a digest, a commit or a UUID. `links` are read by `inLink`. */
 function* opaque(text: string, links: [start: number, end: number][]): Generator<Found> {
   let at = 0; // both come in the order they stand
@@ -294,14 +303,13 @@ function* opaque(text: string, links: [start: number, end: number][]): Generator
     // A slash also belongs to base64. Keep mixed-case keys whole.
     if (value.includes("/") && !/[A-Z]/.test(value)) {
       for (const { 0: part, index } of value.matchAll(/[^/]{32,}/g)) {
-        if (isLongRandom(part))
+        // Release directories can start with a hex digest followed by a short build label.
+        if (isOpaque(part.replace(/^[\da-f]{32,}-/, "")))
           yield { type: "secret", start: start + index, end: start + index + part.length };
       }
       continue;
     }
-    const rest = value.replace(new RegExp(UUID, "gi"), "");
-    if (rest.length < 32 || /^[\da-f-]+$/i.test(rest) || !/\d/.test(rest)) continue;
-    if (changes(rest) < 0.42) continue;
+    if (!isOpaque(value)) continue;
     if (/^sha\d+-/.test(value) || /sha\d+:$/.test(text.slice(Math.max(0, start - 9), start)))
       continue;
     yield { type: "secret", start, end: start + value.length };
