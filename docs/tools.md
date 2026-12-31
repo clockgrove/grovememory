@@ -28,6 +28,8 @@ Give the tool name and optionally one JSON object with its arguments. For anothe
 
 These four commands and their stdio tools read [local session history](privacy.md#local-session-history) on this computer, even with a server configured. No call goes to that server, which does not offer them. They need no model, key or writable folder. They use the store beside the local record and check permissions in that record when present. A missing record leaves no permission readings to check. A private permission message is left out outside its session and shared history. The answer says when it omits one. History gives no permission. Check `what_holds` for what counts now.
 
+A typed entry names each decision read from that message that no longer holds. It gives the local time it ended or expired, or when it was replaced and the replacement sentence. For a session-specific permission or a replacement hidden from you, it gives only the warning about the old decision. Each call checks the local record anew. Agent words neither receive nor trigger these marks. An unmarked message may still be out of date, even if it says the same thing as a marked one.
+
 |Tool|Example arguments|What it gives|
 |---|---|---|
 |`past_find`|`{"query":"gate colour"}`|Start here. All the words, ranked separately for typed messages with the reply they answered, agent statements and calls. Matching session titles also bring the newest typed messages.|

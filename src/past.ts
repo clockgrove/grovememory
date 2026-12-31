@@ -8,6 +8,7 @@ import { permissionScope } from "./owner.ts";
 import { audience } from "./permissions.ts";
 import { idOf, readingsOf, stemOf } from "./readings.ts";
 import { grep, type Filter } from "./past-grep.ts";
+import { pastMarks } from "./past-marks.ts";
 import { pastInputs, type PastName, type PastArgs } from "./past-tools.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -28,7 +29,12 @@ function status(db: DatabaseSync, record: string) {
   return notes;
 }
 
-async function privateMessages(db: DatabaseSync, env: NodeJS.ProcessEnv, session?: string) {
+async function historyContext(
+  db: DatabaseSync,
+  env: NodeJS.ProcessEnv,
+  zone: string,
+  session?: string,
+) {
   const record = await openRecord(env)
     .items({ requireComplete: true, readOnly: true })
     .catch(() => {
@@ -65,7 +71,7 @@ async function privateMessages(db: DatabaseSync, env: NodeJS.ProcessEnv, session
     const current = alias.get(id)?.current;
     if (current) excluded.add(String(current));
   }
-  return excluded;
+  return { hidden: excluded, marks: pastMarks(db, record, excluded, (at) => local(at, zone)) };
 }
 
 function local(value: SQLOutputValue | undefined, zone: string) {
@@ -74,7 +80,7 @@ function local(value: SQLOutputValue | undefined, zone: string) {
     .toString({ timeZoneName: "never" });
 }
 
-function format(row: Row, zone: string, start = 0, at?: string) {
+function format(row: Row, zone: string, marks: readonly string[], start = 0, at?: string) {
   const who = row.helper
     ? `helper ${row.helper}`
     : row.unattended
@@ -106,6 +112,7 @@ function format(row: Row, zone: string, start = 0, at?: string) {
   const end = start + 3000;
   return [
     header,
+    ...marks,
     body.slice(start, end),
     ...(body.length > end
       ? [`Cut. Use past_read {"entry":${row.rowid},"start":${end}} for more.`]
@@ -152,7 +159,7 @@ async function lookup(
   const zone = timeZoneOf(env);
   const filter = filters(args, zone);
   const { where, values } = filter;
-  const hidden = await privateMessages(db, env, session);
+  const { hidden, marks } = await historyContext(db, env, zone, session);
   const { limit = 20, offset = 0 } = args;
   const sections: string[] = [];
   let omitted = false;
@@ -170,6 +177,7 @@ async function lookup(
       const text = format(
         row,
         zone,
+        row.kind === "typed" ? (marks.get(String(row.id)) ?? []) : [],
         args.entry === row.rowid ? args.start : 0,
         args.session ? undefined : at,
       );
