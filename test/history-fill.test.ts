@@ -658,6 +658,7 @@ test("history watches setup roots, helpers, archives and titles and ignores othe
   const expected = [
     join(h.projects, "fresh/main.jsonl"),
     join(h.projects, "fresh/main/subagents/agent-b.jsonl"),
+    join(h.projects, "fresh/main/subagents/workflows/wf_1/agent-c.jsonl"),
     join(h.sessions, "2020/01/01/rollout-1.jsonl.zst"),
     join(h.root, "session_index.jsonl"),
     join(state, "nest/events.jsonl"),

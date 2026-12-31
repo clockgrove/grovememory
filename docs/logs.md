@@ -83,7 +83,7 @@ The log's own marks decide what is the person's:
 
 - `typed` uses the message reader's ids, answer context, paste handling and exclusions, including `withoutTerminal` and the owner's `not-mine` file. Each answered dialog question takes the place of the call.
 - `said` is one assistant text block. A row can hold several statements and calls.
-- `message` carries a peer's words, including those queued during a turn. Helper logs under `subagents` carry the helper id. An SDK prompt without a person as its origin, or an explicit noninteractive mark, identifies an unattended session, unless a person typed in it too. Prompts in either are messages. Saving the person's words still skips helper files.
+- `message` carries a peer's words, including those queued during a turn. Helper logs under `subagents`, and those of a workflow's agents in `subagents/workflows/<run>`, carry the helper id. An SDK prompt without a person as its origin, or an explicit noninteractive mark, identifies an unattended session, unless a person typed in it too. Prompts in either are messages. Saving the person's words still skips helper files.
 - `run` keeps the tool name and input. Its call id stays the same when a result arrives. A completed call gives elapsed milliseconds and counts as failed when the result says so. GroveMemory shell calls and calls to the `grovememory` MCP server omit output. Other results keep up to 700 UTF-16 units from the start and 400 from the end without overlap or broken characters. A line reading `[cut from N characters]` separates the two ends of a cut result and gives its original length. The symbol `wholeResult` holds the entire text for checking secrets before cutting. Never store that field or write entries directly.
 
 ## Projects and GitHub
