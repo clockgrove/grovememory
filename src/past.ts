@@ -155,7 +155,7 @@ function fit(lines: Line[], high = 3000) {
     .slice(0, 28999);
 }
 
-function entryHeader(row: Row, local: (at: string) => string) {
+export function entryHeader(row: Row, local: (at: string) => string) {
   const who = row.helper
     ? "helper " + row.helper
     : row.unattended
