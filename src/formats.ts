@@ -46,9 +46,13 @@ const isStandIn = (value: string) =>
   );
 
 /** A value named as a secret. A digit or a mix of kinds tells it from a word or a type. */
-const isAssigned = (value: string) =>
-  !isStandIn(value) &&
-  (/\d/.test(value) ? /[^\d.,]/.test(value) : /[a-z][^\w\s]+[a-z]/i.test(value));
+function isAssigned(value: string, { groups }: RegExpExecArray) {
+  // Unquoted counts can include the closing delimiters of the surrounding log entry.
+  if (!groups?.quote && /tokens$/i.test(groups?.name ?? "") && /^\d+[}\])]+$/.test(value))
+    return false;
+  if (isStandIn(value)) return false;
+  return /\d/.test(value) ? /[^\d.,]/.test(value) : /[a-z][^\w\s]+[a-z]/i.test(value);
+}
 
 /** A user every machine of a kind has names nobody. */
 const isPerson = (user: string) =>
@@ -73,7 +77,7 @@ const LABEL = String.raw`(?:[\p{sc=Latin}\p{M}\p{N}-]+|[\p{M}\p{N}-]*(?!\p{sc=La
 const TOP = String.raw`(?:xn--[a-z\d-]+|[\p{sc=Latin}\p{M}]{2,}|(?:(?!\p{sc=Latin})[\p{L}\p{M}]){2,})(?![\w\p{sc=Latin}\p{M}]|:\S)`;
 
 /** Each pattern's `value` group is what is private; without one, the whole match is. */
-const FORMATS: [Found["type"], RegExp, ((value: string) => boolean)?][] = [
+const FORMATS: [Found["type"], RegExp, ((value: string, match: RegExpExecArray) => boolean)?][] = [
   ["secret", /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*-----|$)/g],
   ["secret", /\bAGE-SECRET-KEY-1[A-Z0-9]{50,}/g],
   ["secret", /gidx_[a-z0-9-]+_[\da-f]{32}_[\da-f]{64}/gi],
@@ -115,7 +119,7 @@ const FORMATS: [Found["type"], RegExp, ((value: string) => boolean)?][] = [
   [
     "secret",
     new RegExp(
-      `(?<![\\w.-])${NAMES_A_SECRET}["']?\\s*(?:=>|[:=]|\\s(?:is|to)\\s|\\s)\\s*(?<quote>["'\`]?)(?<value>[^\\s"'\`,;]{6,})`,
+      `(?<![\\w.-])(?<name>${NAMES_A_SECRET})["']?\\s*(?:=>|[:=]|\\s(?:is|to)\\s|\\s)\\s*(?<quote>["'\`]?)(?<value>[^\\s"'\`,;]{6,})`,
       "gi",
     ),
     isAssigned,
@@ -281,17 +285,34 @@ function inLink({ groups, indices }: RegExpExecArray): Found[] {
   return found;
 }
 
+const SHA_PREFIX = /^sha\d+-/;
+const UUIDS = new RegExp(UUID, "gi");
+
+function isOpaque(value: string) {
+  const rest = value.replace(UUIDS, "");
+  return (
+    rest.length >= 32 && !/^[\da-f-]+$/i.test(rest) && /\d/.test(rest) && changes(rest) >= 0.42
+  );
+}
+
 /** Long random strings, but not a digest, a commit or a UUID. `links` are read by `inLink`. */
 function* opaque(text: string, links: [start: number, end: number][]): Generator<Found> {
   let at = 0; // both come in the order they stand
   for (const { 0: value, index: start } of text.matchAll(/[A-Za-z0-9+/_-]{32,}={0,2}/g)) {
-    const rest = value.replace(new RegExp(UUID, "gi"), "");
-    if (rest.length < 32 || /^[\da-f-]+$/i.test(rest) || !/\d/.test(rest)) continue;
-    if (changes(rest) < 0.42) continue;
-    if (/^sha\d+-/.test(value) || /sha\d+:$/.test(text.slice(Math.max(0, start - 9), start)))
-      continue;
     while ((links[at]?.[1] ?? text.length) <= start) at++;
     if ((links[at]?.[0] ?? text.length) <= start) continue;
+    // A slash also belongs to base64. Keep mixed-case keys whole.
+    if (value.includes("/") && !/[A-Z]/.test(value)) {
+      for (const { 0: part, index } of value.matchAll(/[^/]{32,}/g)) {
+        // Release directories can start with a hex digest followed by a short build label.
+        if (!SHA_PREFIX.test(part) && isOpaque(part.replace(/^[\da-f]{32,}-/, "")))
+          yield { type: "secret", start: start + index, end: start + index + part.length };
+      }
+      continue;
+    }
+    if (!isOpaque(value)) continue;
+    if (SHA_PREFIX.test(value) || /sha\d+:$/.test(text.slice(Math.max(0, start - 9), start)))
+      continue;
     yield { type: "secret", start, end: start + value.length };
   }
 }
@@ -323,7 +344,7 @@ export function findFormats(text: string): Found[] {
   for (const [type, pattern, holds] of FORMATS)
     for (const match of text.matchAll(pattern)) {
       const value = match.groups?.value ?? match[0];
-      if (holds && !holds(value)) continue;
+      if (holds && !holds(value, match)) continue;
       const start = match.index + (match.groups?.value ? match[0].lastIndexOf(value) : 0);
       found.push({ type, start, end: start + value.length });
     }

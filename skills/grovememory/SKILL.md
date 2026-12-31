@@ -1,6 +1,6 @@
 ---
 name: grovememory
-description: Look up past decisions, permissions, reversals and exact words, or reconstruct what someone typed, said or ran in another coding session. Use before relying on a yes given elsewhere. Also saves a session note. Skip history when the conversation or repository answers the question, including when asked to implement a stated decision. Skip project notes files, decision record documents, fact databases and document searches.
+description: Look up past decisions, permissions, reversals and exact words, or reconstruct what someone typed, said or ran in another coding session. Use before relying on a yes given elsewhere. Also saves a session note. Skip it when the conversation or repository answers the question, and when the person states a decision and wants something written or built from it. Skip project notes files, decision record documents, fact databases and document searches.
 license: MIT
 ---
 

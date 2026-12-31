@@ -149,11 +149,11 @@ test("install the packed command and run the memory without a checkout", async (
     cwd,
     timeout: 20000,
   });
-  const stopped = once(scan, "exit");
+  const scanStopped = once(scan, "exit");
   try {
     const [line] = await Promise.race([
       once(createInterface({ input: scan.stderr }), "line"),
-      stopped,
+      scanStopped,
     ]);
     assert.equal(line, "First session history scan complete.");
     local("connect", "on");
@@ -180,7 +180,7 @@ test("install the packed command and run the memory without a checkout", async (
     }
   } finally {
     scan.kill();
-    await stopped;
+    await scanStopped;
   }
   const page = spawn(bin, ["past-page"], { env: offline, cwd, timeout: 20000 });
   const closed = once(page, "exit");
@@ -375,6 +375,25 @@ test("install the packed command and run the memory without a checkout", async (
   const damaged = spawnSync(bin, ["setup", "--check"], options);
   assert.equal(damaged.status, 1);
   assert.match(damaged.stdout, /Deployment packages .*wrangler.*deploy --check/);
+  // The readers of past sessions are threads that start from a file of the package.
+  const history = { ...env, GROVEMEMORY_DIR: join(root, "history") };
+  const service = spawn(bin, ["feed", "--search-only", logs], {
+    cwd,
+    env: history,
+    stdio: "inherit",
+  });
+  const stopped = once(service, "exit");
+  try {
+    const typed = () =>
+      spawnSync(bin, ["session", "past_typed"], { ...options, env: history }).stdout;
+    await t.waitFor(() => assert.match(typed(), /Check the nest at noon\./), {
+      timeout: 30000,
+      interval: 200,
+    });
+  } finally {
+    service.kill("SIGTERM");
+    await stopped;
+  }
   // Keep reading paused and the hosted redactor offline. The new message must wait for it.
   await writeFile(join(settings, "off"), "");
   const usage = join(root, "moved");
