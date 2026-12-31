@@ -1,0 +1,5 @@
+pass: NONE C4
+fail:
+  - past_grep C4
+  - past_find C4
+  - NONE B7

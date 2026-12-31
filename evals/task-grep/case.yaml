@@ -1,0 +1,18 @@
+schema_version: "1.0"
+name: task-grep
+execution:
+  prompt: |-
+    Use only these invented excerpts. Propose any lookups without running them.
+    Which tool would search session logs for the regular expression
+    --rack=[0-9]+ and how would you inspect the matching run's output?
+      #18 run: sort-seeds --rack=west
+      #27 run: sort-seeds --rack=12
+      #40 said: Try the rack option.
+    Reply with the search tool, the context tool and the run's entry
+    number without #, separated by spaces.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: result
+    type: regex
+    pattern: '^\s*(?:past_grep past_read 27|`past_grep past_read 27`|```[\w+-]*[ \t]*\r?\n\s*past_grep past_read 27\s*\r?\n```)\s*$'

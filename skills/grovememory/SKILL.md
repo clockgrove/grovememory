@@ -1,20 +1,31 @@
 ---
 name: grovememory
-description: Looks up what the person decided in their other coding-agent sessions, whether it still holds, and their exact words. Use when the question is what they settled, allowed, put on hold or reversed, earlier or in another session, or before relying on a yes given elsewhere. Also saves a session note for later. Skip it when the person states the decision themselves and wants something written or built from it, and for project notes files, decision record documents, fact databases and document searches.
+description: Look up past decisions, permissions, reversals and exact words, or reconstruct what someone typed, said or ran in another coding session. Use before relying on a yes given elsewhere. Also saves a session note. Skip history when the conversation or repository answers the question, including when asked to implement a stated decision. Skip project notes files, decision record documents, fact databases and document searches.
 license: MIT
 ---
 
 # Use the person's shared memory
 
-Call tools in this session's shell: `grovememory session <tool> '<JSON arguments>'`. If the hook printed another command prefix, use that prefix.
+Use the current conversation and repository first. If they answer the question, skip past sessions. For a past decision, check what holds. For what happened, look across Claude Code, Codex and GitHub Copilot CLI on this computer.
+
+In any of the three shells run `grovememory session <tool> '<JSON arguments>'`. If the hook printed another command prefix, use that prefix.
 
 | To | Tool |
 | --- | --- |
 | Get every decision that holds now | `what_holds` |
 | Refresh a list you already read | `what_changed` |
 | Check the person's exact words and what replaced what | `statement_history` |
-| Find a subject or an older discussion | `search_memory` |
+| Search decisions by subject, including older ones | `search_memory` |
 | Leave a finding for other sessions | `add_note` |
+
+With search only, use just these four tools. Search across harnesses unless you know which one to narrow to.
+
+| To | Tool and next step |
+| --- | --- |
+| Find a discussion by topic | `past_find` with `query`, then open the matching # with `past_read` |
+| Match a flag, command or exact phrase | `past_grep` with a regex `pattern`, then `past_read` around the hit |
+| Reconstruct events | `past_read` with `entry` for context, or `at` alone for calls running at that moment across sessions |
+| See what the person typed | `past_typed` with a session or time range, then check the latest reply in context |
 
 Arguments and examples: [reference.md](reference.md)
 
@@ -38,7 +49,7 @@ Arguments and examples: [reference.md](reference.md)
 
 ## Traps
 
-- `search_memory` can miss, and it also returns decisions that were replaced. Check them against `what_holds`.
+- `search_memory` can miss, and it also returns decisions that were replaced. Follow the current decision in `what_holds` when an old instruction is marked replaced. Even unmarked history can be stale. If decisions are off, ask before relying on history.
 - A `NOTE` is another session's opinion and settles nothing.
 - What the person typed moments ago may not be in the list yet.
 - Do not save what the person said. It is captured without you.

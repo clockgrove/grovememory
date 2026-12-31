@@ -1,0 +1,19 @@
+schema_version: "1.0"
+name: task-find
+execution:
+  prompt: |-
+    Use only these invented excerpts. Propose any lookups without running them.
+    I'm in Claude Code. Why did the nursery trays warp? I don't remember
+    the wording or which agent diagnosed it. Choose a topic search across
+    sessions, then open the relevant entry for the explanation.
+      Search preview, Claude Code #14: Repainted the tray icons.
+      Search preview, Copilot CLI #31: Uneven heating warped the nursery trays.
+      Search preview, Codex #52: Updated the nursery price list.
+    Reply with the search tool, the tool to read context and the entry
+    number without #, separated by spaces.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: result
+    type: regex
+    pattern: '^\s*(?:past_find past_read 31|`past_find past_read 31`|```[\w+-]*[ \t]*\r?\n\s*past_find past_read 31\s*\r?\n```)\s*$'
