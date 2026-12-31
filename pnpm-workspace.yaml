@@ -9,3 +9,6 @@ allowBuilds:
   onnxruntime-node: false
   protobufjs: false
   workerd: false
+# Miniflare names an older ws. Drop this once it moves up.
+overrides:
+  "miniflare>ws": "8.23.4"
