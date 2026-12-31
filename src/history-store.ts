@@ -4,7 +4,7 @@ import { stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { visitClaude } from "./claude-entries.ts";
-import { codexPart, codexTitles } from "./codex-entries.ts";
+import { codexHome, codexPart, codexTitles } from "./codex-entries.ts";
 import { copilotPart, titleOf } from "./copilot-entries.ts";
 import { HistoryProjects, keptResult, memoryCall, scriptFailed, visit } from "./history.ts";
 import { switches } from "./connect.ts";
@@ -20,7 +20,7 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 
 // The index has positions, the entries table has the only copy of the text.
 const schema = `
-CREATE TABLE logs(path TEXT PRIMARY KEY, stamp TEXT);
+CREATE TABLE logs(path TEXT PRIMARY KEY, stamp TEXT, reader TEXT);
 CREATE TABLE IF NOT EXISTS removed(id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS limits(scope TEXT PRIMARY KEY, until TEXT);
 CREATE TABLE pending(
@@ -32,7 +32,7 @@ CREATE TABLE entries(
   sessionKey TEXT, projectKey TEXT, kind TEXT, name TEXT, body TEXT, result TEXT,
   completion TEXT, durationMs INTEGER, failed INTEGER,
   harness TEXT NOT NULL, title TEXT, unattended INTEGER NOT NULL, human INTEGER NOT NULL,
-  answering TEXT, answeringAt TEXT, model TEXT
+  answering TEXT, answeringAt TEXT, model TEXT, answeringProjects TEXT
 );
 CREATE INDEX bySession ON entries(sessionKey,harness);
 CREATE VIRTUAL TABLE words USING fts5(name,body,result,content='entries');
@@ -64,7 +64,9 @@ function open(record: string) {
   const db = new DatabaseSync(path, { timeout: 10000 });
   try {
     db.exec("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY");
-    const ready = db.prepare("SELECT 1 FROM pragma_table_info('entries') WHERE name='harness'");
+    const ready = db.prepare(
+      "SELECT 1 FROM pragma_table_info('entries') WHERE name='answeringProjects'",
+    );
     if (!ready.get()) {
       db.exec("BEGIN IMMEDIATE");
       if (!ready.get()) {
@@ -127,10 +129,11 @@ export function forgetHistory(
   db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM pending WHERE " + match).run(...args);
   db.prepare("DELETE FROM pending WHERE " + match).run(...args);
   const { changes } = db.prepare("DELETE FROM entries WHERE " + match).run(...args);
-  if (what === "before")
-    db.prepare(
-      "UPDATE entries SET answering=NULL, answeringAt=NULL, model=NULL WHERE answeringAt < ?",
-    ).run(until);
+  const clear =
+    "UPDATE entries SET answering=NULL, answeringAt=NULL, model=NULL, answeringProjects=NULL WHERE ";
+  if (what === "before") db.prepare(clear + "answeringAt < ?").run(until);
+  if (what === "project" || what === "exclude")
+    db.prepare(clear + "? IN (SELECT value FROM json_each(answeringProjects))").run(key);
   db.exec("COMMIT");
   return changes;
 }
@@ -231,8 +234,8 @@ export async function scanHistory(
   const removed = db.prepare("SELECT 1 FROM removed WHERE id=?");
   const drop = db.prepare("DELETE FROM entries WHERE id=?");
   const dropMessage = db.prepare("DELETE FROM entries WHERE id=? AND kind='message'");
-  const logged = db.prepare("SELECT stamp FROM logs WHERE path=?");
-  const checkpoint = db.prepare("INSERT OR REPLACE INTO logs VALUES(?,?)");
+  const logged = db.prepare("SELECT stamp,reader FROM logs WHERE path=?");
+  const checkpoint = db.prepare("INSERT OR REPLACE INTO logs VALUES(?,?,?)");
   const present = db.prepare(
     "SELECT 1 FROM entries WHERE id=? UNION ALL SELECT 1 FROM removed WHERE id=?",
   );
@@ -243,7 +246,7 @@ export async function scanHistory(
   ) SELECT id FROM ancestors`);
   const denied = db.prepare("SELECT 1 FROM limits WHERE scope IN ('all',?,?) AND until>?");
   const add = db.prepare(
-    "INSERT INTO entries(id,at,session,project,helper,sessionKey,projectKey,kind,name,body,completion,harness,title,unattended,human,answering,answeringAt,model) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO entries(id,at,session,project,helper,sessionKey,projectKey,kind,name,body,completion,harness,title,unattended,human,answering,answeringAt,model,answeringProjects) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
   );
   const call = db.prepare(
     "SELECT at,completion FROM entries WHERE id=? AND kind='run' AND durationMs IS NULL",
@@ -318,7 +321,9 @@ export async function scanHistory(
     if (!info) return;
     const modified = Number(info.mtimeMs);
     const stamp = [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join("/");
-    if (logged.get(key)?.stamp !== stamp) return { path, key, stamp, modified };
+    const saved = logged.get(key);
+    if (saved?.stamp !== stamp) return { path, key, stamp, modified };
+    if (saved.reader === "codex" || saved.reader === "copilot") readers.set(path, saved.reader);
   }
   const changed: { path: string; key: string; stamp: string; modified: number }[] = [];
   for (const path of files) {
@@ -333,11 +338,12 @@ export async function scanHistory(
       link.run("s" + hash(header.session), "s" + hash(header.parentSession));
   }
   for (const [path, harness] of readers) {
+    if (harness === "codex") indexes.add(join(codexHome(path), "session_index.jsonl"));
     if (harness === "copilot") workspaces.set(join(dirname(path), "workspace.yaml"), path);
   }
   // Importing a new session can invalidate an unchanged title file.
   async function* sources() {
-    yield* changed;
+    for (const file of changed) if (!indexes.has(file.path)) yield file;
     for (const path of [...indexes, ...workspaces.keys()]) {
       const file = await checkpointFor(path, true);
       if (file) yield file;
@@ -446,7 +452,7 @@ export async function scanHistory(
         }
       }
       begin();
-      checkpoint.run(key, stamp);
+      checkpoint.run(key, stamp, null);
       await commit();
       continue;
     }
@@ -575,6 +581,9 @@ export async function scanHistory(
             answering || null,
             reply?.answeringAt ?? null,
             model || null,
+            reply && location?.answeringProjects
+              ? JSON.stringify(location.answeringProjects.map((project) => "p" + hash(project)))
+              : null,
           );
           const earlier = run && pending.get(id);
           if (earlier) {
@@ -651,7 +660,7 @@ export async function scanHistory(
       );
     } else await visitClaude([path], filters, sink);
     begin();
-    checkpoint.run(key, stamp);
+    checkpoint.run(key, stamp, harness ?? null);
     await commit();
   }
   return changed.length;

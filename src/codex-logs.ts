@@ -66,7 +66,7 @@ export class CodexLog {
   }
   #turn = 0;
   #last = { timestamp: undefined as unknown, count: 0 };
-  #reply: { at: string; text: string; model: string | undefined } | undefined;
+  #reply: { projects?: string[]; at: string; text: string; model: string | undefined } | undefined;
   #items = false;
 
   readonly helper?: string;
@@ -115,6 +115,7 @@ export class CodexLog {
     { type, timestamp, payload }: Row,
     offset: number,
     allows?: (session: string, at: number) => boolean,
+    projects?: string[],
   ) {
     if (!this.session || !payload) return;
     if (type === "turn_context") {
@@ -141,14 +142,14 @@ export class CodexLog {
     const session = this.session;
     const allowed = () => !allows || allows(session, Date.parse(timestamp));
     if (type === "response_item" && payload.type === "message" && payload.role === "assistant") {
-      if (allowed()) this.reply(timestamp, textOf(payload, "output_text", "\n"));
+      if (allowed()) this.reply(timestamp, textOf(payload, "output_text", "\n"), false, projects);
       return;
     }
     if (type !== "event_msg") return;
     if (payload.type === "agent_message" && typeof payload.message === "string" && allowed())
-      return this.reply(timestamp, payload.message);
+      return this.reply(timestamp, payload.message, false, projects);
     if (payload.type === "item_completed" && payload.item?.type === "AgentMessage" && allowed())
-      return this.reply(timestamp, textOf(payload.item, "Text"), true);
+      return this.reply(timestamp, textOf(payload.item, "Text"), true, projects);
     // Review entry precedes task_started, so both turn flags still belong to the previous turn.
     const review = customReview(payload);
     const prompt = review ?? codexPrompt(payload);
@@ -215,13 +216,16 @@ export class CodexLog {
       .slice(0, 32);
   }
 
-  private reply(at: string, text?: string, item = false) {
+  private reply(at: string, text?: string, item = false, projects?: string[]) {
     if (!text?.trim() || (this.#items && !item)) return;
     this.#review = undefined;
     // The same answer can also appear as a response item or a legacy event.
     const previous = this.#items ? this.#reply?.text : undefined;
+    if (previous && this.#reply?.projects)
+      projects = [...new Set([...this.#reply.projects, ...(projects ?? [])])];
     this.#items = item;
     this.#reply = {
+      ...(projects && { projects }),
       at,
       text: previous ? previous + "\n" + text.trim() : text.trim(),
       model: this.model,

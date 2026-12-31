@@ -17,7 +17,7 @@ Erasing a message by id also removes its history entry, including when this comp
 | `grovememory erase --history before YYYY-MM-DD` | Remove entries earlier than midnight at the start of the day in the configured time zone. |
 | `grovememory erase --history exclude <name>` | Remove the project and leave it out from then on. |
 
-These commands leave the original logs and decision record alone. Use the repository name as in [session logs](logs.md). The store remembers removals across scans. Uninstall lists the retained store. `grovememory uninstall --delete-record` removes it, including its local exclusion rules.
+These commands leave the original logs and decision record alone. Use the repository name as in [session logs](logs.md). Removing or excluding a project also clears replies copied from it into messages in other projects. The store remembers removals across scans. Uninstall lists the retained store. `grovememory uninstall --delete-record` removes it, including its local exclusion rules.
 
 ## Hosted processing
 

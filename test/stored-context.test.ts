@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -243,4 +244,76 @@ test("stored 6 excludes switched-off context and removed projects under every ha
   await h.scan();
   assert.deepEqual(h.rows("*"), []);
   assert.equal((await readFile(h.file)).includes("hidden"), false);
+});
+
+test("stored 6 rejects a trailing rename while the switch is off", async (t) => {
+  const h = await setup(t);
+  const local = await switches(h.settings);
+  await local.apply([{ id: "loom", revision: "a", on: false }], Date.parse(at(2)));
+  await h.write(said(1, "one") + untimed("hidden trailing"), meta(), start);
+  await h.scan();
+  assert.deepEqual(h.rows("title"), [[null]]);
+  await appendFile(h.a, said(3, "hidden"));
+  await h.scan();
+  assert.deepEqual(h.rows("title"), [[null]]);
+});
+
+test("stored 2 follows the title index from an explicit rollout directory", async (t) => {
+  const h = await setup(t);
+  await h.write("", meta() + prompt(1), start);
+  const scan = () => scanHistory({ settings: h.settings, record: h.record, roots: [dirname(h.b)] });
+  await h.names("Old");
+  await scan();
+  assert.deepEqual(h.rows("title"), [["Old index"]]);
+  await h.names("New");
+  await scan();
+  assert.deepEqual(h.rows("title"), [["New index"]]);
+});
+
+test("stored 5 clears answers copied from a removed project", async (t) => {
+  for (const scope of ["project", "exclude"] as const) {
+    const h = await setup(t);
+    const linen = join(h.settings, "linen");
+    const silk = join(h.settings, "silk");
+    for (const dir of [linen, silk]) execFileSync("git", ["init", "-q", dir]);
+    const inFolder = (row: string, cwd: string) => line({ ...JSON.parse(row), cwd });
+    const item = (n: number, text: string) =>
+      cx(n, "event_msg", {
+        type: "item_completed",
+        item: { type: "AgentMessage", content: [{ type: "Text", text }] },
+      });
+    const context = (name: string) => ({
+      cwd: join(h.settings, "gone", name),
+      repository: "mill/" + name,
+    });
+    await h.write(
+      inFolder(said(1, "Which weave?"), linen) + inFolder(phone(3), silk),
+      meta() +
+        cx(1, "turn_context", { cwd: linen }) +
+        item(2, "Which weave?") +
+        cx(3, "turn_context", { cwd: silk }) +
+        item(4, "Or colour?") +
+        prompt(5),
+      cp(0, "session.start", { sessionId: "loom", context: context("linen") }) +
+        reply(1, "Which weave?") +
+        cp(2, "session.context_changed", context("silk")) +
+        user(3),
+    );
+    await scanHistory({
+      settings: h.settings,
+      record: h.record,
+      roots: [dirname(h.a), dirname(h.b), dirname(h.c)],
+    });
+    assert.deepEqual(h.rows("project,answering", "WHERE kind='typed'"), [
+      ["silk", "Which weave?"],
+      ["silk", "Which weave?\nOr colour?"],
+      ["silk", "Which weave?"],
+    ]);
+    forgetHistory(h.record, scope, "linen");
+    assert.deepEqual(
+      h.rows("project,body,answering,answeringAt,model"),
+      Array(3).fill(["silk", "Yes", null, null, null]),
+    );
+    assert.equal((await readFile(h.file)).includes("Which weave?"), false);
+  }
 });

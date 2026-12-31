@@ -110,6 +110,7 @@ export async function visit(
 
 type Place = () => Promise<string> | string;
 interface Location {
+  answeringProjects?: string[];
   cwd?: string;
   place?: Place;
 }

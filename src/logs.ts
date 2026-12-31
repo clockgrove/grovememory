@@ -98,6 +98,7 @@ type Place = () => Promise<string> | string;
 /** How a message was given: on its own, while the session worked, in a dialog, as `/name words`, as `!`. */
 export type Way = "typed" | "mid-turn" | "dialog" | "command" | "shell";
 interface Found {
+  answeringProjects?: string[];
   cwd?: string;
   place?: Place;
   legacyIds?: string[];
@@ -702,7 +703,9 @@ async function* rolloutHistory(path: string, reader: CodexLog, archives = false)
 
 // Codex assembles replies inside its reader, including from parent rollouts.
 // Apply source-project removals there, before text can cross a fork or cwd change.
-async function acceptsCodex(reader: CodexLog, row: Row, context: (row: Row) => Promise<boolean>) {
+type Source = { projects?: string[] };
+type Context = (row: Row) => Promise<Source | undefined>;
+async function codexSource(reader: CodexLog, row: Row, context: Context) {
   return context({ sessionId: reader.session, cwd: reader.cwd, timestamp: row.timestamp });
 }
 
@@ -712,7 +715,7 @@ async function inheritedReply(
   reader: CodexLog,
   allows?: LogOptions["allows"],
   archives = false,
-  context?: (row: Row) => Promise<boolean>,
+  context?: Context,
 ) {
   for await (const { path: parent, end } of rolloutHistory(path, reader, archives)) {
     let original: CodexLog | undefined;
@@ -730,8 +733,8 @@ async function inheritedReply(
         if (!(first instanceof CodexLog)) return;
         original = first;
       } else if (row) {
-        const permitted = !context || (await acceptsCodex(original, row, context));
-        if (original.row(row, 0, permitted ? allows : () => false)) prompted = true;
+        const source = context ? await codexSource(original, row, context) : {};
+        if (original.row(row, 0, source ? allows : () => false, source?.projects)) prompted = true;
       }
       if (part.end === end) break;
     }
@@ -793,7 +796,7 @@ async function* rows(
   allows?: LogOptions["allows"],
   helper = false,
   history?: Part["history"] & { placeOf: (from: string) => Place | undefined },
-  context?: (row: Row) => Promise<boolean>,
+  context?: Context,
 ) {
   let reader = start ? await readerAt(path) : undefined;
   let firstPrompt = !start;
@@ -948,12 +951,12 @@ async function* rows(
     }
     if (reader) {
       const event = row;
-      const permitted =
-        !context || !(reader instanceof CodexLog) || (await acceptsCodex(reader, event, context));
+      const source =
+        context && reader instanceof CodexLog ? await codexSource(reader, event, context) : {};
       row =
         history && reader instanceof CopilotLog
           ? reader.historyRow(event, offset)
-          : reader.row(event, offset, permitted ? allows : () => false);
+          : reader.row(event, offset, source ? allows : () => false, source?.projects);
       if (
         history &&
         reader instanceof CodexLog &&
@@ -1121,26 +1124,27 @@ export async function* find(
   };
 
   for (const { path, from, start, observe, helper, history, skippedCall, historyStore } of parts) {
+    type Reply = { at: string; text: string; model?: string } & Source;
     /** What the session said in this file, in order. */
-    const said: { at: string; text: string; model?: string }[] = [];
+    const said: Reply[] = [];
     // Store scans need only the latest reply and the two Copilot turn boundaries.
     // A delayed prompt can predate that reply. Replay the prefix in that rare case.
-    type Reply = (typeof said)[number];
     let latest: Reply | undefined;
     let runReply: Reply | undefined;
     let callReply: Reply | undefined;
     let runEnd = Infinity;
     let callEnd = Infinity;
     const sourceHistory = history && { ...history, placeOf };
-    async function context(row: Row) {
+    async function context(row: Row): Promise<Source | undefined> {
       const session = row.forkedFrom?.sessionId ?? row.sessionId;
-      if (!acceptsContext || !session) return true;
+      if (!acceptsContext || !session) return {};
       let project = await projectOf(row, session);
       if (!project && history?.fallback && projects[session] === undefined) {
         const place = row.repository ? placeOf(row.repository) : row.place;
         project = await history.fallback.resolve(session, { cwd: row.cwd, place });
       }
-      return acceptsContext(session, project, row.timestamp);
+      if (!acceptsContext(session, project, row.timestamp)) return;
+      return project ? { projects: [project] } : {};
     }
     async function earlier(until: number, at: string, dialogId?: string) {
       let reply: Reply | undefined;
@@ -1162,6 +1166,8 @@ export async function* find(
           !allows(row.forkedFrom?.sessionId ?? row.sessionId, Date.parse(row.timestamp))
         )
           continue;
+        const source = await context(row);
+        if (!source) continue;
         if (dialogId) {
           const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
           if (
@@ -1170,13 +1176,12 @@ export async function* find(
                 block?.type === "tool_use" &&
                 block.name === "AskUserQuestion" &&
                 block.id === dialogId,
-            ) &&
-            (await context(row))
+            )
           )
-            reply = { at: row.timestamp, text: "", model: row.message.model };
+            reply = { ...source, at: row.timestamp, text: "", model: row.message.model };
         } else {
           const value = statement(row);
-          if (value && (await context(row))) reply = value;
+          if (value) reply = { ...value, ...source };
         }
       }
       return reply;
@@ -1184,7 +1189,7 @@ export async function* find(
     let beforeRun: number | undefined;
     let beforeCall: number | undefined;
     /** The model that asked and when, by the id of the call. */
-    const dialogs = new Map<string, { at: string; model?: string }>();
+    const dialogs = new Map<string, { at: string; model?: string } & Source>();
     let title: string | undefined;
     let mode: string | undefined;
     /** The projects it worked in, in order. */
@@ -1202,6 +1207,7 @@ export async function* find(
       const row = pendingTitles.get(session);
       if (!row || !observe) return;
       pendingTitles.delete(session);
+      if (next === undefined && allows && !allows(session, Infinity)) return;
       const project = await projectOf(row, session);
       const previous = previousTime.get(session);
       const times = [previous, next].filter((time) => time !== undefined);
@@ -1311,7 +1317,16 @@ export async function* find(
 
       if (row.type === "assistant") {
         const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
-        if (historyStore && reader && !(await context(row))) continue;
+        let source: Source | undefined;
+        if (historyStore) {
+          if (reader) {
+            source = await context(row);
+            if (!source) continue;
+          } else {
+            const project = await rowProject();
+            if (project) source = { projects: [project] };
+          }
+        }
         if (
           historyStore &&
           blocks.some((block) => block.type === "tool_use" && block.name === "AskUserQuestion")
@@ -1319,9 +1334,10 @@ export async function* find(
           dialogs.clear();
         for (const block of blocks)
           if (block.type === "tool_use" && block.name === "AskUserQuestion")
-            dialogs.set(block.id, { at: row.timestamp, model: row.message.model });
+            dialogs.set(block.id, { ...source, at: row.timestamp, model: row.message.model });
         if (historyStore) {
-          latest = statement(row) ?? latest;
+          const value = statement(row);
+          if (value) latest = { ...value, ...source };
           continue;
         }
         for (const block of blocks) {
@@ -1373,6 +1389,7 @@ export async function* find(
         return wordsOf(content, false, !reader, matches, historyStore);
       };
       const pointer: string = reader ? row.pointer : `Claude Code session ${session}, row ${uuid}`;
+      let answeringProjects: string[] | undefined;
       /** Undefined for a copy, in a resumed or forked session, of a message already found. */
       const once = async (
         message: Omit<NewMessage, "kind" | "saidAt" | "session" | "agent">,
@@ -1403,6 +1420,7 @@ export async function* find(
         const aliases = history && reader instanceof CodexLog && (row.historyIds ?? row.legacyIds);
         return {
           message: { ...base, ...message, ...evidence },
+          ...(answeringProjects && { answeringProjects }),
           way,
           terminal,
           ...(history && { cwd: row.cwd, place: row.place }),
@@ -1426,6 +1444,7 @@ export async function* find(
           count("dialogs dismissed");
           continue;
         }
+        answeringProjects = dialog.projects;
         for (const [at, question] of result.questions.entries()) {
           const notes = result.annotations?.[question.question]?.notes;
           const answers = [result.answers[question.question] ?? []].flat();
@@ -1470,6 +1489,7 @@ export async function* find(
                 ({ at }, index) =>
                   at <= saidAt && (!midTurn || beforeTurn === undefined || index < beforeTurn),
               );
+      answeringProjects = before?.projects;
       const answering = before && answeringOf(before);
       const origin = marks.origin?.kind;
       if (row.isCompactSummary) {

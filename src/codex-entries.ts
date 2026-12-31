@@ -47,6 +47,12 @@ export async function* codexTitles(home: string) {
   }
 }
 
+export function codexHome(path: string) {
+  const folder = dirname(path);
+  const sessions = join(folder, "../../..");
+  return basename(sessions) === "sessions" ? dirname(sessions) : folder;
+}
+
 /** Private, unredacted history from Codex sessions folders or rollout directories. */
 export async function codexEntries(folders: string[], options: Options = {}) {
   const { files } = await scanLogs(folders, undefined, false, true);
@@ -55,9 +61,7 @@ export async function codexEntries(folders: string[], options: Options = {}) {
   const parts = files
     .filter((path) => basename(path) !== "session_index.jsonl")
     .map((path) => {
-      const folder = dirname(path);
-      const sessions = join(folder, "../../..");
-      homes.add(basename(sessions) === "sessions" ? dirname(sessions) : folder);
+      homes.add(codexHome(path));
       return codexPart(path, history);
     });
   for (const home of homes)
