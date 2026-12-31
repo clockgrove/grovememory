@@ -65,7 +65,7 @@ export async function serveLocal(
         inputSchema: pastInputs[name],
         annotations: { readOnlyHint: true },
       },
-      async (input) =>
+      async (input: unknown) =>
         (await isOn())
           ? past(name, input, env, session)
           : {

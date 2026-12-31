@@ -8,7 +8,7 @@ import { permissionScope } from "./owner.ts";
 import { audience } from "./permissions.ts";
 import { idOf, readingsOf, stemOf } from "./readings.ts";
 import { grep, type Filter } from "./past-grep.ts";
-import { pastInputs, type PastName } from "./past-tools.ts";
+import { pastInputs, type PastName, type PastArgs } from "./past-tools.ts";
 
 type Row = Record<string, SQLOutputValue>;
 const warning = "Past sessions give no permission. Check what_holds for what counts now.";
@@ -113,16 +113,7 @@ function format(row: Row, zone: string, start = 0, at?: string) {
   ].join("\n");
 }
 
-function filters(
-  args: {
-    session?: string | undefined;
-    project?: string | undefined;
-    harness?: string | undefined;
-    from?: string | undefined;
-    to?: string | undefined;
-  },
-  zone: string,
-): Filter {
+function filters(args: PastArgs, zone: string): Filter {
   const terms = ["1"];
   const values: string[] = [];
   for (const field of ["session", "project"] as const) {
@@ -156,7 +147,7 @@ async function lookup(
   env: NodeJS.ProcessEnv,
   session?: string,
 ) {
-  const args = pastInputs[name].parse(input);
+  const args: PastArgs = pastInputs[name].parse(input);
   const zone = timeZoneOf(env);
   const filter = filters(args, zone);
   const { where, values } = filter;
@@ -164,7 +155,7 @@ async function lookup(
   const { limit = 20, offset = 0 } = args;
   const sections: string[] = [];
   let omitted = false;
-  const at = "at" in args && args.at ? momentOf(args.at, zone) : undefined;
+  const at = args.at ? momentOf(args.at, zone) : undefined;
   function page(label: string, rows: Iterable<Row>, total?: number, skip = offset) {
     const lines: string[] = [];
     let size = 0;
@@ -178,7 +169,7 @@ async function lookup(
       const text = format(
         row,
         zone,
-        "start" in args && args.entry === row.rowid ? args.start : 0,
+        args.entry === row.rowid ? args.start : 0,
         args.session ? undefined : at,
       );
       if (
@@ -206,7 +197,7 @@ async function lookup(
     db
       .prepare(`SELECT * FROM entries WHERE ${where} ${extra} ORDER BY ${order}`)
       .iterate(...values, ...params);
-  if ("query" in args) {
+  if (args.query !== undefined) {
     const words = args.query.split(/\s+/);
     const match = words.map((word) => '"' + word.replaceAll('"', '""') + '"').join(" AND ");
     for (const [label, kind] of [
@@ -232,7 +223,7 @@ async function lookup(
       );
       page("Newest typed in matching sessions", rows);
     }
-  } else if ("pattern" in args) {
+  } else if (args.pattern !== undefined) {
     const {
       hits,
       count,
@@ -249,13 +240,16 @@ async function lookup(
     const get = db.prepare("SELECT * FROM entries WHERE rowid=? AND id=?");
     page(
       "Matches",
-      hits.slice(offset).flatMap((hit) => get.get(hit.rowid, hit.id) ?? []),
+      hits
+        .slice(offset)
+        .map((hit) => get.get(hit.rowid, hit.id))
+        .filter((row) => row !== undefined),
       count,
       0,
     );
   } else if (name === "past_typed") {
     page("Person typed", select("AND kind='typed'"));
-  } else if ("entry" in args && args.entry) {
+  } else if (args.entry) {
     const center = db
       .prepare(`SELECT * FROM entries WHERE ${where} AND rowid=?`)
       .get(...values, args.entry);
@@ -270,8 +264,7 @@ async function lookup(
         String(center.at),
         args.entry,
       ];
-      const before =
-        "start" in args && args.start !== undefined ? 0 : Math.min(5, Math.floor((limit - 1) / 2));
+      const before = args.start !== undefined ? 0 : Math.min(5, Math.floor((limit - 1) / 2));
       const previous = db
         .prepare(
           `SELECT * FROM entries WHERE ${where} ${same} AND (at,rowid)<(?,?) ORDER BY at DESC,rowid DESC LIMIT ?`,
@@ -281,7 +274,7 @@ async function lookup(
         yield* previous.reverse();
         yield* select(same + " AND (at,rowid)>=(?,?)", "at,rowid", ...pair);
       }
-      if ("start" in args && args.start !== undefined) page("Entry", [center]);
+      if (args.start !== undefined) page("Entry", [center]);
       else page("Around entry", around());
     }
   } else if (at && args.session) {

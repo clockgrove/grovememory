@@ -28,6 +28,8 @@ export const pastInputs = {
   }),
   past_typed: z.strictObject(page),
 };
+export type PastArgs = z.infer<typeof pastInputs.past_read> &
+  Partial<z.infer<typeof pastInputs.past_find> & z.infer<typeof pastInputs.past_grep>>;
 export type PastName = keyof typeof pastInputs;
 export const isPast = (name: string): name is PastName => Object.hasOwn(pastInputs, name);
 export const pastHelp = {
