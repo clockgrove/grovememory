@@ -75,7 +75,11 @@ function scan({
 if (parentPort && workerData?.pastGrep) parentPort.postMessage(scan(workerData));
 
 /** Never evaluate the expression on the server thread, even for one row. */
-export async function grep(db: DatabaseSync, options: Omit<Job, "low" | "high">) {
+export async function grep(
+  db: DatabaseSync,
+  options: Omit<Job, "low" | "high">,
+  timeoutMs = 10000,
+) {
   const { where, values, take } = options;
   const bounds = db
     .prepare(`SELECT min(rowid) lo,max(rowid) hi,count(*) n FROM entries WHERE ${where}`)
@@ -95,7 +99,7 @@ export async function grep(db: DatabaseSync, options: Omit<Job, "low" | "high">)
           "Regular expression took too long. Narrow the time range or simplify the pattern.",
         ),
       ),
-    10000,
+    timeoutMs,
   );
   try {
     const parts = Array.from({ length: threads }, (_, i) => {

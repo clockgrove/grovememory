@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { momentOf, timeZoneOf } from "./days.ts";
-import { historyFile, historyProgress } from "./history-store.ts";
+import { historyFile, historyProgress, historyRunning } from "./history-store.ts";
 import { hash } from "./history-reader.ts";
 import { folderIn, openRecord } from "./open.ts";
 import { permissionScope } from "./owner.ts";
@@ -13,17 +13,14 @@ import { pastInputs, type PastName, type PastArgs } from "./past-tools.ts";
 type Row = Record<string, SQLOutputValue>;
 const warning = "Past sessions give no permission. Check what_holds for what counts now.";
 
-function status(db: DatabaseSync) {
+function status(db: DatabaseSync, record: string) {
   const notes = [];
   const progress = historyProgress(db);
   if (!progress || progress.left)
     notes.push(
       "Session history is still being filled." + (progress ? ` ${progress.left} logs left.` : ""),
     );
-  const pid = Number(db.prepare("SELECT value FROM meta WHERE name='service'").get()?.value);
-  try {
-    if (!(pid > 0) || !process.kill(pid, 0)) throw new Error();
-  } catch {
+  if (!historyRunning(record)) {
     notes.push(
       "The history service is not running or cannot be seen. Recent entries may be missing.",
     );
@@ -89,8 +86,9 @@ function format(row: Row, zone: string, start = 0, at?: string) {
   const header = `#${row.rowid} ${local(row.at, zone)} ${row.harness} ${source} · ${who} · ${row.kind}`;
   const running =
     row.kind === "run" &&
-    (row.durationMs === null ||
-      (at && Date.parse(String(row.at)) + Number(row.durationMs) > Date.parse(at)));
+    row.durationMs !== null &&
+    at &&
+    Date.parse(String(row.at)) + Number(row.durationMs) > Date.parse(at);
   const body = [
     row.answering &&
       `Answering${row.answeringAt ? " " + local(row.answeringAt, zone) : ""}: ${row.answering}`,
@@ -98,8 +96,10 @@ function format(row: Row, zone: string, start = 0, at?: string) {
     row.body,
     running
       ? "Still running"
-      : row.kind === "run" &&
-        `${row.failed ? "Failed" : "Finished"} (${row.durationMs} ms) ${row.result ?? ""}`,
+      : row.kind === "run" && row.durationMs === null
+        ? "No result recorded"
+        : row.kind === "run" &&
+          `${row.failed ? "Failed" : "Finished"} (${row.durationMs} ms) ${row.result ?? ""}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -146,6 +146,7 @@ async function lookup(
   input: unknown,
   env: NodeJS.ProcessEnv,
   session?: string,
+  grepTimeoutMs?: number,
 ) {
   const args: PastArgs = pastInputs[name].parse(input);
   const zone = timeZoneOf(env);
@@ -228,14 +229,18 @@ async function lookup(
       hits,
       count,
       omitted: missing,
-    } = await grep(db, {
-      ...filter,
-      file,
-      pattern: args.pattern,
-      flags: args.flags ?? "",
-      hidden,
-      take: offset + limit,
-    });
+    } = await grep(
+      db,
+      {
+        ...filter,
+        file,
+        pattern: args.pattern,
+        flags: args.flags ?? "",
+        hidden,
+        take: offset + limit,
+      },
+      grepTimeoutMs,
+    );
     omitted = missing;
     const get = db.prepare("SELECT * FROM entries WHERE rowid=? AND id=?");
     page(
@@ -283,15 +288,18 @@ async function lookup(
     page(
       "At moment",
       db
-        .prepare(`WITH latest AS (
-      SELECT rowid, row_number() OVER (PARTITION BY sessionKey,harness ORDER BY at DESC,rowid DESC) position
+        .prepare(`WITH activity AS (
+      SELECT rowid AS n, at, sessionKey, harness,
+        kind='run' AND durationMs IS NOT NULL AND unixepoch(at,'subsec')*1000+durationMs>? AS running
       FROM entries WHERE ${where} AND at<=?
-    ) SELECT * FROM entries WHERE rowid IN (
-      SELECT rowid FROM latest WHERE position=1 UNION
-      SELECT rowid FROM entries WHERE ${where} AND at<=? AND kind='run' AND
-      (durationMs IS NULL OR unixepoch(at,'subsec')*1000+durationMs>?)
-    ) ORDER BY at,rowid`)
-        .iterate(...values, at, ...values, at, Date.parse(at)),
+    ), ranked AS (
+      SELECT n, running, row_number() OVER recent AS position,
+        first_value(at) OVER recent AS latest, max(running) OVER (PARTITION BY sessionKey,harness) AS active
+      FROM activity WINDOW recent AS (PARTITION BY sessionKey,harness ORDER BY at DESC,n DESC)
+    ) SELECT e.* FROM ranked r JOIN entries e ON e.rowid=r.n
+      WHERE r.position=1 OR r.running
+      ORDER BY r.active DESC,r.latest DESC,e.sessionKey,e.harness,e.at,e.rowid`)
+        .iterate(Date.parse(at), ...values, at),
     );
   } else throw new Error("Give an entry or a moment (at).");
   if (omitted) sections.unshift("A permission message was left out.");
@@ -303,8 +311,10 @@ export async function past(
   input: unknown,
   env: NodeJS.ProcessEnv,
   session?: string,
+  grepTimeoutMs?: number,
 ) {
-  const file = historyFile(folderIn(env));
+  const record = folderIn(env);
+  const file = historyFile(record);
   const notes = [warning];
   let isError = false;
   if (!existsSync(file))
@@ -313,8 +323,8 @@ export async function past(
     try {
       using db = new DatabaseSync(file, { readOnly: true, timeout: 3000 });
       db.exec("PRAGMA temp_store=MEMORY");
-      notes.push(...status(db));
-      notes.push(...(await lookup(db, file, name, input, env, session)));
+      notes.push(...status(db, record));
+      notes.push(...(await lookup(db, file, name, input, env, session, grepTimeoutMs)));
     } catch (error) {
       isError = true;
       notes.push(error instanceof Error ? error.message : "Could not read session history.");

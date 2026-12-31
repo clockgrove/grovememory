@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { connect, switches } from "../src/connect.ts";
-import { historyFile, scanHistory } from "../src/history-store.ts";
+import { HistoryFill, historyFile, scanHistory } from "../src/history-store.ts";
 import { openRecord } from "../src/open.ts";
 import { past } from "../src/past.ts";
 import type { PastName } from "../src/past-tools.ts";
@@ -136,7 +136,7 @@ test("past 2 ordered regex pages and recovery after timeout", async (t) => {
     using db = new DatabaseSync(file);
     db.prepare("UPDATE items SET body=? WHERE id='claude-u1'").run("a".repeat(80) + "!");
   }
-  const error = await past("past_grep", { pattern: "^(a+)+$" }, env);
+  const error = await past("past_grep", { pattern: "^(a+)+$" }, env, undefined, 100);
   assert.ok(error.isError);
   assert.match(error.content[0]!.text, /too long/);
   assert.match(await call("past_grep", { pattern: "piece" }), /last piece/);
@@ -170,6 +170,13 @@ test("past 4 around a number, from a moment and outstanding calls", async (t) =>
   assert.doesNotMatch(snapshot, /finished batch|last piece/);
   assert.doesNotMatch(await call("past_read", { at: day(7) }), /blue mix/);
   using db = new DatabaseSync(file);
+  assert.match(await call("past_read", { at: day(6), limit: 1 }), /blue mix\nStill running/);
+  db.exec("UPDATE items SET durationMs=NULL,result=NULL WHERE kind='run'");
+  const recent = await call("past_read", { at: day(6), limit: 1 });
+  assert.match(recent, /blue waiting/);
+  assert.doesNotMatch(await call("past_read", { at: day(6) }), /blue mix|Still running/);
+  assert.match(await call("past_read", { at: day(4) }), /blue mix\nNo result recorded/);
+  assert.doesNotMatch(await call("past_find", { query: "mix" }), /Still running/);
   db.prepare("UPDATE items SET body=? WHERE n=?").run("bonfire ".repeat(500) + "tail", entry);
   const first = await call("past_read", { entry });
   const next = JSON.parse(/Use past_read (\{.*?\})/.exec(first)![1]!);
@@ -298,8 +305,18 @@ test("past 8 only the store is needed without logs, models or a record", async (
 });
 
 test("past 9 incomplete and stopped history reported by all tools", async (t) => {
-  const { file, call } = await setup(t);
+  const { file, call, record, roots, settings } = await setup(t);
   using db = new DatabaseSync(file);
+  // A stale service id can belong to a live process after a restart.
+  db.prepare("INSERT OR REPLACE INTO meta VALUES('service',?)").run(process.pid);
+  assert.match(await call("past_typed"), /service is not running/);
+  const fill = new HistoryFill({ record, roots, settings, service: true, readers: 1 });
+  try {
+    await fill.pass();
+    assert.doesNotMatch(await call("past_typed"), /service is not running/);
+  } finally {
+    await fill.close();
+  }
   db.prepare("UPDATE meta SET value=? WHERE name='progress'").run(
     JSON.stringify({ left: 3, logs: 4, at: day(1) }),
   );
