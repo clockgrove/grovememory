@@ -207,6 +207,42 @@ test("past 4 around a number, from a moment and outstanding calls", async (t) =>
   assert.match(await call("past_read", next), /tail/);
 });
 
+test("past 4 reads one long entry in full, or its rest in one call", async (t) => {
+  const words = Array.from({ length: 1500 }, (_, i) => "tile" + i).join(" ");
+  const { file, call } = await setup(t, agent(11, words));
+  using db = new DatabaseSync(file, { readOnly: true });
+  const entry = Number(
+    db.prepare("SELECT rowid FROM entries WHERE body LIKE 'tile0 %'").get()!.rowid,
+  );
+  const around = await call("past_read", { entry });
+  assert.ok(!around.includes("tile750 "));
+  const start = Number(/"start":(\d+)/.exec(around)![1]);
+  const rest = await call("past_read", { entry, start });
+  assert.ok(rest.endsWith(words.slice(start)));
+  const whole = await call("past_read", { entry, before: 0, after: 0 });
+  assert.ok(whole.endsWith("\n" + words));
+});
+
+test("past 4 pages through an entry larger than an answer", async (t) => {
+  const words = Array.from({ length: 6000 }, (_, i) => "tile" + i).join(" ");
+  const { file, call } = await setup(t, agent(11, words));
+  using db = new DatabaseSync(file, { readOnly: true });
+  const entry = Number(
+    db.prepare("SELECT rowid FROM entries WHERE body LIKE 'tile0 %'").get()!.rowid,
+  );
+  let read = "";
+  let calls = 0;
+  for (let start: number | undefined = 0; start !== undefined; calls++) {
+    const page = await call("past_read", { entry, start });
+    assert.ok(page.length < 29000);
+    const next = /\[…\]\nUse past_read .*"start":(\d+)\} for more\.$/.exec(page);
+    read += page.slice(page.indexOf("\n", page.indexOf("#")) + 1, next?.index);
+    start = next ? Number(next[1]) : undefined;
+  }
+  assert.ok(read === words);
+  assert.equal(calls, 2);
+});
+
 test("past 5 shared filters, local time, source and session identity", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2030-01-01") });
   const { call } = await setup(t);
