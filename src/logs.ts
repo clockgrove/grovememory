@@ -14,7 +14,7 @@ import { inOrder } from "./order.ts";
 import { git } from "./git.ts";
 import { createZstdDecompress } from "node:zlib";
 import { createHash } from "node:crypto";
-import { constants, createReadStream, existsSync } from "node:fs";
+import { constants, createReadStream, existsSync, type ReadStream } from "node:fs";
 import { access, glob, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
@@ -140,6 +140,19 @@ interface Part {
   start: number;
 }
 
+// Header and inherited-answer reads stop before EOF. Returning from a composed
+// stream's iterator can surface that intentional stop as an AbortError.
+async function* archiveChunks(input: ReadStream) {
+  const decoder = createZstdDecompress();
+  input.on("error", (error) => decoder.destroy(error));
+  try {
+    yield* input.pipe(decoder).iterator({ destroyOnReturn: false });
+  } finally {
+    input.destroy();
+    decoder.destroy();
+  }
+}
+
 /**
  * Each line and the byte after it, and whether it is whole or its end is not there yet. By bytes, as
  * `readline` also breaks a line at U+2028, which JSON leaves inside a string.
@@ -152,7 +165,7 @@ export async function* lines(
   let parts: Buffer[] = [];
   let read = start;
   const input = createReadStream(path, { start, highWaterMark: 1 << 20 });
-  const stream = archives && path.endsWith(".zst") ? input.compose(createZstdDecompress()) : input;
+  const stream = archives && path.endsWith(".zst") ? archiveChunks(input) : input;
   for await (const chunk of stream) {
     let from = 0;
     for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, from)) {

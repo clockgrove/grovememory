@@ -10,7 +10,7 @@ import { zstdCompressSync } from "node:zlib";
 import { codexEntries } from "../src/codex-entries.ts";
 import { copilotEntries } from "../src/copilot-entries.ts";
 import { wholeResult } from "../src/entries.ts";
-import { messagesIn } from "../src/logs.ts";
+import { lines, messagesIn } from "../src/logs.ts";
 
 const at = (n: number) => new Date(Date.UTC(2032, 0, 1, 0, 0, n)).toISOString();
 const line = (obj: object) => JSON.stringify(obj) + "\n";
@@ -177,6 +177,19 @@ test("history 2 archives preserve ids, byte offsets and inherited answers", asyn
     (await messagesIn([f.sessions])).map((m) => m.session),
     ["leaf"],
   );
+});
+
+test("archive reads can stop at a header and report file and decompression errors", async (t) => {
+  const f = await logs(t);
+  const path = join(f.home, "prefix.jsonl.zst");
+  const first = async () => {
+    for await (const row of lines(path, 0, true)) return row.line;
+  };
+  await assert.rejects(first, { code: "ENOENT" });
+  await writeFile(path, "invalid archive");
+  await assert.rejects(first, { code: "ZSTD_error_prefix_unknown" });
+  await writeFile(path, zstdCompressSync(meta() + "tail".repeat(100_000)));
+  assert.equal(await first(), meta().trimEnd());
 });
 
 test("history 3 typed ids join saved events, paired prompts and numbered items", async (t) => {
