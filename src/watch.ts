@@ -27,9 +27,11 @@ export function watchLogs(
   folders: string[],
   changed: (path?: string) => void,
   failed: (error: Error) => void,
+  history = false,
 ): () => void {
   /** Without a watcher of its own, a folder is in a tree that is watched. */
   const watchers = new Map<string, FSWatcher | undefined>();
+  const indexes = new Map<string, FSWatcher>();
   const pending = new Map<string, { level: LogLevel; inTree: boolean }>();
   let retry: NodeJS.Timeout | undefined;
   const forget = (folder: string) => {
@@ -49,7 +51,7 @@ export function watchLogs(
   };
 
   const inspect = (folder: string, level: LogLevel, name: string, notify: boolean) => {
-    const child = logChild(level, name);
+    const child = logChild(level, name, history);
     if (!child) return;
     const path = join(folder, name);
     try {
@@ -74,7 +76,7 @@ export function watchLogs(
   const follow = (folder: string, level: LogLevel, name: string) => {
     const cut = name.indexOf(sep);
     const first = cut < 0 ? name : name.slice(0, cut);
-    const child = logChild(level, first);
+    const child = logChild(level, first, history);
     const path = join(folder, first);
     if (cut < 0 || !child || child === "log" || !watchers.has(path))
       inspect(folder, level, first, true);
@@ -91,6 +93,14 @@ export function watchLogs(
         level === "session-state"
       )
         folder = realpathSync(given);
+      if (history && level === "sessions" && !indexes.has(folder)) {
+        const parent = dirname(folder);
+        const watcher = watch(parent, (_, name) => {
+          if (name === "session_index.jsonl") changed(join(parent, name));
+        });
+        watcher.on("error", failed);
+        indexes.set(folder, watcher);
+      }
       if (watchers.has(folder)) return;
       accessSync(folder, constants.R_OK | constants.X_OK);
       if (inTree) watchers.set(folder, undefined);
@@ -125,5 +135,6 @@ export function watchLogs(
     pending.clear();
     for (const watcher of watchers.values()) watcher?.close();
     watchers.clear();
+    for (const watcher of indexes.values()) watcher.close();
   };
 }

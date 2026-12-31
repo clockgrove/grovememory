@@ -15,7 +15,7 @@ import { git } from "./git.ts";
 import { createZstdDecompress } from "node:zlib";
 import { createHash } from "node:crypto";
 import { constants, createReadStream, existsSync, type ReadStream } from "node:fs";
-import { access, glob, readdir, realpath, stat } from "node:fs/promises";
+import { access, glob, open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { kindOf, Progress, SetupError, stopsAll } from "./failure.ts";
@@ -147,7 +147,37 @@ interface Part {
   from: number;
   /** Where to start reading, for what a message after `from` answers and the session's title. */
   start: number;
+  /** For the store, in a Claude log: what `ended` gave when the log was last read to `start`. */
+  resume?: Resume;
+  /** Told once, when every whole row is read: the byte to read on from, and what to resume with. */
+  ended?: (at: number, state: Resume) => void;
 }
+
+/** Where a reply stands in a log. */
+interface ReplyAt {
+  begin: number;
+  end: number;
+  at: string;
+  said: boolean;
+  /** The hashes of the ids of the questions it asked. */
+  asked?: string[];
+}
+/**
+ * What later rows of a Claude log can refer back to. It is saved, so it holds places, times and
+ * hashes, and nothing a log can put text in.
+ */
+export interface Resume {
+  replies: ReplyAt[];
+  /** Whether `replies` has every reply from the start of the log. */
+  whole: boolean;
+  /** Questions not answered yet, by the hash of the id, with the place of the row that asked. */
+  dialogs: [id: string, begin: number, end: number][];
+  /** When the last timed row of each session was, by the hash of its name. */
+  times: [session: string, at: number][];
+}
+/** How many replies a resume keeps the place of. An older one is found by reading the log again. */
+const REPLIES_KEPT = 64;
+const placeKey = (value: string) => createHash("sha256").update(value).digest("hex");
 
 // Header and inherited-answer reads stop before EOF. Returning from a composed
 // stream's iterator can surface that intentional stop as an AbortError.
@@ -171,8 +201,9 @@ export async function* lines(
   start: number,
   archives = false,
   highWaterMark = 1 << 20,
-): AsyncGenerator<{ line: string; end: number; whole: boolean }> {
+): AsyncGenerator<{ line: string; end: number; whole: boolean; size: number }> {
   let parts: Buffer[] = [];
+  let held = 0;
   let read = start;
   const input = createReadStream(path, { start, highWaterMark });
   const stream = archives && path.endsWith(".zst") ? archiveChunks(input) : input;
@@ -180,14 +211,17 @@ export async function* lines(
     let from = 0;
     for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, from)) {
       const line = Buffer.concat([...parts, chunk.subarray(from, end)]).toString();
+      const size = held + end - from;
       parts = [];
+      held = 0;
       from = end + 1;
-      yield { line, end: read + from, whole: true };
+      yield { line, end: read + from, whole: true, size };
     }
     parts.push(chunk.subarray(from));
+    held += chunk.length - from;
     read += chunk.length;
   }
-  yield { line: Buffer.concat(parts).toString(), end: read, whole: false };
+  yield { line: Buffer.concat(parts).toString(), end: read, whole: false, size: held };
 }
 
 /** Main-session assistant activity for the feeder's retrospective log scans. */
@@ -237,8 +271,15 @@ export type LogLevel =
   | "month"
   | "day"
   | "session-state"
-  | "copilot";
-export function logChild(level: LogLevel, name: string) {
+  | "copilot"
+  | "helpers";
+export function logChild(level: LogLevel, name: string, history = false) {
+  if (level === "helpers") return /^agent-.*\.jsonl$/.test(name) ? "log" : undefined;
+  if (history) {
+    if ((level === "project" || level === "session") && name === "subagents") return "helpers";
+    if (level === "copilot" && name === "workspace.yaml") return "log";
+    if ((level === "day" || level === "root") && name.endsWith(".jsonl.zst")) return "log";
+  }
   if (level === "session-state") return "copilot";
   if (level === "copilot") return name === "events.jsonl" ? "log" : undefined;
   if (level === "sessions") return /^\d{4}$/.test(name) ? "year" : undefined;
@@ -377,6 +418,8 @@ const addressOf = (url: string) =>
 
 /** The address of the repository a folder is in, or its folder. A home folder is nobody's project. */
 async function repositoryAt(folder: string): Promise<string | undefined> {
+  // Most folders in old logs are gone. Asking Git about one starts a process to learn the same.
+  if (!(await stat(folder).catch(() => undefined))?.isDirectory()) return undefined;
   const shared = (
     await git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
   ).trim();
@@ -783,7 +826,7 @@ export async function historyHeader(path: string, harness?: "codex" | "copilot")
     if ((!harness || harness === "copilot") && row?.type === "session.start")
       return { harness: "copilot" as const, header: new CopilotLog(row.data, row.timestamp, true) };
     // An explicit directory may contain Claude logs. Stop at their first valid row.
-    if (!harness) return;
+    if (!harness) return { harness: "claude-code" as const };
   }
 }
 
@@ -813,6 +856,8 @@ async function* rows(
   helper = false,
   history?: HistoryRead,
   context?: Context,
+  /** Told where the last line starts when it is not whole, before that line is read. */
+  partial?: (at: number) => void,
 ) {
   let reader = start ? await readerAt(path) : undefined;
   let firstPrompt = !start;
@@ -849,7 +894,7 @@ async function* rows(
     history?.harness === "codex" && history.files
       ? storeLines(path, start)
       : lines(path, start, history?.harness === "codex");
-  for await (const { line, end, whole } of source) {
+  for await (const { line, end, whole, size } of source) {
     // A scan can stop between copied prompts and the marker that names their owner.
     if (!segment.length && !range && complete > from) {
       reached(complete);
@@ -858,7 +903,7 @@ async function* rows(
     if (whole) {
       if (reader instanceof CopilotLog && !local) complete = end;
       else reached(end);
-    }
+    } else partial?.(end - size);
     if (!line.trim()) continue;
     let row: Row;
     try {
@@ -1033,7 +1078,7 @@ async function* rows(
         yield pending;
       }
       pending = { row, end, reader };
-    } else yield { row, end, reader };
+    } else yield { row, end, reader, begin: end - size - Number(whole) };
   }
   // A first local prompt can share the timestamp of session.start.
   if (!older) {
@@ -1130,7 +1175,9 @@ export async function* find(
     return typeof row.cwd === "string" ? projectAt(row.cwd) : undefined;
   };
 
-  for (const { path, from, start, observe, helper, history, skippedCall, historyStore } of parts) {
+  for (const part of parts) {
+    const { path, from, observe, helper, history, skippedCall, historyStore } = part;
+    let { start, resume } = part;
     type Reply = { at: string; text: string; model?: string } & Source;
     /** What the session said in this file, in order. */
     const said: Reply[] = [];
@@ -1153,11 +1200,59 @@ export async function* find(
       if (!acceptsContext(session, project, row.timestamp)) return;
       return { sourceSession: session, projects: project ? [project] : undefined };
     }
+    // In a Claude log the store keeps the place of each reply, and reads one again when a prompt
+    // that was sent before the latest reply needs the one before it. Reading the log again from
+    // its start for each such prompt took 200 s for one log of 281 MB.
+    const placed = !!historyStore && !history && !helper && !!observe;
+    const replies: ReplyAt[] = [];
+    let allReplies = true;
+    const dialogPlaces = new Map<string, [begin: number, end: number]>();
+    const earlierTimes = new Map<string, number>();
+    async function rowAt(begin: number, end: number): Promise<Row> {
+      const file = await open(path);
+      try {
+        const { buffer } = await file.read(Buffer.alloc(end - begin), 0, end - begin, begin);
+        return JSON.parse(buffer.toString());
+      } finally {
+        await file.close();
+      }
+    }
+    /** What the loop below asks of a row of a Claude log before it takes a reply from it. */
+    async function accepted(row: Row): Promise<Source | undefined> {
+      const owner = row.forkedFrom?.sessionId ?? row.sessionId;
+      const time = row.sentAtMs ?? row.timestamp;
+      if (allows && !allows(owner, new Date(time).getTime())) return;
+      const project = await projectOf(row, owner);
+      if (acceptsContext && owner && !acceptsContext(owner, project, time)) return;
+      if (row.isCompactSummary) return;
+      return { sourceSession: owner, projects: project ? [project] : undefined };
+    }
     async function earlier(until: number, at: string, dialogId?: string) {
+      if (placed) {
+        const wanted = dialogId && placeKey(dialogId);
+        for (let index = replies.length - 1; index >= 0; index--) {
+          const place = replies[index]!;
+          if (place.end >= until || place.at > at) continue;
+          if (wanted ? !place.asked?.includes(wanted) : !place.said) continue;
+          const row = await rowAt(place.begin, place.end);
+          if (row.timestamp > at) continue;
+          if (
+            allows &&
+            !allows(row.forkedFrom?.sessionId ?? row.sessionId, Date.parse(row.timestamp))
+          )
+            continue;
+          const source = await context(row);
+          if (!source) continue;
+          if (dialogId) return { ...source, at: row.timestamp, text: "", model: row.message.model };
+          const value = statement(row);
+          if (value) return { ...value, ...source };
+        }
+        if (allReplies) return undefined;
+      }
       let reply: Reply | undefined;
       for await (const item of rows(
         path,
-        start,
+        resume ? 0 : start,
         from,
         count,
         () => {},
@@ -1197,6 +1292,49 @@ export async function* find(
     let beforeCall: number | undefined;
     /** The model that asked and when, by the id of the call. */
     const dialogs = new Map<string, { at: string; model?: string } & Source>();
+    if (resume) {
+      // What a read from the start would know at this place, found again from the saved places.
+      // The rules are applied as they are now.
+      let found = false;
+      for (const place of resume.replies.toReversed()) {
+        if (!place.said) continue;
+        const row = await rowAt(place.begin, place.end);
+        const source = await accepted(row);
+        const value = source && statement(row);
+        if (!value) continue;
+        latest = { ...value, ...source };
+        found = true;
+        break;
+      }
+      if (!found && !resume.whole) {
+        // The saved places cannot tell: the log is read from its start.
+        start = 0;
+        resume = undefined;
+      } else {
+        replies.push(...resume.replies);
+        allReplies = resume.whole;
+        for (const [session, at] of resume.times) earlierTimes.set(session, at);
+        const asking = new Map<number, [end: number, ids: Set<string>]>();
+        for (const [id, begin, end] of resume.dialogs) {
+          if (!asking.has(begin)) asking.set(begin, [end, new Set()]);
+          asking.get(begin)![1].add(id);
+        }
+        for (const [begin, [end, ids]] of asking) {
+          const row = await rowAt(begin, end);
+          const source = await accepted(row);
+          if (!source) continue;
+          for (const block of Array.isArray(row.message?.content) ? row.message.content : [])
+            if (
+              block?.type === "tool_use" &&
+              block.name === "AskUserQuestion" &&
+              ids.has(placeKey(String(block.id)))
+            ) {
+              dialogs.set(block.id, { ...source, at: row.timestamp, model: row.message.model });
+              dialogPlaces.set(block.id, [begin, end]);
+            }
+        }
+      }
+    }
     let title: string | undefined;
     let mode: string | undefined;
     /** The projects it worked in, in order. */
@@ -1215,7 +1353,7 @@ export async function* find(
       if (!row || !observe) return;
       pendingTitles.delete(session);
       const project = await projectOf(row, session);
-      const previous = previousTime.get(session);
+      const previous = previousTime.get(session) ?? earlierTimes.get(placeKey(session));
       // An entire off period can pass without a single timed row.
       const from = previous ?? next ?? Infinity;
       const to = next ?? Infinity;
@@ -1229,7 +1367,7 @@ export async function* find(
       await observe(row, async () => project);
     }
 
-    prompts: for await (const { row, end, reader } of rows(
+    prompts: for await (const item of rows(
       path,
       start,
       from,
@@ -1239,9 +1377,51 @@ export async function* find(
       helper,
       sourceHistory,
       acceptsContext ? context : undefined,
+      part.ended &&
+        ((at) => {
+          const said = replies.flatMap((reply, index) => (reply.said ? [index] : []));
+          const cut = said.length > REPLIES_KEPT;
+          for (const [session, time] of previousTime) earlierTimes.set(placeKey(session), time);
+          part.ended?.(at, {
+            replies: cut ? replies.slice(said.at(-REPLIES_KEPT)) : replies,
+            whole: allReplies && !cut,
+            dialogs: [...dialogPlaces].map(([id, [begin, end]]) => [placeKey(id), begin, end]),
+            times: [...earlierTimes],
+          });
+        }),
     )) {
+      const { row, end, reader } = item;
+      const begin = "begin" in item ? item.begin : undefined;
       if (historyStore && reader && !history) break;
+      if (
+        historyStore &&
+        !reader &&
+        typeof row.sessionId !== "string" &&
+        typeof row.forkedFrom?.sessionId !== "string"
+      )
+        continue;
       const owner = row.forkedFrom?.sessionId ?? row.sessionId;
+      if (placed && !reader && row.type === "assistant" && !row.isCompactSummary) {
+        const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
+        const asked = blocks.flatMap((block) =>
+          block?.type === "tool_use" && block.name === "AskUserQuestion"
+            ? [placeKey(String(block.id))]
+            : [],
+        );
+        const said = !!statement(row);
+        if (said || asked.length) {
+          // Only canonical timestamps go into a cursor. For other spellings compare the
+          // original value after seeking to this row, as a read from the start would.
+          if (begin !== undefined) {
+            const time = new Date(row.timestamp);
+            const at =
+              Number.isFinite(time.getTime()) && time.toISOString() === row.timestamp
+                ? row.timestamp
+                : "";
+            replies.push({ begin, end, at, said, ...(asked.length && { asked }) });
+          }
+        }
+      }
       let place: Promise<string | undefined> | undefined;
       const rowProject = async () => (place ??= Promise.resolve(projectOf(row, owner)));
       if (history) {
@@ -1341,9 +1521,12 @@ export async function* find(
           blocks.some((block) => block.type === "tool_use" && block.name === "AskUserQuestion")
         )
           dialogs.clear();
+        if (!dialogs.size) dialogPlaces.clear();
         for (const block of blocks)
-          if (block.type === "tool_use" && block.name === "AskUserQuestion")
+          if (block.type === "tool_use" && block.name === "AskUserQuestion") {
             dialogs.set(block.id, { ...source, at: row.timestamp, model: row.message.model });
+            if (begin !== undefined) dialogPlaces.set(block.id, [begin, end]);
+          }
         if (historyStore) {
           const value = statement(row);
           if (value) latest = { ...value, ...source };
@@ -1448,6 +1631,7 @@ export async function* find(
         if (historyStore && !dialog && result?.answers && answered.tool_use_id)
           dialog = await earlier(end, saidAt, answered.tool_use_id);
         if (historyStore) dialogs.delete(answered.tool_use_id);
+        if (historyStore) dialogPlaces.delete(answered.tool_use_id);
         if (!dialog) {
           if (result?.answers) count(UNSEEN); // it was asked before the part that is read
           continue;

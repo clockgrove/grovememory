@@ -59,7 +59,8 @@ async function setup(t: TestContext) {
   const bodies = () => query("SELECT body FROM entries ORDER BY at").flat();
   async function absent(...words: string[]) {
     const files = await readdir(folder);
-    assert.deepEqual(files, ["history.sqlite"]);
+    // The store, and the empty file that says whose turn it is to write.
+    assert.deepEqual(files, ["history.gate", "history.sqlite"]);
     for (const file of files) {
       const bytes = await readFile(join(folder, file));
       for (const word of words) assert.ok(!bytes.includes(word), word);
@@ -342,26 +343,20 @@ test("history is owner-only, readable without WAL and independent of record, mod
 test("a stopped history batch replays once in the service process", async (t) => {
   const h = await setup(t);
   const rows = Array.from({ length: 150 }, (_, n) => user(n + 1, "tile " + n));
-  await writeFile(h.file, lines(...rows));
+  await writeFile(h.file, lines(...rows.slice(0, 128)));
+  await writeFile(join(h.project, "later.jsonl"), lines(...rows.slice(128)));
   const scan = { record: h.record, settings: h.settings, roots: [h.logs] };
   const stop = new AbortController();
-  let seen = 0;
-  await assert.rejects(
-    scanHistory(
-      {
-        ...scan,
-        projects: {
-          get kiln() {
-            if (++seen === 134) stop.abort();
-            return "pots";
-          },
-        },
-      },
-      stop.signal,
-    ),
-    { name: "AbortError" },
-  );
-  assert.equal(h.bodies().length, 128);
+  const { HistoryFill } = await import("../src/history-store.ts");
+  const fill = new HistoryFill({ ...scan, readers: 1, order: "path" }, () => {
+    if (h.bodies().length) stop.abort();
+  });
+  try {
+    await assert.rejects(fill.pass(stop.signal), { name: "AbortError" });
+    assert.equal(h.bodies().length, 128);
+  } finally {
+    await fill.close();
+  }
   const child = fork("src/history-worker.ts", [], { execArgv: [] });
   t.after(() => {
     child.kill();

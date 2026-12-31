@@ -1,16 +1,48 @@
+/**
+ * The store of past sessions: one SQLite file with a word index, filled from the session logs.
+ *
+ * Readers in threads of their own find, filter and redact the entries (`src/history-reader.ts`).
+ * This file has the one writer. Every rule that decides what the store ends up with is here, and
+ * each is written so that the order in which logs arrive does not matter:
+ *
+ * - A row that is in several logs is taken from the log with the lowest key, its result too.
+ * - A call that any log shows was made while its session was off, or in what is left out, is gone.
+ * - A session's title is the latest one; its marks only ever go from unset to set.
+ * - What was erased or removed has its id in `removed` and never comes back.
+ * - A batch is written only while the rules it was read under still hold.
+ */
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  statSync,
+  type BigIntStats,
+} from "node:fs";
 import { stat } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { visitClaude } from "./claude-entries.ts";
-import { codexHome, codexPart, codexTitles } from "./codex-entries.ts";
-import { copilotPart, titleOf } from "./copilot-entries.ts";
-import { HistoryProjects, keptResult, memoryCall, scriptFailed, visit } from "./history.ts";
-import { switches } from "./connect.ts";
-import { findFormats, type Found } from "./formats.ts";
-import { historyHeader, type LogOptions, scanLogs, lines, unavailableFolder } from "./logs.ts";
-import { notMine } from "./not-mine.ts";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
+import { scriptFailed } from "./history.ts";
+import {
+  SETTINGS,
+  type Ask,
+  type EntryOp,
+  type FromReader,
+  type Job,
+  type Op,
+  type ReaderState,
+  type ResultOp,
+  type Rules,
+  type ToReader,
+} from "./history-reader.ts";
+import { codexHome } from "./codex-entries.ts";
+import { historyHeader, type LogOptions, scanLogs, unavailableFolder } from "./logs.ts";
 import { openRecord, openRedactor } from "./open.ts";
 import type { Redactor } from "./redact.ts";
 
@@ -18,34 +50,56 @@ export const historyFolder = (record: string) => resolve(record) + ".sessions";
 export const historyFile = (record: string) => join(historyFolder(record), "history.sqlite");
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
-// The index has positions, the entries table has the only copy of the text.
+const VERSION = 5;
+// `items` has the only copy of each text; `words` has positions. A session's and a project's name
+// are kept once. `entries` is what a reader asks.
 const schema = `
-CREATE TABLE logs(path TEXT PRIMARY KEY, stamp TEXT, reader TEXT);
-CREATE TABLE IF NOT EXISTS removed(id TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS limits(scope TEXT PRIMARY KEY, until TEXT);
+CREATE TABLE logs(n INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, stamp TEXT, resume TEXT, reader TEXT);
 CREATE TABLE pending(
   id TEXT PRIMARY KEY, at TEXT, sessionKey TEXT, projectKey TEXT,
-  result TEXT, failed INTEGER, answered INTEGER
+  result TEXT, failed INTEGER, answered INTEGER, log INTEGER
 );
-CREATE TABLE entries(
-  id TEXT UNIQUE, at TEXT, session TEXT, project TEXT, helper TEXT,
-  sessionKey TEXT, projectKey TEXT, kind TEXT, name TEXT, body TEXT, result TEXT,
-  completion TEXT, durationMs INTEGER, failed INTEGER,
-  harness TEXT NOT NULL, title TEXT, unattended INTEGER NOT NULL, human INTEGER NOT NULL,
-  answering TEXT, answeringAt TEXT, answeringStart TEXT, model TEXT, answeringProjects TEXT, answeringSessionKey TEXT
+CREATE TABLE flags(
+  key TEXT, harness TEXT, marked INTEGER NOT NULL DEFAULT 0, human INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(key,harness)
+) WITHOUT ROWID;
+CREATE TABLE waiting(key TEXT, harness TEXT, log INTEGER, PRIMARY KEY(key,harness,log)) WITHOUT ROWID;
+CREATE TABLE meta(name TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE sessions(
+  n INTEGER PRIMARY KEY, harness TEXT NOT NULL, key TEXT NOT NULL, session TEXT,
+  title TEXT, titled TEXT, UNIQUE(key,harness)
 );
-CREATE INDEX bySession ON entries(sessionKey,harness);
-CREATE VIRTUAL TABLE words USING fts5(name,body,result,content='entries');
+CREATE TABLE projects(n INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, project TEXT);
+CREATE TABLE items(
+  n INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, at TEXT, s INTEGER NOT NULL, p INTEGER NOT NULL,
+  helper TEXT, kind TEXT, name TEXT, body TEXT, result TEXT,
+  completion TEXT, durationMs INTEGER, failed INTEGER, automated INTEGER NOT NULL,
+  answering TEXT, answeringAt TEXT, answeringStart TEXT, model TEXT,
+  answeringProjects TEXT, answeringSessionKey TEXT, log INTEGER NOT NULL, rlog INTEGER
+);
+CREATE INDEX bySession ON items(s,at);
+CREATE INDEX byProject ON items(p);
+CREATE INDEX byTime ON items(at);
+CREATE INDEX typed ON items(at) WHERE kind='typed';
+CREATE VIEW entries AS SELECT
+  i.n AS rowid, i.id, i.at, s.session, p.project, i.helper, s.key AS sessionKey, p.key AS projectKey,
+  i.kind, i.name, i.body, i.result, i.completion, i.durationMs, i.failed, s.harness, s.title,
+  (i.automated OR (coalesce(f.marked,0) AND NOT coalesce(f.human,0))) AS unattended,
+  coalesce(f.human,0) AS human,
+  i.answering, i.answeringAt, i.answeringStart, i.model, i.answeringProjects, i.answeringSessionKey
+  FROM items i JOIN sessions s ON s.n=i.s JOIN projects p ON p.n=i.p
+  LEFT JOIN flags f ON f.key=s.key AND f.harness=s.harness;
+CREATE VIRTUAL TABLE words USING fts5(name,body,result,content='items',content_rowid='n');
 INSERT INTO words(words,rank) VALUES('secure-delete',1);
-CREATE TRIGGER added AFTER INSERT ON entries BEGIN
-  INSERT INTO words(rowid,name,body,result) VALUES(new.rowid,new.name,new.body,new.result);
+CREATE TRIGGER added AFTER INSERT ON items BEGIN
+  INSERT INTO words(rowid,name,body,result) VALUES(new.n,new.name,new.body,new.result);
 END;
-CREATE TRIGGER gone AFTER DELETE ON entries BEGIN
-  INSERT INTO words(words,rowid,name,body,result) VALUES('delete',old.rowid,old.name,old.body,old.result);
+CREATE TRIGGER gone AFTER DELETE ON items BEGIN
+  INSERT INTO words(words,rowid,name,body,result) VALUES('delete',old.n,old.name,old.body,old.result);
 END;
-CREATE TRIGGER changed AFTER UPDATE OF name,body,result ON entries BEGIN
-  INSERT INTO words(words,rowid,name,body,result) VALUES('delete',old.rowid,old.name,old.body,old.result);
-  INSERT INTO words(rowid,name,body,result) VALUES(new.rowid,new.name,new.body,new.result);
+CREATE TRIGGER changed AFTER UPDATE OF name,body,result ON items BEGIN
+  INSERT INTO words(words,rowid,name,body,result) VALUES('delete',old.n,old.name,old.body,old.result);
+  INSERT INTO words(rowid,name,body,result) VALUES(new.n,new.name,new.body,new.result);
 END;`;
 
 function open(record: string) {
@@ -63,23 +117,32 @@ function open(record: string) {
   if (lstatSync(path).mode & 0o077) chmodSync(path, 0o600);
   const db = new DatabaseSync(path, { timeout: 10000 });
   try {
-    db.exec("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY");
-    const ready = db.prepare(
-      "SELECT 1 FROM pragma_table_info('entries') WHERE name='answeringStart'",
+    // A journal that is deleted, never a WAL: a session in a sandbox reads this file from a folder
+    // it cannot write to, also while no service has it open. A transaction stays in memory until
+    // it commits, so the file is locked only while a commit is written.
+    db.exec(
+      "PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_spill=OFF",
     );
-    if (!ready.get()) {
+    const version = () => Number(db.prepare("PRAGMA user_version").get()?.user_version);
+    if (version() !== VERSION) {
       db.exec("BEGIN IMMEDIATE");
-      if (!ready.get()) {
-        // Rebuild the unreleased cache, preserving all erasures, aliases and limits.
-        db.exec(
-          "DROP TABLE IF EXISTS entries; DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS logs; DROP TABLE IF EXISTS pending",
-        );
+      if (version() !== VERSION) {
+        // No released version has an older form: fill again, and keep what was erased or left out.
+        const entries = db.prepare("SELECT type FROM sqlite_schema WHERE name='entries'").get();
+        if (entries) db.exec(entries.type === "view" ? "DROP VIEW entries" : "DROP TABLE entries");
+        db.exec(`DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS items;
+          DROP TABLE IF EXISTS logs; DROP TABLE IF EXISTS pending;
+          DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS flags;
+          DROP TABLE IF EXISTS waiting; DROP TABLE IF EXISTS meta;
+          CREATE TABLE IF NOT EXISTS removed(id TEXT PRIMARY KEY);
+          CREATE TABLE IF NOT EXISTS limits(scope TEXT PRIMARY KEY, until TEXT);
+          CREATE TABLE IF NOT EXISTS aliases(legacy TEXT PRIMARY KEY, current TEXT);
+          CREATE TABLE IF NOT EXISTS helpers(child TEXT PRIMARY KEY, parent TEXT);`);
         db.exec(schema);
+        db.exec(`PRAGMA user_version=${VERSION}`);
       }
       db.exec("COMMIT");
     }
-    db.exec("CREATE TABLE IF NOT EXISTS aliases(legacy TEXT PRIMARY KEY, current TEXT)");
-    db.exec("CREATE TABLE IF NOT EXISTS helpers(child TEXT PRIMARY KEY, parent TEXT)");
     return db;
   } catch (error) {
     db.close();
@@ -87,12 +150,57 @@ function open(record: string) {
   }
 }
 
+/**
+ * Whose turn it is to write. The service writes for as long as there are logs to read, and takes the
+ * store's lock again a moment after it lets go, so a command that only waited for that lock would
+ * wait in vain. A command takes this lock first; the service asks before each transaction whether
+ * anyone holds it, and waits while someone does. The file stays empty.
+ */
+function gate(record: string, timeout: number) {
+  const path = join(historyFolder(record), "history.gate");
+  try {
+    closeSync(openSync(path, "ax", 0o600));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  return new DatabaseSync(path, { timeout });
+}
+/** For a command that erases or redacts again: the store, with the turn to write to it. */
+function openForCommand(record: string) {
+  const store = open(record);
+  let turn: DatabaseSync | undefined;
+  try {
+    turn = gate(record, 10000);
+    turn.exec("BEGIN IMMEDIATE");
+    store.exec("BEGIN IMMEDIATE");
+  } catch (error) {
+    turn?.close();
+    store.close();
+    throw error;
+  }
+  const taken = turn;
+  return {
+    db: store,
+    [Symbol.dispose]() {
+      if (store.isTransaction) store.exec("ROLLBACK");
+      store.close();
+      taken.close();
+    },
+  };
+}
+
+/** Names that no entry has any more go with the entries. */
+function sweep(db: DatabaseSync) {
+  db.exec(`DELETE FROM sessions WHERE NOT EXISTS (SELECT 1 FROM items WHERE s=sessions.n);
+    DELETE FROM projects WHERE NOT EXISTS (SELECT 1 FROM items WHERE p=projects.n)`);
+}
+
 export function forgetIds(record: string, ids: Iterable<string>) {
   if (!existsSync(historyFile(record))) return;
-  using db = open(record);
-  db.exec("BEGIN IMMEDIATE");
+  using turn = openForCommand(record);
+  const { db } = turn;
   const mark = db.prepare("INSERT OR IGNORE INTO removed VALUES(?)");
-  const drop = db.prepare("DELETE FROM entries WHERE id=?");
+  const drop = db.prepare("DELETE FROM items WHERE id=?");
   const discard = db.prepare("DELETE FROM pending WHERE id=?");
   const alias = db.prepare("SELECT current FROM aliases WHERE legacy=?");
   for (const original of ids) {
@@ -102,6 +210,7 @@ export function forgetIds(record: string, ids: Iterable<string>) {
     drop.run(id);
     discard.run(id);
   }
+  sweep(db);
   db.exec("COMMIT");
 }
 
@@ -110,14 +219,15 @@ export function forgetHistory(
   what: "session" | "project" | "before" | "exclude",
   value: string,
 ) {
-  using db = open(record);
-  db.exec("BEGIN IMMEDIATE");
+  using turn = openForCommand(record);
+  const { db } = turn;
   const key = what === "before" ? "all" : (what === "session" ? "s" : "p") + hash(value);
   const until =
     what === "before" ? value : what === "project" ? new Date(Date.now() + 1).toISOString() : "~";
   db.prepare(
     "INSERT INTO limits VALUES(?,?) ON CONFLICT(scope) DO UPDATE SET until=max(until,excluded.until)",
   ).run(key, until);
+  // A helper is removed with the session that started it, at any depth.
   const family = `WITH RECURSIVE descendants(id) AS (
     SELECT ?
     UNION SELECT child FROM helpers JOIN descendants ON parent=descendants.id
@@ -127,12 +237,17 @@ export function forgetHistory(
   db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM entries WHERE " + match).run(...args);
   db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM pending WHERE " + match).run(...args);
   db.prepare("DELETE FROM pending WHERE " + match).run(...args);
-  const { changes } = db.prepare("DELETE FROM entries WHERE " + match).run(...args);
+  const { changes } = db
+    .prepare(`DELETE FROM items WHERE n IN (SELECT rowid FROM entries WHERE ${match})`)
+    .run(...args);
+  // A reply that came from what is erased goes too, wherever the message that kept it is.
   const clear =
-    "UPDATE entries SET answering=NULL, answeringAt=NULL, answeringStart=NULL, model=NULL, answeringProjects=NULL, answeringSessionKey=NULL WHERE ";
+    "UPDATE items SET answering=NULL, answeringAt=NULL, answeringStart=NULL, model=NULL, answeringProjects=NULL, answeringSessionKey=NULL WHERE ";
   if (what === "before") db.prepare(clear + "coalesce(answeringStart, answeringAt) < ?").run(until);
   else if (what === "session") db.prepare(clear + `answeringSessionKey IN (${family})`).run(key);
   else db.prepare(clear + "? IN (SELECT value FROM json_each(answeringProjects))").run(key);
+  if (what === "session") db.prepare("DELETE FROM flags WHERE key=?").run(key);
+  sweep(db);
   db.exec("COMMIT");
   return changes;
 }
@@ -143,530 +258,1118 @@ async function clean(redactor: Redactor, ...values: string[]) {
 
 export async function redactHistory(record: string, settings: string) {
   if (!existsSync(historyFile(record))) return;
-  using db = open(record);
-  db.exec("BEGIN IMMEDIATE");
+  using turn = openForCommand(record);
+  const { db } = turn;
   const redactor = openRedactor({ GROVEMEMORY_CONFIG_DIR: settings });
-  const next = db.prepare("SELECT rowid,* FROM entries WHERE rowid>? ORDER BY rowid LIMIT 1");
-  const change = db.prepare(
-    "UPDATE entries SET session=?,project=?,helper=?,name=?,body=?,result=?,title=?,answering=?,model=? WHERE rowid=?",
-  );
-  const keys = [
-    "session",
-    "project",
-    "helper",
-    "name",
-    "body",
-    "result",
-    "title",
-    "answering",
-    "model",
-  ];
-  let cursor = 0;
-  for (let row = next.get(cursor); row; row = next.get(cursor)) {
-    cursor = Number(row.rowid);
-    const fields = keys.map((k) => String(row[k] ?? ""));
-    const safe = await clean(redactor, ...fields);
-    if (safe.some((s, i) => s !== fields[i]))
-      change.run(...safe.map((value, i) => (row[keys[i]!] === null ? null : value)), cursor);
-  }
-  const pending = db.prepare(
-    "SELECT rowid,result FROM pending WHERE rowid>? ORDER BY rowid LIMIT 1",
-  );
-  const update = db.prepare("UPDATE pending SET result=? WHERE rowid=?");
-  cursor = 0;
-  for (let row = pending.get(cursor); row; row = pending.get(cursor)) {
-    cursor = Number(row.rowid);
-    const [safe] = await clean(redactor, String(row.result));
-    if (safe !== row.result) update.run(safe!, cursor);
-  }
+  const again = async (table: string, id: string, keys: string[]) => {
+    const next = db.prepare(
+      `SELECT ${id} AS place,* FROM ${table} WHERE ${id}>? ORDER BY ${id} LIMIT 1`,
+    );
+    const change = db.prepare(
+      `UPDATE ${table} SET ${keys.map((key) => key + "=?").join(",")} WHERE ${id}=?`,
+    );
+    let cursor = 0;
+    for (let row = next.get(cursor); row; row = next.get(cursor)) {
+      cursor = Number(row.place);
+      const fields = keys.map((k) => String(row[k] ?? ""));
+      const safe = await clean(redactor, ...fields);
+      if (safe.some((s, i) => s !== fields[i]))
+        change.run(...safe.map((value, i) => (row[keys[i]!] === null ? null : value)), cursor);
+    }
+  };
+  await again("items", "n", ["helper", "name", "body", "result", "answering", "model"]);
+  await again("sessions", "n", ["session", "title"]);
+  await again("projects", "n", ["project"]);
+  await again("pending", "rowid", ["result"]);
   db.exec("COMMIT");
-}
-
-// Check keys and values before any escaping can split a private value.
-function inputFields(
-  input: unknown,
-  values: string[],
-  formats: Map<number, Found[]>,
-  label?: string,
-) {
-  if (input && typeof input === "object") {
-    for (const [key, value] of Object.entries(input)) {
-      if (Array.isArray(input)) inputFields(value, values, formats);
-      else {
-        values.push(key);
-        inputFields(value, values, formats, key);
-      }
-    }
-  } else if (input !== undefined) {
-    const text = String(input);
-    if (label) {
-      // Keep standalone checks (including bare digests). A secret identified
-      // by its label covers the argument even if it contains punctuation.
-      const prefix = label + ": ";
-      if (
-        findFormats(prefix + text.trimStart()).some(
-          (hit) => hit.type === "secret" && hit.start === prefix.length,
-        )
-      )
-        formats.set(values.length, [{ type: "secret", start: 0, end: text.length }]);
-    }
-    values.push(text);
-  }
 }
 
 export interface Scan extends Pick<LogOptions, "projects" | "withoutTerminal"> {
   record: string;
   settings: string;
   roots: string[];
+  /** How many logs are read at once. */
+  readers?: number;
+  /** For order-independence tests: the order of paths in place of the most recently changed first. */
+  order?: "recent" | "path" | "reverse";
 }
 
-export async function scanHistory(
-  { record, settings, roots, ...options }: Scan,
-  signal?: AbortSignal,
-) {
-  const readers = new Map<string, "codex" | "copilot">();
-  const { files } = await scanLogs({ roots }, undefined, true, true, readers);
-  if (!files.length && !existsSync(historyFile(record))) return 0;
-  using db = open(record);
-  const alias = db.prepare("INSERT OR IGNORE INTO aliases VALUES(?,?)");
-  const replaced = db.prepare("SELECT 1 FROM aliases WHERE legacy=?");
-  const removed = db.prepare("SELECT 1 FROM removed WHERE id=?");
-  const drop = db.prepare("DELETE FROM entries WHERE id=?");
-  const dropMessage = db.prepare("DELETE FROM entries WHERE id=? AND kind='message'");
-  const logged = db.prepare("SELECT stamp,reader FROM logs WHERE path=?");
-  const checkpoint = db.prepare("INSERT OR REPLACE INTO logs VALUES(?,?,?)");
-  const present = db.prepare(
-    "SELECT 1 FROM entries WHERE id=? UNION ALL SELECT 1 FROM removed WHERE id=?",
-  );
-  const link = db.prepare("INSERT OR IGNORE INTO helpers VALUES(?,?)");
-  const parents = db.prepare(`WITH RECURSIVE ancestors(id) AS (
-    SELECT parent FROM helpers WHERE child=?
-    UNION SELECT parent FROM helpers JOIN ancestors ON child=ancestors.id
-  ) SELECT id FROM ancestors`);
-  const denied = db.prepare("SELECT 1 FROM limits WHERE scope IN ('all',?,?) AND until>?");
-  const add = db.prepare(
-    "INSERT INTO entries(id,at,session,project,helper,sessionKey,projectKey,kind,name,body,completion,harness,title,unattended,human,answering,answeringAt,answeringStart,model,answeringProjects,answeringSessionKey) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-  );
-  const call = db.prepare(
-    "SELECT at,completion FROM entries WHERE id=? AND kind='run' AND durationMs IS NULL",
-  );
-  const finish = db.prepare("UPDATE entries SET result=?,durationMs=?,failed=? WHERE id=?");
-  const pending = db.prepare("SELECT * FROM pending WHERE id=?");
-  const save = db.prepare("INSERT OR IGNORE INTO pending VALUES(?,?,?,?,?,?,?)");
-  const discard = db.prepare("DELETE FROM pending WHERE id=?");
-  const markRemoved = db.prepare("INSERT OR IGNORE INTO removed VALUES(?)");
-  function suppressCall(id: string) {
-    discard.run(id);
-    markRemoved.run(id);
-  }
-  function complete(
-    id: string,
-    at: string,
-    completion: string,
-    end: string,
-    text: string,
-    failed: number,
-    answered: boolean,
-  ) {
-    if (completion === "dialog" && answered) {
-      db.prepare("DELETE FROM entries WHERE id=?").run(id);
-      markRemoved.run(id);
-    } else {
-      if (completion === "exec" && scriptFailed(text)) failed = 1;
-      finish.run(completion === "omit" ? "" : text, Date.parse(end) - Date.parse(at), failed, id);
-    }
-  }
-  let erased: Set<string> | undefined;
-  const scripted = await notMine(settings);
-  const switchStamp = async () =>
-    stat(join(settings, "switches"), { bigint: true }).then(
-      (info) => String(info.ctimeNs),
-      (error) => {
-        if (error.code === "ENOENT") return "";
-        throw error;
-      },
-    );
-  const state = db.prepare(
-    "SELECT title,unattended,human FROM entries WHERE sessionKey=? AND harness=? LIMIT 1",
-  );
-  const rename = db.prepare(
-    "UPDATE entries SET title=? WHERE sessionKey=? AND harness=? AND title IS NOT ?",
-  );
-  const mark = db.prepare(
-    "UPDATE entries SET unattended=1 WHERE sessionKey=? AND harness=? AND human=0 AND unattended=0",
-  );
-  const interactive = db.prepare(
-    "UPDATE entries SET unattended=0,human=1 WHERE sessionKey=? AND harness='claude-code' AND human=0",
-  );
-  // A title or automation marker may precede even the first entry in another file.
-  const titles = new Map<string, string>();
-  const unattended = new Set<string>();
-  const indexes = new Set(
-    roots
-      .filter((root) => basename(root) === "sessions")
-      .map((root) => join(dirname(root), "session_index.jsonl")),
-  );
-  const workspaces = new Map<string, string>();
-  const invalidate = db.prepare("DELETE FROM logs WHERE path=?");
-  // A leaf may sort before its parent. Keep only hashes so the links survive
-  // log deletion and never retain a session name that redaction would remove.
-  async function checkpointFor(path: string, optional = false) {
-    signal?.throwIfAborted();
-    const key = hash(path);
-    const info = await stat(path, { bigint: true }).catch((error) => {
-      if (optional && unavailableFolder(error)) return;
-      throw error;
-    });
-    if (!info) return;
-    const modified = Number(info.mtimeMs);
-    const stamp = [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join("/");
-    const saved = logged.get(key);
-    if (saved?.stamp !== stamp) return { path, key, stamp, modified };
-    if (saved.reader === "codex" || saved.reader === "copilot") readers.set(path, saved.reader);
-  }
-  const changed: { path: string; key: string; stamp: string; modified: number }[] = [];
-  for (const path of files) {
-    const file = await checkpointFor(path);
-    if (!file) continue;
-    changed.push(file);
-    const detected = await historyHeader(path, readers.get(path));
-    if (!detected) continue;
-    const { harness, header } = detected;
-    readers.set(path, harness);
-    if (header.session && header.parentSession)
-      link.run("s" + hash(header.session), "s" + hash(header.parentSession));
-  }
-  for (const [path, harness] of readers) {
-    if (harness === "codex") indexes.add(join(codexHome(path), "session_index.jsonl"));
-    if (harness === "copilot") workspaces.set(join(dirname(path), "workspace.yaml"), path);
-  }
-  // Importing a new session can invalidate an unchanged title file.
-  async function* sources() {
-    for (const file of changed) if (!indexes.has(file.path)) yield file;
-    for (const path of [...indexes, ...workspaces.keys()]) {
-      const file = await checkpointFor(path, true);
-      if (file) yield file;
-    }
-  }
-  let snapshot:
-    | {
-        version: string;
-        controls: Awaited<ReturnType<typeof switches>>;
-        switched: Map<string, string>;
-      }
-    | undefined;
-  for await (const { path, key, stamp, modified } of sources()) {
-    const index = indexes.has(path);
-    const events = workspaces.get(path);
-    signal?.throwIfAborted();
-    erased ??= new Set(await openRecord({ GROVEMEMORY_DIR: record }).erased());
-    const version = await switchStamp();
-    if (snapshot?.version !== version) {
-      const controls = await switches(settings);
-      const switched = new Map<string, string>();
-      for (const id of controls.ids()) switched.set("s" + hash(id), id);
-      snapshot = { version, controls, switched };
-    }
-    const {
-      controls: { allows },
-      switched,
-    } = snapshot;
-    let redactor: Redactor;
-    let left = 0;
+/** What the tools and the check of the setup say while the store is being filled. */
+export interface Progress {
+  /** Logs still to read in this pass. */
+  left: number;
+  logs: number;
+  /** Every log that changed at or after this moment has been read. */
+  since?: string;
+  at: string;
+}
+export function historyProgress(db: DatabaseSync): Progress | undefined {
+  const row = db.prepare("SELECT value FROM meta WHERE name='progress'").get();
+  return row ? JSON.parse(String(row.value)) : undefined;
+}
 
-    function begin() {
-      if (db.isTransaction) return;
-      db.exec("BEGIN IMMEDIATE");
-      left = 128;
-      redactor = openRedactor({ GROVEMEMORY_CONFIG_DIR: settings });
+/** How much text one transaction takes: what a commit writes while readers wait, and its memory. */
+const TRANSACTION = 16 << 20;
+/**
+ * How much of the writer's time commits may take. A commit makes what was read findable, and costs
+ * a write to the disk that does not get shorter when it holds less: measured at full size, four
+ * times as many commits made the writer a quarter slower. So the next commit comes when twenty
+ * times the last one's duration has passed, sooner on a fast disk and later on a slow one.
+ */
+const COMMIT_SHARE = 1 / 20;
+/**
+ * A background job takes half of the cores, and one reader at least: the logs are read at the
+ * lowest priority, and more readers than that only wait for the one writer.
+ */
+export const readersFor = (cores = availableParallelism()) =>
+  Math.min(6, Math.max(1, Math.floor(cores / 2)));
+
+class Changed extends Error {}
+
+interface Item {
+  n: number;
+  kind: string;
+  at: string;
+  s: number;
+  p: number;
+  log: number;
+  rlog: number | null;
+  open: number;
+  completion: string;
+}
+interface LogRow {
+  n: number;
+  stamp: string | null;
+  resume: string | null;
+  /** Which harness wrote it, when its header and not its folder told. */
+  reader: string | null;
+}
+
+/** The one writer. It takes what readers send and decides what the store keeps. */
+class Writer {
+  readonly db: DatabaseSync;
+  readonly logs = new Map<string, LogRow>();
+  readonly keyOf = new Map<number, string>();
+  erased = new Set<string>();
+  /** Logs to read again, since a session they have a title for is in the store now. */
+  readonly again = new Set<number>();
+
+  readonly #gate: DatabaseSync;
+  #seen = -1;
+  readonly #sessions = new Map<string, number>();
+  readonly #projects = new Map<string, number>();
+  readonly #q: Record<string, StatementSync>;
+
+  constructor(record: string) {
+    const db = (this.db = open(record));
+    this.#gate = gate(record, 0);
+    for (const row of db.prepare("SELECT n,path,stamp,resume,reader FROM logs").all()) {
+      this.logs.set(String(row.path), {
+        n: Number(row.n),
+        stamp: row.stamp as string | null,
+        resume: row.resume as string | null,
+        reader: row.reader as string | null,
+      });
+      this.keyOf.set(Number(row.n), String(row.path));
     }
-    async function commit() {
-      signal?.throwIfAborted();
-      if (version !== (await switchStamp()))
-        throw new Error("Session switches changed during the scan.");
-      db.exec("COMMIT");
-    }
-    const end = async () => {
-      if (!--left) await commit();
+    const q = (sql: string) => db.prepare(sql);
+    this.#q = {
+      item: q(
+        "SELECT n,kind,at,s,p,log,rlog,durationMs IS NULL AS open,completion FROM items WHERE id=?",
+      ),
+      text: q("SELECT name,body FROM items WHERE n=?"),
+      removed: q("SELECT 1 FROM removed WHERE id=?"),
+      replaced: q("SELECT 1 FROM aliases WHERE legacy=?"),
+      pending: q("SELECT * FROM pending WHERE id=?"),
+      alias: q("INSERT OR IGNORE INTO aliases VALUES(?,?)"),
+      markRemoved: q("INSERT OR IGNORE INTO removed VALUES(?)"),
+      discard: q("DELETE FROM pending WHERE id=?"),
+      drop: q("DELETE FROM items WHERE id=? RETURNING s"),
+      used: q("SELECT 1 FROM items WHERE s=? LIMIT 1"),
+      vacate: q("DELETE FROM sessions WHERE n=?"),
+      add: q(`INSERT INTO items(id,at,s,p,helper,kind,name,body,completion,automated,answering,
+        answeringAt,answeringStart,model,answeringProjects,answeringSessionKey,log,result,
+        durationMs,failed,rlog) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`),
+      move: q(`UPDATE items SET at=?,s=?,p=?,helper=?,completion=?,automated=?,answering=?,
+        answeringAt=?,answeringStart=?,model=?,answeringProjects=?,answeringSessionKey=?,log=?
+        WHERE n=?`),
+      reword: q("UPDATE items SET name=?,body=? WHERE n=?"),
+      finish: q("UPDATE items SET result=?,durationMs=?,failed=?,rlog=? WHERE n=?"),
+      had: q("SELECT result,durationMs,failed FROM items WHERE n=?"),
+      from: q("UPDATE items SET rlog=? WHERE n=?"),
+      save: q("INSERT OR REPLACE INTO pending VALUES(?,?,?,?,?,?,?,?)"),
+      session: q("SELECT n FROM sessions WHERE key=? AND harness=?"),
+      addSession: q("INSERT INTO sessions(harness,key,session) VALUES(?,?,?)"),
+      waited: q("SELECT log FROM waiting WHERE key=? AND harness=?"),
+      unwait: q("DELETE FROM waiting WHERE key=? AND harness=?"),
+      wait: q("INSERT OR IGNORE INTO waiting VALUES(?,?,?)"),
+      project: q("SELECT n FROM projects WHERE key=?"),
+      addProject: q("INSERT INTO projects(key,project) VALUES(?,?)"),
+      titled: q("SELECT n,titled FROM sessions WHERE key=? AND harness=?"),
+      rename: q("UPDATE sessions SET title=?,titled=? WHERE n=?"),
+      mark: q(
+        "INSERT INTO flags(key,harness,marked) VALUES(?,?,1) ON CONFLICT(key,harness) DO UPDATE SET marked=1 WHERE marked=0",
+      ),
+      human: q(
+        "INSERT INTO flags(key,harness,human) VALUES(?,'claude-code',1) ON CONFLICT(key,harness) DO UPDATE SET human=1 WHERE human=0",
+      ),
+
+      addLog: q("INSERT INTO logs(path) VALUES(?)"),
+      stale: q("UPDATE logs SET stamp=NULL,resume=NULL WHERE n=?"),
+      checkpoint: q("UPDATE logs SET stamp=?,resume=?,reader=? WHERE n=?"),
+      progress: q("INSERT OR REPLACE INTO meta VALUES('progress',?)"),
     };
-    // Copied Copilot events can belong to another session. Follow the event's
-    // own lineage and stop at repeated ids in malformed logs.
-    let current: string | undefined;
-    let ancestors: string[] = [];
-    function lineage(session: string) {
-      if (current !== session) {
-        current = session;
-        ancestors = parents.all("s" + hash(session)).map((row) => String(row.id));
-      }
-      return ancestors;
-    }
-    function allowed(session: string, time: number, through?: number) {
-      if (!allows(session, time, through)) return false;
-      for (const key of lineage(session)) {
-        const id = switched.get(key);
-        if (id && !allows(id, time, through)) return false;
-      }
-      return true;
-    }
-    function limited(session: string, s: string, p: string, at: string) {
-      if (denied.get(s, p, at)) return true;
-      for (const key of lineage(session)) if (denied.get(key, p, at)) return true;
-      return false;
-    }
-    const fallback = new HistoryProjects();
-    async function title(session: string, harness: string, value: string, at = NaN) {
-      // Claude rows have already passed the switch check at their own timestamp.
-      if (harness !== "claude-code" && !allowed(session, Number.isFinite(at) ? at : Infinity))
-        return;
-      if (!Number.isFinite(at) && (index || events) && !allowed(session, modified)) return;
-      const s = "s" + hash(session);
-      begin();
-      if (state.get(s, harness)) {
-        const [safe] = await clean(redactor, value);
-        rename.run(safe!, s, harness, safe!);
-      } else if (harness === "claude-code") titles.set(s, value);
-      await end();
-    }
-    if (index || events) {
-      if (index) {
-        for await (const row of codexTitles(dirname(path))) {
-          signal?.throwIfAborted();
-          await title(row.session, "codex", row.title, row.at);
-        }
-      } else if (events) {
-        const name = await titleOf(dirname(path));
-        if (name !== undefined) {
-          for await (const { line } of lines(events, 0)) {
-            let row;
-            try {
-              row = JSON.parse(line);
-            } catch {
-              continue;
-            }
-            if (row?.type !== "session.start") continue;
-            if (typeof row.data?.sessionId === "string")
-              await title(row.data.sessionId, "copilot", name);
-            break;
-          }
-        }
-      }
-      begin();
-      checkpoint.run(key, stamp, null);
-      await commit();
-      continue;
-    }
-    const sink: Parameters<typeof visitClaude>[2] = {
-      historyStore: true,
-      fallback,
-      signal,
-      title(session, value) {
-        return title(session, "claude-code", value);
-      },
-      async mark(session) {
-        const key = "s" + hash(session);
-        if (unattended.has(key)) return;
-        begin();
-        if (!mark.run(key, "claude-code").changes && !state.get(key, "claude-code"))
-          unattended.add(key);
-        await end();
-      },
-      unattended: (session) =>
-        unattended.has("s" + hash(session)) ||
-        !!state.get("s" + hash(session), "claude-code")?.unattended,
-      async skippedCall(id) {
-        begin();
-        suppressCall(id);
-        await end();
-      },
-      async entry(entry, location) {
-        if (location && !entry.project && options.projects?.[entry.session] === undefined)
-          entry.project = await fallback.resolve(entry.session, location);
-        begin();
-        const { id, at, session, project = "", helper = "" } = entry;
-        const s = "s" + hash(session),
-          p = "p" + hash(project);
-        if (entry.kind === "typed" && entry.legacyIds) {
-          for (const old of entry.legacyIds) {
-            if (old === id) continue;
-            alias.run(old, id);
-            drop.run(old);
-            if (erased!.has(old) || removed.get(old)) {
-              markRemoved.run(id);
-              drop.run(id);
-            }
-          }
-        }
-        const excluded = limited(session, s, p, at) || !allowed(session, Date.parse(at));
-        if (
-          !excluded &&
-          entry.harness === "claude-code" &&
-          entry.kind === "typed" &&
-          !state.get(s, entry.harness)?.human
-        )
-          interactive.run(s);
-        if (!excluded && entry.harness === "copilot" && entry.unattended)
-          mark.run(s, entry.harness);
-        // Claude can report an SDK prompt as a message before identifying the person's words.
-        if (entry.kind === "typed" && !excluded) dropMessage.run(id);
-        if (entry.kind === "run" && excluded) {
-          // A late result can fall after the cutoff even when its call cannot.
-          suppressCall(id);
-        } else if (!erased!.has(id) && !present.get(id, id) && !excluded && !replaced.get(id)) {
-          const run = entry.kind === "run" ? entry : undefined;
-          const previous = state.get(s, entry.harness);
-          // If a new session appears after its title file was checkpointed,
-          // revisit that file even if the worker stops before reaching it.
-          if (!previous && entry.harness === "codex")
-            for (const index of indexes) invalidate.run(hash(index));
-          if (!previous && entry.harness === "copilot")
-            invalidate.run(hash(join(dirname(path), "workspace.yaml")));
-          const typed = entry.kind === "typed" ? entry : undefined;
-          const reply =
-            typed?.answeringAt && limited(session, s, p, typed.answeringAt) ? undefined : typed;
-          const human = entry.harness === "claude-code" && (!!typed || !!previous?.human);
-          const automated =
-            entry.unattended ||
-            (entry.harness === "copilot" && previous?.unattended) ||
-            (entry.harness === "claude-code" &&
-              !human &&
-              (unattended.has(s) || !!previous?.unattended));
-          const values = [
-            session,
-            project,
-            helper,
-            run?.name ?? "",
-            reply?.answering ?? "",
-            reply?.model ?? "",
-          ];
-          const formats = new Map<number, Found[]>();
-          if (entry.kind === "run") inputFields(entry.input, values, formats);
-          else values.push(entry.text);
-          const [sid, place, agent, name, answering, model, ...body] = await redactor.redact(
-            values,
-            {
-              readNames: false,
-              formats,
-            },
-          );
-          const completion =
-            run && memoryCall(run.name, run.input, run.harness)
-              ? "omit"
-              : run?.name === "AskUserQuestion"
-                ? "dialog"
-                : run?.harness === "codex" && run.name === "exec"
-                  ? "exec"
-                  : "keep";
-          const earlyTitle = entry.harness === "claude-code" ? titles.get(s) : undefined;
-          const currentTitle =
-            earlyTitle === undefined ? previous?.title : (await clean(redactor, earlyTitle))[0];
-          if (earlyTitle !== undefined) titles.delete(s);
-          if (entry.harness === "claude-code") unattended.delete(s);
-          add.run(
-            id,
-            at,
-            sid!,
-            place!,
-            agent!,
-            s,
-            p,
-            entry.kind,
-            name!,
-            body.join("\n"),
-            completion,
-            entry.harness,
-            currentTitle ?? null,
-            Number(!!automated),
-            Number(human),
-            answering || null,
-            reply?.answeringAt ?? null,
-            reply && location?.answeringStart !== undefined
-              ? new Date(location.answeringStart).toISOString()
-              : null,
-            model || null,
-            reply && location?.answeringProjects
-              ? JSON.stringify(location.answeringProjects.map((project) => "p" + hash(project)))
-              : null,
-            reply?.answering && location?.answeringSession
-              ? "s" + hash(location.answeringSession)
-              : null,
-          );
-          const earlier = run && pending.get(id);
-          if (earlier) {
-            complete(
-              id,
-              at,
-              completion,
-              String(earlier.at),
-              String(earlier.result),
-              Number(earlier.failed),
-              Boolean(earlier.answered),
-            );
-            discard.run(id);
-          }
-        }
-        await end();
-      },
-      async result(id, result, location) {
-        if (location && !result.project && options.projects?.[result.session] === undefined)
-          result.project = await fallback.resolve(result.session, location);
-        if (!allowed(result.session, Date.parse(result.at))) return;
-        begin();
-        const run = call.get(id);
-        const s = "s" + hash(result.session);
-        const p = "p" + hash(result.project ?? "");
-        if (
-          !limited(result.session, s, p, result.at) &&
-          (run || (!erased!.has(id) && !present.get(id, id) && !pending.get(id)))
-        ) {
-          const [text = ""] = run?.completion === "omit" ? [] : await clean(redactor, result.text);
-          const kept = keptResult(text);
-          if (run)
-            complete(
-              id,
-              String(run.at),
-              String(run.completion),
-              result.at,
-              kept,
-              Number(result.failed),
-              !!result.answered,
-            );
-          else
-            save.run(id, result.at, s, p, kept, Number(result.failed), Number(!!result.answered));
-        }
-        await end();
-      },
-    };
-    const filters = {
-      ...options,
-      notMine: scripted,
-      allows: allowed,
-      acceptsContext(session: string, project: string | undefined, at: string) {
-        const time = new Date(at);
-        return !limited(
-          session,
-          "s" + hash(session),
-          "p" + hash(project ?? ""),
-          Number.isFinite(time.getTime()) ? time.toISOString() : "",
-        );
-      },
-    };
-    const harness = readers.get(path);
-    if (harness) {
-      const part = harness === "codex" ? codexPart(path, sink) : copilotPart(path, sink);
-      // A new or truncated log may have gained its header since the first pass.
-      function onHelper(session: string, parent: string) {
-        link.run("s" + hash(session), "s" + hash(parent));
-      }
-      await visit(
-        [{ ...part, history: { ...part.history, onHelper, files } }],
-        filters,
-        harness,
-        sink,
-      );
-    } else await visitClaude([path], filters, sink);
-    begin();
-    checkpoint.run(key, stamp, harness ?? null);
-    await commit();
   }
-  return changed.length;
+
+  /** Starts a transaction, unless a command is waiting for its turn to write. */
+  begin() {
+    try {
+      this.#gate.exec("BEGIN IMMEDIATE; ROLLBACK");
+    } catch (error) {
+      if ((error as { errcode?: number }).errcode === 5) return false;
+      throw error;
+    }
+    this.db.exec("BEGIN IMMEDIATE");
+    return true;
+  }
+  close() {
+    this.#gate.close();
+    this.db.close();
+  }
+  /** Whether another process wrote to the store since this was last asked. */
+  changedOutside() {
+    const now = Number(this.db.prepare("PRAGMA data_version").get()?.data_version);
+    const changed = this.#seen !== now;
+    this.#seen = now;
+    if (changed) this.forget();
+    return changed;
+  }
+  /** After a rollback or another process's write, nothing remembered here is sure. */
+  forget() {
+    this.#sessions.clear();
+    this.#projects.clear();
+  }
+  rules() {
+    return {
+      limits: this.db
+        .prepare("SELECT scope,until FROM limits ORDER BY scope")
+        .all()
+        .map((row): [string, string] => [String(row.scope), String(row.until)]),
+      helpers: this.db
+        .prepare("SELECT child,parent FROM helpers ORDER BY child")
+        .all()
+        .map((row): [string, string] => [String(row.child), String(row.parent)]),
+    };
+  }
+
+  log(key: string) {
+    let row = this.logs.get(key);
+    if (!row) {
+      row = {
+        n: Number(this.#q.addLog!.run(key).lastInsertRowid),
+        stamp: null,
+        resume: null,
+        reader: null,
+      };
+      this.logs.set(key, row);
+      this.keyOf.set(row.n, key);
+    }
+    return { n: row.n, key };
+  }
+  #lower(log: { key: string }, than: number | null) {
+    return than !== null && log.key < this.keyOf.get(than)!;
+  }
+  #item(id: string) {
+    return this.#q.item!.get(id) as unknown as Item | undefined;
+  }
+  #gone(id: string) {
+    return this.erased.has(id) || !!this.#q.removed!.get(id);
+  }
+
+  /** What of an entry or a result has to be redacted and sent: 1 the entry's text, 2 the result's. */
+  wants(ask: Ask, log: { key: string }): number {
+    if (this.#gone(ask.id)) return 0;
+    let item = this.#item(ask.id);
+    if (ask.k === "r") {
+      if (item)
+        return item.kind === "run" &&
+          item.completion !== "omit" &&
+          (item.open || this.#lower(log, item.rlog))
+          ? 2
+          : 0;
+      const pending = this.#q.pending!.get(ask.id);
+      return !pending || this.#lower(log, Number(pending.log)) ? 2 : 0;
+    }
+    if (this.#q.replaced!.get(ask.id)) return 0;
+    if (item?.kind === "message" && ask.kind === "typed") item = undefined;
+    if (!item) return ask.result ? 3 : 1;
+    if (item.kind === "typed" && ask.kind !== "typed") return 0;
+    return (
+      (this.#lower(log, item.log) ? 1 : 0) |
+      (ask.result && item.kind === "run" && (item.open || this.#lower(log, item.rlog)) ? 2 : 0)
+    );
+  }
+
+  #drop(id: string) {
+    const row = this.#q.drop!.get(id);
+    if (row && !this.#q.used!.get(Number(row.s))) {
+      this.#q.vacate!.run(Number(row.s));
+      this.#sessions.clear();
+    }
+  }
+  #session(harness: string, key: string, text: string) {
+    const name = harness + key;
+    let n = this.#sessions.get(name);
+    if (n === undefined) {
+      n = this.#q.session!.get(key, harness)?.n as number | undefined;
+      if (n === undefined) {
+        n = Number(this.#q.addSession!.run(harness, key, text).lastInsertRowid);
+        // A title that came before its session is in a log that was read: read that log again.
+        for (const row of this.#q.waited!.all(key, harness)) {
+          this.#q.stale!.run(Number(row.log));
+          this.again.add(Number(row.log));
+          const waitingLog = this.logs.get(this.keyOf.get(Number(row.log))!);
+          if (waitingLog) waitingLog.stamp = waitingLog.resume = null;
+        }
+        this.#q.unwait!.run(key, harness);
+      }
+      this.#sessions.set(name, n);
+    }
+    return n;
+  }
+  #project(key: string, text: string) {
+    let n = this.#projects.get(key);
+    if (n === undefined) {
+      n =
+        (this.#q.project!.get(key)?.n as number | undefined) ??
+        Number(this.#q.addProject!.run(key, text).lastInsertRowid);
+      this.#projects.set(key, n);
+    }
+    return n;
+  }
+  /** The stored result of a call: whole, or nothing for a question that the person answered. */
+  #finished(completion: string, at: string, result: NonNullable<EntryOp["result"]>) {
+    if (completion === "dialog" && result.answered) return undefined;
+    if (result.text === undefined && completion !== "omit") throw new Changed();
+    const text = completion === "omit" ? "" : result.text!;
+    return {
+      text,
+      durationMs: Date.parse(result.at) - Date.parse(at),
+      failed: Number(result.failed || (completion === "exec" && scriptFailed(text))),
+    };
+  }
+  #result(id: string, item: Item, result: NonNullable<EntryOp["result"]>, log: LogRef) {
+    if (item.kind !== "run" || !(item.open || this.#lower(log, item.rlog))) return;
+    const done = this.#finished(item.completion, item.at, result);
+    if (!done) {
+      this.#drop(id);
+      this.#q.markRemoved!.run(id);
+      return;
+    }
+    // The index is only touched when the words change: most copies of a result are the same.
+    const had = item.open ? undefined : this.#q.had!.get(item.n);
+    if (
+      had &&
+      had.result === done.text &&
+      had.durationMs === done.durationMs &&
+      had.failed === done.failed
+    )
+      this.#q.from!.run(log.n, item.n);
+    else this.#q.finish!.run(done.text, done.durationMs, done.failed, log.n, item.n);
+  }
+
+  apply(op: Op, log: LogRef) {
+    const q = this.#q;
+    if (op.t === "skip") {
+      q.discard!.run(op.id);
+      q.markRemoved!.run(op.id);
+      this.#drop(op.id);
+    } else if (op.t === "mark") q.mark!.run(op.s, op.harness);
+    else if (op.t === "title") {
+      const session = q.titled!.get(op.s, op.harness);
+      const ord = `${op.ord}/${log.key}`;
+      if (!session) q.wait!.run(op.s, op.harness, log.n);
+      else if (ord >= String(session.titled ?? "")) q.rename!.run(op.title, ord, Number(session.n));
+    } else if (op.t === "result") this.#orphan(op, log);
+    else if (op.t === "entry") this.#entry(op, log);
+  }
+
+  #orphan(op: ResultOp, log: LogRef) {
+    const item = this.#item(op.id);
+    if (item) return this.#result(op.id, item, op.result, log);
+    if (this.#gone(op.id)) return;
+    const pending = this.#q.pending!.get(op.id);
+    if (pending && !this.#lower(log, Number(pending.log))) return;
+    if (op.result.text === undefined) throw new Changed();
+    const { at, text, failed, answered } = op.result;
+    this.#q.save!.run(op.id, at, op.s, op.p, text, Number(failed), Number(answered), log.n);
+  }
+
+  #entry(op: EntryOp, log: LogRef) {
+    const q = this.#q;
+    const { id } = op;
+    if (op.kind === "typed" && op.legacyIds) {
+      for (const old of op.legacyIds) {
+        if (old === id) continue;
+        q.alias!.run(old, id);
+        const gone = this.#gone(old);
+        this.#drop(old);
+        if (gone) {
+          q.markRemoved!.run(id);
+          this.#drop(id);
+        }
+      }
+    }
+    if (op.excluded) return;
+    if (op.harness === "claude-code" && op.kind === "typed") q.human!.run(op.s);
+    if (this.#gone(id) || q.replaced!.get(id)) return;
+    let item = this.#item(id);
+    // Claude can report an SDK prompt as a message before identifying the person's words.
+    if (item?.kind === "message" && op.kind === "typed") {
+      this.#drop(id);
+      item = undefined;
+    }
+    if (item?.kind === "typed" && op.kind !== "typed") return;
+    const { text } = op;
+    if (!item) {
+      if (!text) throw new Changed();
+      let result = op.result;
+      let rlog = log.n;
+      const pending = op.kind === "run" && q.pending!.get(id);
+      if (pending) {
+        if (!result || this.#lower({ key: this.keyOf.get(Number(pending.log))! }, log.n)) {
+          result = {
+            at: String(pending.at),
+            text: String(pending.result),
+            failed: !!pending.failed,
+            answered: !!pending.answered,
+          };
+          rlog = Number(pending.log);
+        }
+        q.discard!.run(id);
+      }
+      const done = result && this.#finished(op.completion, op.at, result);
+      if (result && !done) return void q.markRemoved!.run(id);
+      q.add!.run(
+        id,
+        op.at,
+        this.#session(op.harness, op.s, text.session),
+        this.#project(op.p, text.project),
+        text.helper,
+        op.kind,
+        text.name,
+        text.body,
+        op.completion,
+        Number(op.automated),
+        text.answering,
+        text.answeringAt,
+        text.answeringStart,
+        text.model,
+        text.answeringProjects,
+        text.answeringSessionKey,
+        log.n,
+        done ? done.text : null,
+        done ? done.durationMs : null,
+        done ? done.failed : null,
+        done ? rlog : null,
+      );
+      return;
+    }
+    if (this.#lower(log, item.log)) {
+      if (!text) throw new Changed();
+      const s = this.#session(op.harness, op.s, text.session);
+      q.move!.run(
+        op.at,
+        s,
+        this.#project(op.p, text.project),
+        text.helper,
+        op.completion,
+        Number(op.automated),
+        text.answering,
+        text.answeringAt,
+        text.answeringStart,
+        text.model,
+        text.answeringProjects,
+        text.answeringSessionKey,
+        log.n,
+        item.n,
+      );
+      const had = q.text!.get(item.n)!;
+      if (had.name !== text.name || had.body !== text.body)
+        q.reword!.run(text.name, text.body, item.n);
+      if (s !== item.s && !q.used!.get(item.s)) {
+        q.vacate!.run(item.s);
+        this.#sessions.clear();
+      }
+      item = { ...item, at: op.at, completion: op.completion };
+    }
+    if (op.result) this.#result(id, item, op.result, log);
+  }
+
+  checkpoint(log: LogRef, stamp: string, resume: string | null, reader: string | null) {
+    this.#q.checkpoint!.run(stamp, resume, reader, log.n);
+  }
+  progress(progress: Progress) {
+    this.#q.progress!.run(JSON.stringify(progress));
+  }
+}
+type LogRef = { n: number; key: string };
+
+const checkpointReader = (kind: Job["kind"]) =>
+  kind === "codex" || kind === "copilot" ? kind : null;
+
+interface Candidate {
+  path: string;
+  key: string;
+  stamp: string;
+  modified: number;
+  size: number;
+  kind: Job["kind"];
+  events?: string;
+}
+
+interface Listing {
+  files: Set<string>;
+  /** Which session started which, from the headers of the logs that changed. */
+  links: [child: string, parent: string][];
+  byPath: Map<string, Candidate>;
+}
+const stamped = (info: BigIntStats) => ({
+  stamp: [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join("/"),
+  modified: Number(info.mtimeMs),
+  size: Number(info.size),
+});
+const guardOf = (path: string, at: number) => {
+  const size = Math.min(at, 256);
+  const buffer = Buffer.alloc(size);
+  let file;
+  try {
+    file = openSync(path, "r");
+  } catch {
+    return undefined;
+  }
+  try {
+    readSync(file, buffer, 0, size, at - size);
+  } finally {
+    closeSync(file);
+  }
+  return hash(buffer.toString("latin1"));
+};
+
+function settingsStampSync(settings: string) {
+  return SETTINGS.map((name) => {
+    const info = statSync(join(settings, name), { bigint: true, throwIfNoEntry: false });
+    return info ? `${info.ino}/${info.size}/${info.ctimeNs}` : "";
+  }).join(",");
+}
+
+/** Fills the store and keeps it current. One of these lives as long as the service. */
+export class HistoryFill {
+  readonly #scan: Scan;
+  #writer: Writer | undefined;
+  #pool: Slot[] = [];
+  #version = 0;
+  #rules: Rules | undefined;
+  #changed: (() => void) | undefined;
+  #hear: ((slot: Slot, message: FromReader) => void) | undefined;
+  #failed: ((error: unknown) => void) | undefined;
+  listMs = 0;
+  #passes = 0;
+  #arrivals = new Set<string>();
+  changed(path: string) {
+    this.#arrivals.add(path);
+    if (!this.#changed) return false;
+    this.#changed();
+    return true;
+  }
+
+  readonly #committed: (() => void) | undefined;
+  constructor(scan: Scan, committed?: () => void) {
+    this.#committed = committed;
+    this.#scan = scan;
+  }
+
+  async close() {
+    await Promise.all(this.#pool.map(({ worker }) => worker.terminate()));
+    this.#pool = [];
+    this.#writer?.close();
+    this.#writer = undefined;
+  }
+
+  /** Every log to look at, with what tells whether it changed. */
+  async #candidates(
+    writer: Writer | undefined,
+    signal?: AbortSignal,
+    named?: string[],
+  ): Promise<Listing> {
+    const { roots } = this.#scan;
+    const readers = new Map<string, "codex" | "copilot">();
+    const files = named ?? (await scanLogs({ roots }, undefined, true, true, readers)).files;
+    const found: Candidate[] = [];
+    const links: [string, string][] = [];
+    async function each<T>(all: T[], work: (one: T) => Promise<void>) {
+      let next = 0;
+      await Promise.all(
+        Array.from({ length: 32 }, async () => {
+          while (next < all.length) {
+            signal?.throwIfAborted();
+            try {
+              await work(all[next++]!);
+            } catch (error) {
+              if (!unavailableFolder(error) && (error as NodeJS.ErrnoException).syscall !== "open")
+                throw error;
+            }
+          }
+        }),
+      );
+    }
+    // A helper's log can come before its parent's, and a parent's log can be gone. So the header
+    // of every changed log is read before any entry: it says which harness wrote a log that is in
+    // a folder of no known kind, and which session a helper was started by.
+    await each(files, async (path) => {
+      const info = await stat(path, { bigint: true });
+      if (!info.isFile()) return;
+      const one = { path, key: hash(path), ...stamped(info) };
+      if (named && basename(path) === "workspace.yaml") {
+        found.push({ ...one, kind: "copilot-title", events: join(dirname(path), "events.jsonl") });
+        return;
+      }
+      if (named && basename(path) === "session_index.jsonl") {
+        found.push({ ...one, kind: "codex-titles" });
+        return;
+      }
+      const saved = writer?.logs.get(one.key);
+      if (saved?.stamp === one.stamp) {
+        if (saved.reader === "codex" || saved.reader === "copilot") readers.set(path, saved.reader);
+      } else if (
+        !saved?.resume ||
+        saved.stamp?.split("/").slice(0, 2).join("/") !==
+          one.stamp.split("/").slice(0, 2).join("/") ||
+        one.size < Number(saved.stamp?.split("/")[2])
+      ) {
+        const detected = await historyHeader(path, readers.get(path));
+        // A create event can arrive before the first complete row. Wait for it
+        // before saving a Claude cursor that would bypass header detection.
+        if (!detected && !readers.has(path)) return;
+        if (detected && detected.harness !== "claude-code") {
+          const { harness, header } = detected;
+          readers.set(path, harness);
+          if (header.session && header.parentSession)
+            links.push(["s" + hash(header.session), "s" + hash(header.parentSession)]);
+        }
+      }
+      found.push({ ...one, kind: readers.get(path) ?? "claude-code" });
+    });
+    const titles = new Map<string, Pick<Candidate, "path" | "kind" | "events">>();
+    if (!named)
+      for (const root of roots)
+        if (basename(root) === "sessions") {
+          const path = join(dirname(root), "session_index.jsonl");
+          titles.set(path, { path, kind: "codex-titles" });
+        }
+    if (!named)
+      for (const [log, harness] of readers) {
+        const path =
+          harness === "codex"
+            ? join(codexHome(log), "session_index.jsonl")
+            : join(dirname(log), "workspace.yaml");
+        if (harness === "codex") titles.set(path, { path, kind: "codex-titles" });
+        else titles.set(path, { path, kind: "copilot-title", events: log });
+      }
+    await each([...titles.values()], async (one) => {
+      const info = await stat(one.path, { bigint: true }).catch((error) => {
+        if (unavailableFolder(error)) return;
+        throw error;
+      });
+      if (info) found.push({ ...one, key: hash(one.path), ...stamped(info) });
+    });
+    return { files: new Set(files), links, byPath: new Map(found.map((one) => [one.path, one])) };
+  }
+
+  #listing: Listing | undefined;
+  #remember(listing: Listing) {
+    for (const [path, candidate] of listing.byPath) {
+      this.#listing!.byPath.set(path, candidate);
+      this.#listing!.files.add(path);
+    }
+  }
+
+  /** Watch notifications inspect just those paths, including newly created logs. */
+  async pass(signal?: AbortSignal, only?: Iterable<string>): Promise<number> {
+    signal?.throwIfAborted();
+    const { record } = this.#scan;
+    this.#passes++;
+    this.#arrivals.clear();
+    if (!this.#writer && existsSync(historyFile(record))) this.#writer = new Writer(record);
+    const listed = performance.now();
+    const listing = await this.#candidates(this.#writer, signal, only && [...only]);
+    if (!only) this.listMs = performance.now() - listed;
+    if (!only || !this.#listing) this.#listing = listing;
+    else this.#remember(listing);
+    let found = [...listing.byPath.values()];
+    let { links } = listing;
+    const { files } = this.#listing;
+    if (!found.length && !this.#writer && !existsSync(historyFile(record))) return 0;
+    const writer = (this.#writer ??= new Writer(record));
+    let read = 0;
+    for (let round = 0; ; round++) {
+      const changed = found.filter(({ key, stamp }) => writer.logs.get(key)?.stamp !== stamp);
+      if (!changed.length) return read;
+      if (round > 3) throw new Error("Session titles kept sending logs back to be read.");
+      writer.erased = new Set(await openRecord({ GROVEMEMORY_DIR: record }).erased());
+      const { db } = writer;
+
+      if (links.length) {
+        const known = new Set(writer.rules().helpers.map(([child]) => child));
+        const fresh = links.filter(([child]) => !known.has(child));
+        // One transaction for all of them: one each took a commit for every helper's log.
+        if (fresh.length) {
+          while (!writer.begin()) {
+            signal?.throwIfAborted();
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          const link = db.prepare("INSERT OR IGNORE INTO helpers VALUES(?,?)");
+          for (const [child, parent] of fresh) link.run(child, parent);
+          db.exec("COMMIT");
+        }
+        links = [];
+      }
+
+      const order = this.#scan.order ?? "recent";
+
+      changed.sort((a, b) =>
+        order === "recent"
+          ? b.modified - a.modified
+          : order === "path"
+            ? a.path.localeCompare(b.path)
+            : b.path.localeCompare(a.path),
+      );
+      read += await this.#read(
+        writer,
+        changed,
+        [...files].filter((path) => basename(path).startsWith("rollout-")),
+        signal,
+      );
+      found = [];
+      const again = new Set<string>();
+      for (const n of writer.again) {
+        const key = writer.keyOf.get(n)!;
+        const row = writer.logs.get(key);
+        if (row) row.stamp = row.resume = null;
+        again.add(key);
+      }
+      writer.again.clear();
+      if (again.size)
+        found = [...this.#listing.byPath.values()].filter((candidate) => again.has(candidate.key));
+    }
+  }
+
+  async #read(writer: Writer, changed: Candidate[], rollouts: string[], signal?: AbortSignal) {
+    const { settings } = this.#scan;
+    const { db } = writer;
+    const queue = [...changed];
+    let total = changed.filter((one) => !one.kind.includes("title")).length;
+    let done = 0;
+    let nextJob = 1;
+    const running = new Map<number, Running>();
+    /** What the open transaction holds: which jobs wrote into it, and under which settings. */
+    let tx: { began: number; size: number; stamps: Set<string>; ended: Running[] } | undefined;
+    const finished = Promise.withResolvers<void>();
+    let failure: unknown;
+    let lastCommit = 0;
+    let discovering = false;
+    const links = new Map<string, string>();
+
+    const send = (slot: Slot, message: ToReader) => slot.worker.postMessage(message);
+    const setRules = () => {
+      this.#rules = {
+        version: ++this.#version,
+        pass: this.#passes,
+        settings,
+        ...writer.rules(),
+        files: rollouts,
+        projects: this.#scan.projects,
+        withoutTerminal: this.#scan.withoutTerminal,
+      };
+    };
+    const freshRules = () => {
+      const now = writer.rules();
+      const have = this.#rules;
+      if (
+        !have ||
+        JSON.stringify([have.limits, have.helpers]) !== JSON.stringify([now.limits, now.helpers])
+      )
+        setRules();
+    };
+    const begin = () => {
+      if (tx) return true;
+      if (!writer.begin()) return false;
+      tx = { began: performance.now(), size: 0, stamps: new Set(), ended: [] };
+      // An erase, a redact-again or another change from outside decides before anything is written.
+      if (writer.changedOutside()) freshRules();
+      return true;
+    };
+    const rollback = () => {
+      if (!tx) return;
+      db.exec("ROLLBACK");
+
+      writer.forget();
+      for (const [key, row] of writer.logs)
+        if (row.stamp === null && !db.prepare("SELECT 1 FROM logs WHERE n=?").get(row.n)) {
+          writer.logs.delete(key);
+          writer.keyOf.delete(row.n);
+        }
+      for (const job of tx.ended) {
+        if (!job.candidate.kind.includes("title")) done--;
+        queue.unshift(job.candidate);
+      }
+      tx = undefined;
+      setRules();
+    };
+    const commit = () => {
+      if (!tx) return;
+      // What was read under other settings than those that hold now is read again.
+      const now = settingsStampSync(settings);
+      if ([...tx.stamps].some((stamp) => stamp !== now)) return rollback();
+      const remaining = [...queue, ...[...running.values()].map((job) => job.candidate)].filter(
+        (one) => !one.kind.includes("title"),
+      );
+      const left = remaining.length;
+      const oldest = remaining.reduce((max, one) => Math.max(max, one.modified), 0);
+      writer.progress({
+        left,
+        logs: total,
+        ...(left && oldest && { since: new Date(oldest + 1).toISOString() }),
+        at: new Date().toISOString(),
+      });
+      const began = performance.now();
+      db.exec("COMMIT");
+      const took = performance.now() - began;
+      lastCommit = took;
+      this.#committed?.();
+      for (const job of tx.ended) {
+        const row = writer.logs.get(job.candidate.key)!;
+        if (!writer.again.has(row.n)) {
+          row.stamp = job.candidate.stamp;
+          row.resume = job.resume ?? null;
+          row.reader = checkpointReader(job.candidate.kind);
+        }
+      }
+      tx = undefined;
+    };
+    const settle = () => {
+      if (
+        tx &&
+        !discovering &&
+        (performance.now() - tx.began >= lastCommit / COMMIT_SHARE ||
+          tx.size >= TRANSACTION ||
+          (!queue.length && !running.size))
+      )
+        commit();
+      if (
+        failure ||
+        signal?.aborted ||
+        (!queue.length && !running.size && !tx && !discovering && !links.size)
+      )
+        finished.resolve();
+    };
+    const dispatch = () => {
+      if (failure || signal?.aborted || discovering || links.size) return;
+      const wanted = Math.min(
+        this.#passes === 1 ? (this.#scan.readers ?? readersFor()) : 1,
+        queue.length + running.size,
+      );
+      while (this.#pool.length < wanted) {
+        const worker = new Worker(join(import.meta.dirname, "history-reader.ts"));
+        const slot: Slot = { worker, version: 0 };
+        // The readers outlive this pass: what they say goes to the pass that runs now.
+        worker.on("message", (message: FromReader) => this.#hear?.(slot, message));
+        worker.on("error", (error) => this.#failed?.(error));
+        this.#pool.push(slot);
+      }
+      for (const slot of this.#pool) {
+        if (slot.job || !queue.length) continue;
+        const index = queue.findIndex(
+          (one) => ![...running.values()].some((active) => active.candidate.key === one.key),
+        );
+        if (index < 0) break;
+        const candidate = queue.splice(index, 1)[0]!;
+        if (slot.version !== this.#version) {
+          send(slot, { type: "rules", rules: this.#rules! });
+          slot.version = this.#version;
+        }
+        const job: Job = {
+          job: nextJob++,
+          path: candidate.path,
+          kind: candidate.kind,
+          modified: candidate.modified,
+          ...(candidate.events && { events: candidate.events }),
+        };
+        // A Claude log that only grew is read on from where it was read to.
+        const row = writer.logs.get(candidate.key);
+        const pending = tx?.ended.findLast((job) => job.candidate.key === candidate.key);
+        const resume = pending ? pending.resume : row?.resume;
+        if (candidate.kind === "claude-code" && resume) {
+          const { at, guard, dev, ino, state } = JSON.parse(resume) as Resumed;
+          const [device, inode] = candidate.stamp.split("/");
+          if (
+            device === dev &&
+            inode === ino &&
+            candidate.size >= at &&
+            guardOf(candidate.path, at) === guard
+          )
+            Object.assign(job, { start: at, resume: state });
+        }
+        const runs: Running = { job, candidate, version: this.#version };
+        slot.job = runs;
+        running.set(job.job, runs);
+        send(slot, { type: "read", job });
+      }
+    };
+    const hear = (slot: Slot, message: FromReader) => {
+      const job = slot.job;
+      if (!job || job.job.job !== message.job) return;
+      const end = () => {
+        slot.job = undefined;
+        running.delete(job.job.job);
+      };
+      if (message.type === "unavailable") {
+        end();
+        return;
+      }
+      if (message.type === "failed") {
+        end();
+        throw new Error("Could not read session history.");
+      }
+      if (message.type === "dropped") {
+        end();
+        queue.unshift(job.candidate);
+        return;
+      }
+      if (message.version !== this.#version) {
+        // The rules changed while this log was read: it is read again under those that hold.
+        if (message.type === "ask") send(slot, { type: "needs", job: message.job });
+        else if (message.type === "done") {
+          end();
+          queue.unshift(job.candidate);
+        }
+        return;
+      }
+
+      if (job.version === -1 && message.type !== "done") {
+        if (message.type === "ask") send(slot, { type: "needs", job: message.job });
+        return;
+      }
+      if (message.type === "ask") {
+        send(slot, {
+          type: "needs",
+          job: message.job,
+          needs: message.asks.map((ask) => writer.wants(ask, job.candidate)),
+        });
+      } else if (message.type === "ops") {
+        const log = writer.log(job.candidate.key);
+        tx!.stamps.add(message.stamp);
+        // A helper's parent that was not known before: nothing that was read without it is
+        // written. The link is kept, and this log and those in flight are read again.
+        for (const op of message.ops)
+          if (op.t === "link" && !this.#rules!.helpers.some(([child]) => child === op.child))
+            links.set(op.child, op.parent);
+        if (links.size) return;
+        try {
+          for (const op of message.ops) {
+            writer.apply(op, log);
+            if (op.t === "entry" && op.text) tx!.size += op.text.body.length;
+            if ((op.t === "entry" || op.t === "result") && op.result?.text)
+              tx!.size += op.result.text.length;
+          }
+        } catch (error) {
+          if (!(error instanceof Changed)) throw error;
+          // What the store has changed between the question and the answer: read the log again.
+          job.version = -1;
+        }
+      } else {
+        end();
+        if (job.version === -1) return void queue.unshift(job.candidate);
+        const log = writer.log(job.candidate.key);
+        tx!.stamps.add(message.stamp);
+        if (message.at !== undefined && message.state) {
+          const [dev = "", ino = ""] = job.candidate.stamp.split("/");
+          const guard = guardOf(job.candidate.path, message.at);
+          if (guard === undefined) return;
+          job.resume = JSON.stringify({
+            at: message.at,
+            guard,
+            dev,
+            ino,
+            state: message.state,
+          } satisfies Resumed);
+        }
+        const { kind } = job.candidate;
+        if (!writer.again.has(log.n))
+          writer.checkpoint(log, job.candidate.stamp, job.resume ?? null, checkpointReader(kind));
+        tx!.ended.push(job);
+
+        if (!job.candidate.kind.includes("title")) done++;
+      }
+    };
+
+    // Pause dispatch during header discovery. Already busy readers can finish their batches.
+    const discover = () => {
+      if (discovering || !this.#arrivals.size) return;
+      discovering = true;
+      const paths = [...this.#arrivals];
+      this.#arrivals.clear();
+      void this.#candidates(writer, signal, paths)
+        .then((listing) => {
+          if (this.#changed !== discover) return;
+          this.#remember(listing);
+          for (const [child, parent] of listing.links)
+            if (!this.#rules!.helpers.some(([key]) => key === child)) links.set(child, parent);
+          const arrivals = [...listing.byPath.values()].sort((a, b) => a.modified - b.modified);
+          for (const fresh of arrivals) {
+            if (
+              writer.logs.get(fresh.key)?.stamp === fresh.stamp ||
+              tx?.ended.some(
+                ({ candidate }) => candidate.key === fresh.key && candidate.stamp === fresh.stamp,
+              ) ||
+              [...running.values()].some(
+                ({ candidate }) => candidate.key === fresh.key && candidate.stamp === fresh.stamp,
+              )
+            )
+              continue;
+            const queued = queue.findIndex((one) => one.key === fresh.key);
+            if (queued >= 0) queue.splice(queued, 1);
+            else if (!fresh.kind.includes("title")) total++;
+            queue.unshift(fresh);
+          }
+          discovering = false;
+          discover();
+          drain();
+        })
+        .catch((error) => this.#failed?.(error));
+    };
+    this.#changed = discover;
+    // What readers say waits here while a command has the turn to write.
+    const heard: [Slot, FromReader][] = [];
+    let retry: NodeJS.Timeout | undefined;
+    const drain = () => {
+      clearTimeout(retry);
+      retry = undefined;
+      try {
+        while (heard.length || links.size) {
+          if (links.size) {
+            rollback();
+            if (!writer.begin()) {
+              retry = setTimeout(drain, 20);
+              return;
+            }
+            const insert = db.prepare("INSERT OR IGNORE INTO helpers VALUES(?,?)");
+            for (const [child, parent] of links) insert.run(child, parent);
+            db.exec("COMMIT");
+            links.clear();
+            setRules();
+            continue;
+          }
+          const [slot, message] = heard[0]!;
+          if (
+            message.type !== "ask" &&
+            message.type !== "unavailable" &&
+            message.type !== "failed" &&
+            message.type !== "dropped" &&
+            !begin()
+          ) {
+            retry = setTimeout(drain, 20);
+            return;
+          }
+          heard.shift();
+          hear(slot, message);
+        }
+        settle();
+        dispatch();
+      } catch (error) {
+        failure ??= error;
+        finished.resolve();
+      }
+    };
+    this.#hear = (slot, message) => {
+      heard.push([slot, message]);
+      if (!retry) drain();
+    };
+    this.#failed = (error) => {
+      failure ??= error;
+      finished.resolve();
+    };
+    for (const slot of this.#pool) slot.job = undefined;
+    setRules();
+    writer.changedOutside();
+    freshRules();
+    const timer = setInterval(() => {
+      try {
+        if (!retry) {
+          settle();
+          dispatch();
+        }
+      } catch (error) {
+        failure ??= error;
+        finished.resolve();
+      }
+    }, 250);
+    const abort = () => finished.resolve();
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      discover();
+      dispatch();
+      settle();
+      await finished.promise;
+    } finally {
+      this.#changed = this.#hear = this.#failed = undefined;
+      clearTimeout(retry);
+      clearInterval(timer);
+      signal?.removeEventListener("abort", abort);
+    }
+    if (failure || signal?.aborted) {
+      // Keep only committed batches. The next pass replays interrupted logs.
+      await Promise.all(this.#pool.map(({ worker }) => worker.terminate()));
+      this.#pool = [];
+      try {
+        rollback();
+      } catch {
+        if (db.isTransaction) db.exec("ROLLBACK");
+      }
+      for (const row of writer.logs.values()) if (row.stamp === null) row.resume = null;
+      if (failure) throw failure;
+      signal?.throwIfAborted();
+    }
+    // Afterwards one reader stays for what changes.
+    await Promise.all(this.#pool.splice(1).map(({ worker }) => worker.terminate()));
+    return done;
+  }
+}
+interface Slot {
+  worker: Worker;
+  job?: Running | undefined;
+  version: number;
+}
+interface Running {
+  job: Job;
+  candidate: Candidate;
+  version: number;
+  resume?: string;
+}
+interface Resumed {
+  at: number;
+  guard: string;
+  dev: string;
+  ino: string;
+  state: ReaderState;
+}
+
+/** One pass over the logs, with readers that end with it. */
+export async function scanHistory(scan: Scan, signal?: AbortSignal) {
+  const fill = new HistoryFill(scan);
+  try {
+    return await fill.pass(signal);
+  } finally {
+    await fill.close();
+  }
 }
