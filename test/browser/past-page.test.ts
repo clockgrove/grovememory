@@ -204,6 +204,9 @@ test("the page puts newest replies first and dims only their context in both vie
       .map((row) => JSON.stringify(row) + "\n")
       .join(""),
   );
+  // Assign kiln entries #1–3 before directory order can put tiles first.
+  const scan = { roots: [logs], settings, record, projects: { kiln: "pots" }, readers: 1 };
+  assert.equal(await scanHistory(scan), 3);
   const short = "Should we keep the satin finish or the cobalt?";
   await writeFile(
     join(logs, "pots/tiles.jsonl"),
@@ -220,7 +223,7 @@ test("the page puts newest replies first and dims only their context in both vie
       )
       .join(""),
   );
-  await scanHistory({ roots: [logs], settings, record, projects: { kiln: "pots" }, readers: 1 });
+  assert.equal(await scanHistory(scan), 2);
   const local = clock("UTC");
   const options = { ...env, GROVEMEMORY_TIME_ZONE: "UTC" };
   const { server, url } = await servePast(options);
