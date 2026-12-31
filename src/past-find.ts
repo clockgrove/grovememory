@@ -120,21 +120,27 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
       };
     }
     const full = parts(Infinity);
-    // Keep short questions intact, including a brief second line. Near the
-    // end of a longer question, fill the three lines from the bottom.
-    // Elsewhere leave about a phone line before the match, limiting hard
-    // breaks so they cannot push it out of view.
+    // If little follows the match, let the browser fill the preview from
+    // the bottom. A short follow-up line still leaves room for the question.
+    const tail = answerHit < 0 ? "" : answering.slice(answerHit, answerHit + 61);
+    const lines = tail.split("\n");
+    const nearEnd =
+      tail.length <= 60 &&
+      (lines.length === 1 || (lines.length === 2 && lines.every((line) => line.length <= 30)));
     let preview: Passage["parts"] = full;
-    if (
-      answerHit >= 0 &&
-      (answering.length - answerHit > 60 || answering.includes("\n", answerHit))
-    ) {
+    if (answerHit >= 0 && !nearEnd) {
+      // Leave about a phone line before the match, limiting hard breaks
+      // so they cannot push it out of view.
       const before = answering.slice(Math.max(0, answerHit - 40), answerHit);
       let start = answerHit - before.length;
       if (answering.length <= 100 && answering.indexOf("\n") === answering.lastIndexOf("\n")) {
         start = 0;
       } else if (start > 0 || before.indexOf("\n") !== before.lastIndexOf("\n")) {
-        start += before.includes("\n") ? before.lastIndexOf("\n") + 1 : before.search(/\s/) + 1;
+        // Keep a complete preceding line when it fits in that space.
+        const lastBreak = before.lastIndexOf("\n");
+        const previousBreak = before.slice(0, lastBreak).lastIndexOf("\n");
+        if (lastBreak < 0) start += before.search(/\s/) + 1;
+        else start += (previousBreak < 0 ? lastBreak : previousBreak) + 1;
       }
       preview = {
         ...full,

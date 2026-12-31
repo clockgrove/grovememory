@@ -209,9 +209,22 @@ test("the page puts newest replies first and dims only their context in both vie
   assert.equal(await scanHistory(scan), 1);
   const short = "Should we keep the satin finish or the cobalt?";
   const followUp = "So, " + short.toLowerCase() + "\nWhy?";
+  const threeLines = "Pick?\nSatin or cobalt?\nWhy?";
+  const ending = "Which finish should we keep?\nSatin or cobalt?\nWhy?";
   await writeFile(
     join(logs, "pots/tiles.jsonl"),
-    [short, "Keep the second.", followUp, "It matches the bowls."]
+    [
+      short,
+      "Keep the second.",
+      followUp,
+      "It matches the bowls.",
+      threeLines,
+      "Choose satin.",
+      question.split("\n")[0] + "\n" + ending,
+      "Choose glossy.",
+      "We compared the two batches again after washing them.\nSatin or\ncobalt?\nBoth finishes survived.\nWhich one?",
+      "Use the blue.",
+    ]
       .map(
         (text, i) =>
           JSON.stringify({
@@ -322,5 +335,8 @@ test("the page puts newest replies first and dims only their context in both vie
   await visible(page, '.hit[value="3"] .answer', "cobalt");
   await visible(page, '.hit:has-text("Keep the second.") .answer', short);
   await visible(page, '.hit:has-text("It matches the bowls.") .answer', followUp);
+  await visible(page, '.hit:has-text("Choose satin.") .answer', threeLines);
+  await visible(page, '.hit:has-text("Choose glossy.") .answer', ending);
+  await visible(page, '.hit:has-text("Use the blue.") .answer', "Satin or\ncobalt?");
   await visible(page, '.hit[value="3"] .answer', "The cobalt batch came out glossy.");
 });
