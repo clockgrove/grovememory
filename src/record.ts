@@ -105,7 +105,13 @@ export class MemoryRecord {
   readonly #changing: Changing | undefined;
   /** By path, the item or just its receipt time when left out of memory. */
   readonly #kept = new Map<string, Item | string>();
+  readonly #stamps = new WeakMap<Item, string>();
   #generation?: string;
+
+  /** Taken before the read, never from a later version of a cached item. */
+  stampOf(item: Item) {
+    return this.#stamps.get(item);
+  }
   readonly #skipped = new Map<string, SkippedItem>();
   onStrays?: (count: number) => Promise<void>;
   onSkipped?: (problem: SkippedItem) => Promise<void>;
@@ -621,11 +627,13 @@ export class MemoryRecord {
     if (!id || !Id.safeParse(id).success) return null;
     try {
       const generation = this.#generation;
+      const stamp = this.#storage.stamp?.(path);
       const markdown = await this.#storage.read(path);
       this.#skipped.delete(path);
       if (markdown === undefined) return undefined;
       const item = fromMarkdown(markdown);
       if (pathOf(item.id, item.receivedAt) !== path) throw new Error("Its path is another item's.");
+      if (stamp) this.#stamps.set(item, stamp);
       // An old read that finishes after a refresh must not repopulate the cache.
       if (generation === this.#generation)
         this.#kept.set(path, this.retain(item) ? item : item.receivedAt);
