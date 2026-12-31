@@ -114,6 +114,7 @@ type Row = any;
 interface Part {
   history?: {
     harness: "codex" | "copilot";
+    onHelper?: (session: string, parent: string) => void;
     observe: (
       row: Row,
       project: () => Promise<string | undefined>,
@@ -733,6 +734,8 @@ async function* rows(
       else if (history.harness === "copilot" && row.type === "session.start")
         reader = new CopilotLog(row.data, row.timestamp, true);
       else continue;
+      if (reader.session && reader.parentSession)
+        history.onHelper?.(reader.session, reader.parentSession);
     }
     reader ??= readerFor(row);
     const offset = reader ? end - Buffer.byteLength(line) - Number(whole) : 0;

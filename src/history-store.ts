@@ -68,6 +68,7 @@ function open(record: string) {
       db.exec("COMMIT");
     }
     db.exec("CREATE TABLE IF NOT EXISTS aliases(legacy TEXT PRIMARY KEY, current TEXT)");
+    db.exec("CREATE TABLE IF NOT EXISTS helpers(child TEXT PRIMARY KEY, parent TEXT)");
     return db;
   } catch (error) {
     db.close();
@@ -106,8 +107,9 @@ export function forgetHistory(
   db.prepare(
     "INSERT INTO limits VALUES(?,?) ON CONFLICT(scope) DO UPDATE SET until=max(until,excluded.until)",
   ).run(key, until);
-  const match = "(? OR at < ?) AND (?='all' OR sessionKey=? OR projectKey=?)";
-  const args = [Number(what === "project"), until, key, key, key];
+  const match = `(? OR at < ?) AND (?='all' OR sessionKey=? OR projectKey=?
+    OR sessionKey IN (SELECT child FROM helpers WHERE parent=?))`;
+  const args = [Number(what === "project"), until, key, key, key, key];
   db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM entries WHERE " + match).run(...args);
   db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM pending WHERE " + match).run(...args);
   db.prepare("DELETE FROM pending WHERE " + match).run(...args);
@@ -207,7 +209,8 @@ export async function scanHistory(
   const present = db.prepare(
     "SELECT 1 FROM entries WHERE id=? UNION ALL SELECT 1 FROM removed WHERE id=?",
   );
-  const denied = db.prepare("SELECT 1 FROM limits WHERE scope IN ('all',?,?) AND until>?");
+  const link = db.prepare("INSERT OR IGNORE INTO helpers VALUES(?,?)");
+  const denied = db.prepare("SELECT 1 FROM limits WHERE scope IN ('all',?,?,?) AND until>?");
   const add = db.prepare(
     "INSERT INTO entries(id,at,session,project,helper,sessionKey,projectKey,kind,name,body,completion) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
   );
@@ -270,6 +273,10 @@ export async function scanHistory(
       if (db.isTransaction) return;
       db.exec("BEGIN IMMEDIATE");
       left = 128;
+      if (spawning && !spawning.linked) {
+        link.run("s" + hash(spawning.session), spawning.key);
+        spawning.linked = true;
+      }
 
       redactor = openRedactor({ GROVEMEMORY_CONFIG_DIR: settings });
     }
@@ -282,6 +289,21 @@ export async function scanHistory(
     const end = async () => {
       if (!--left) await commit();
     };
+    // Detached helpers keep their own ids for matching calls and for individual
+    // erasure. Copied Copilot events can belong to a different session.
+    let spawning: { session: string; parent: string; key: string; linked: boolean } | undefined;
+    function onHelper(session: string, parent: string) {
+      spawning = { session, parent, key: "s" + hash(parent), linked: false };
+    }
+    function allowed(session: string, at: string) {
+      const time = Date.parse(at);
+      return (
+        allows(session, time) && (spawning?.session !== session || allows(spawning.parent, time))
+      );
+    }
+    function limited(session: string, s: string, p: string, at: string) {
+      return denied.get(s, p, spawning?.session === session ? spawning.key : null, at);
+    }
     const unattended = new Set<string>();
     const sink: Parameters<typeof visitClaude>[2] = {
       historyStore: true,
@@ -312,7 +334,7 @@ export async function scanHistory(
             }
           }
         }
-        const excluded = denied.get(s, p, at) || !allows(session, Date.parse(at));
+        const excluded = limited(session, s, p, at) || !allowed(session, at);
         // Claude can report an SDK prompt as a message before identifying the person's words.
         if (entry.kind === "typed" && !excluded) dropMessage.run(id);
         if (entry.kind === "run" && excluded) {
@@ -366,7 +388,7 @@ export async function scanHistory(
         await end();
       },
       async result(id, result) {
-        if (!allows(result.session, Date.parse(result.at))) return;
+        if (!allowed(result.session, result.at)) return;
         begin();
         const run = call.get(id);
         const s = "s" + hash(result.session);
@@ -375,7 +397,7 @@ export async function scanHistory(
           run ||
           (!erased!.has(id) &&
             !present.get(id, id) &&
-            !denied.get(s, p, result.at) &&
+            !limited(result.session, s, p, result.at) &&
             !pending.get(id))
         ) {
           const [text = ""] = run?.completion === "omit" ? [] : await clean(redactor, result.text);
@@ -400,7 +422,7 @@ export async function scanHistory(
     const harness = readers.get(path);
     if (harness) {
       const part = harness === "codex" ? codexPart(path, sink) : copilotPart(path, sink);
-      await visit([part], filters, harness, sink);
+      await visit([{ ...part, history: { ...part.history, onHelper } }], filters, harness, sink);
     } else await visitClaude([path], filters, sink);
     begin();
     checkpoint.run(key, stamp);

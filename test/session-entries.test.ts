@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { switches } from "../src/connect.ts";
-import { forgetIds, historyFile, scanHistory } from "../src/history-store.ts";
+import { forgetHistory, forgetIds, historyFile, scanHistory } from "../src/history-store.ts";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -434,4 +434,62 @@ test("history replaces legacy Codex prompts and follows their erasure across rep
   await f.rollout(meta() + prompt(1), "older");
   await scanHistory(scan);
   assert.deepEqual(ids(), []);
+});
+
+test("history applies parent switches and erasure to Codex and detached Copilot helpers", async (t) => {
+  const f = await logs(t);
+  const scan = { settings: f.home, record: join(f.home, "record"), roots: [f.sessions, f.state] };
+  const local = await switches(f.home);
+  await local.apply([{ id: "nest", revision: "a", on: false }], Date.parse(at(3)));
+  await local.apply([{ id: "nest", revision: "b", on: true }], Date.parse(at(9)));
+  const codex =
+    meta("child", { subagent: { thread_spawn: { parent_thread_id: "nest" } } }) +
+    response(1, "function_call", { call_id: "a", name: "read", arguments: "amber" }) +
+    prompt(3, "hidden prompt") +
+    response(4, "message", {
+      role: "assistant",
+      content: [{ type: "output_text", text: "hidden statement" }],
+    }) +
+    response(5, "function_call_output", { call_id: "a", output: "hidden result" }) +
+    response(6, "function_call", { call_id: "b", name: "read", arguments: "hidden command" }) +
+    response(9, "function_call_output", { call_id: "b", output: "hidden late" }) +
+    response(10, "function_call_output", { call_id: "c", output: "copper" });
+  const copilot =
+    cp(0, "session.start", { sessionId: "leaf", detachedFromSpawningParentSessionId: "nest" }) +
+    cp(1, "tool.execution_start", { toolCallId: "a", toolName: "read", arguments: "violet" }) +
+    cp(3, "user.message", { content: "hidden prompt" }) +
+    cp(4, "assistant.message", { content: "hidden statement" }) +
+    cp(5, "tool.execution_complete", { toolCallId: "a", result: { content: "hidden result" } }) +
+    cp(6, "tool.execution_start", { toolCallId: "b", toolName: "hidden command" }) +
+    cp(9, "tool.execution_complete", { toolCallId: "b", result: { content: "hidden late" } }) +
+    cp(10, "tool.execution_complete", { toolCallId: "c", result: { content: "scarlet" } });
+  await f.rollout(codex, "child");
+  await f.events(copilot, "leaf");
+  await scanHistory(scan);
+  using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+  const bodies = () =>
+    db
+      .prepare("SELECT body FROM entries ORDER BY body")
+      .all()
+      .map((r) => r.body);
+  const pending = () =>
+    db
+      .prepare("SELECT result FROM pending ORDER BY result")
+      .all()
+      .map((r) => r.result);
+  assert.deepEqual(bodies(), ["amber", "violet"]);
+  assert.deepEqual(pending(), ["copper", "scarlet"]);
+  assert.ok(!(await readFile(historyFile(scan.record))).includes("hidden"));
+  assert.equal(forgetHistory(scan.record, "session", "nest"), 2);
+  await f.rollout(codex + prompt(11, "teal"), "child");
+  await f.events(
+    copilot + cp(11, "tool.execution_complete", { toolCallId: "d", result: { content: "indigo" } }),
+    "leaf",
+  );
+  assert.equal(await scanHistory(scan), 2);
+  assert.deepEqual(bodies(), []);
+  assert.deepEqual(pending(), []);
+  const bytes = await readFile(historyFile(scan.record));
+  for (const word of ["amber", "violet", "copper", "scarlet", "teal", "indigo"])
+    assert.ok(!bytes.includes(word), word);
 });
