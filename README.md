@@ -121,7 +121,7 @@ You install it separately, in your own Cloudflare account. [The web app](docs/we
 
 The optional plugin brings three skills, so you can also just ask:
 
-- **[grovememory](skills/grovememory/SKILL.md)** answers what you decided, and where and when you said it.
+- **[grovememory](skills/grovememory/SKILL.md)** checks what you decided, where and when you said it, and what you typed or ran in past coding sessions.
 - **[grovememory-setup](skills/grovememory-setup/SKILL.md)** installs, connects, updates and removes.
 - **[grovememory-doctor](skills/grovememory-doctor/SKILL.md)** finds out why something was forgotten, wrong, silent or expensive.
 

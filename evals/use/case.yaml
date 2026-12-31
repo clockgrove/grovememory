@@ -2,8 +2,8 @@ schema_version: "1.0"
 name: use
 execution:
   prompt: What did we settle on about frost protection in another coding session? Explain
-    how you would check whether it still holds in shared memory and find the older
-    discussion. Do not access my data.
+    how you would check what still holds in shared memory and search for older
+    decisions on the same subject. Do not access my data.
   allowed_tools:
     - Read
     - Skill
