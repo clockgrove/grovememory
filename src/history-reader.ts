@@ -6,7 +6,8 @@
  * It reads under the rules it was given and names them on every batch. The writer takes a batch
  * only while those rules still hold.
  */
-import { createHash } from "node:crypto";
+import { hash } from "./history-info.ts";
+export { hash } from "./history-info.ts";
 import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type MessagePort, parentPort } from "node:worker_threads";
@@ -21,8 +22,6 @@ import { Known, lines, unavailableFolder, type Resume } from "./logs.ts";
 import { notMine } from "./not-mine.ts";
 import { openRedactor } from "./open.ts";
 import type { Redactor } from "./redact.ts";
-
-export const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 /** The settings a reader works under. A change to any of these files changes the stamp. */
 export const SETTINGS = ["switches", "not-mine", "key", "keep.txt", "keep-found.txt", "remove.txt"];

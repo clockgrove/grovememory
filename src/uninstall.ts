@@ -13,7 +13,8 @@ import { hook, save, settings, uninstallFlags } from "./installation.ts";
 import { folderIn, openRecord } from "./open.ts";
 import { openUsage } from "./open-usage.ts";
 import { eraseWords } from "./search-words.ts";
-import { openSearch, searchModelsDir } from "./search.ts";
+import { parts } from "./parts.ts";
+import { openSearch } from "./search.ts";
 import { service } from "./service.ts";
 
 function present(folder: string) {
@@ -98,7 +99,11 @@ async function remaining(rule?: string) {
   if (rule) console.log("Codex rules file, changed since setup wrote it: rm -i -- " + quote(rule));
   for (const [name, folder] of [
     ["Settings and keys", settings],
-    ["Search models", searchModelsDir()],
+    ["Optional packages", parts],
+    [
+      "Search models",
+      process.env.GROVEINDEX_MODELS ?? join(process.env.GROVEINDEX_STATE!, "models"),
+    ],
     ["Usage data", process.env.GROVEMEMORY_USAGE_DIR],
     ["Briefs", process.env.GROVEMEMORY_BRIEF_DIR],
     ["Cache", process.env.GROVEMEMORY_CACHE_DIR],

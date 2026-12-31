@@ -31,7 +31,11 @@ export const pastInputs = {
   }),
   past_read: z.strictObject({
     ...filters,
-    entry: z.int().positive().optional(),
+    entry: z
+      .int()
+      .positive()
+      .optional()
+      .describe("An entry's number. With before 0 and after 0, that entry alone and in full"),
     at: moment.optional(),
     before: z.int().min(0).max(100).optional().describe("Entries before the anchor (default 5)"),
     after: z.int().min(0).max(100).optional().describe("Entries after the anchor (default 12)"),

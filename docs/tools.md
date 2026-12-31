@@ -36,7 +36,7 @@ A typed entry names each decision read from that message that no longer holds. I
 |---|---|---|
 |`past_find`|`{"query":"how do we release the glaze"}`|Start here. Any significant word or a form of it can match. A question made entirely of common words uses them all as search terms. Results show the matching passages.|
 |`past_grep`|`{"pattern":"gate.*blue"}`|Search text, tool names and results with a JavaScript regular expression. Case is ignored by default. Supplying `flags` replaces that default. Use any combination of `i`, `m`, `s` and `u`, or `""` for case-sensitive search. If it takes over ten seconds, narrow the range or simplify the pattern.|
-|`past_read`|`{"entry":42}`|Read around the number after `#` in one session. Give `{"at":"2031-04-01T09:00","session":"kiln"}` to read around the last activity by that moment. Set `before` and `after` from 0 to 100 each (defaults 5 and 12).|
+|`past_read`|`{"entry":42}`|Read around the number after `#` in one session. Give `{"at":"2031-04-01T09:00","session":"kiln"}` to read around the last activity by that moment. Set `before` and `after` from 0 to 100 each (defaults 5 and 12). Long entries are shortened. Set both to 0 to get one entry in full.|
 |`past_typed`|`{"from":"2031-04-01","to":"2031-05-01"}`|What the person typed, in order. Short messages include the end of what they answered.|
 
 All four accept `session` (part of a title in any case or the start of a session id, including all matches), `project`, `harness` (`claude-code`, `codex` or `copilot`), `from` inclusive and `to` exclusive. For `from`, `to` and `at` use a local day, a local date and time or an ISO instant with offset. Times use `GROVEMEMORY_TIME_ZONE` or the computer's zone.

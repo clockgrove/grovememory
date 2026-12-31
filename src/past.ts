@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { momentOf, timeZoneOf } from "./days.ts";
-import { historyFile, historyProgress, historyRunning } from "./history-store.ts";
-import { hash } from "./history-reader.ts";
+import { hash, historyFile, historyProgress, historyRunning } from "./history-info.ts";
 import { folderIn, openRecord } from "./open.ts";
 import { Ready, type PreparedPast } from "./ready.ts";
 import { audience } from "./permissions.ts";
@@ -136,10 +135,9 @@ function ends(text: string, max: number) {
 
 // Reuse the selected rows. Only passages shrink when many long entries share an answer.
 type Line = string | ((max: number) => string);
-function fit(lines: Line[]) {
+function fit(lines: Line[], high = 3000) {
   const render = (max: number) =>
     lines.map((line) => (typeof line === "string" ? line : line(max))).join("\n");
-  let high = 3000;
   const full = render(high);
   if (full.length < 29000) return full;
   let low = 16;
@@ -221,15 +219,18 @@ async function lookup(
       [header, ...labels.map((label) => ends(label, max)), passage(max)].join("\n"),
     );
   }
+  // An entry asked for by itself gets the whole answer, so that reading a long one takes no series of calls.
+  const alone =
+    !!args.entry && (args.start !== undefined || (args.before === 0 && args.after === 0));
   function read(row: Row, snapshot = false) {
     const start = args.entry === row.rowid ? (args.start ?? 0) : 0;
     const text = entryText(row, local, snapshot ? at : undefined).slice(start);
     entry(row, (max) => {
-      const size = Math.min(max, snapshot ? 500 : row.kind === "run" ? 1800 : 2500);
+      const size = alone ? max : Math.min(max, snapshot ? 500 : row.kind === "run" ? 1800 : 2500);
       if (text.length <= size) return text;
-      const next = start + Math.floor((size - gap.length) / 2);
+      const next = start + (alone ? size : Math.floor((size - gap.length) / 2));
       return (
-        ends(text, size) +
+        (alone ? text.slice(0, size) + gap : ends(text, size)) +
         "\nUse past_read " +
         JSON.stringify({ entry: row.rowid, start: next }) +
         " for more."
@@ -383,7 +384,7 @@ async function lookup(
     if (view.more) lines.push("More sessions were active. Give session with at to read one.");
   } else throw new Error("Give an entry or a moment (at).");
   if (omitted) notes.push("A permission message was left out.");
-  return fit([...notes, ...(lines.length ? lines : ["No entries."])]);
+  return fit([...notes, ...(lines.length ? lines : ["No entries."])], alone ? 29000 : undefined);
 }
 export async function past(
   name: PastName,

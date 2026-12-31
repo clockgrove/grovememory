@@ -1,3 +1,7 @@
+import { pathToFileURL } from "node:url";
+import { createInterface } from "node:readline";
+import { home as setupHome } from "../helpers/setup.ts";
+import { VERSION } from "../../src/version.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -116,6 +120,181 @@ test("install the packed command and run the memory without a checkout", async (
     message: { role: "user", content: "Check the nest at noon." },
   };
   await writeFile(join(logs, "gate.jsonl"), JSON.stringify(message) + "\n");
+  const files = await readdir(join(cwd, "node_modules"), { recursive: true });
+  for (const name of ["@clockgrove/groveindex", "wrangler", "cloudflare", "onnxruntime-node"])
+    assert.ok(!files.some((file) => file === name || file.endsWith("/node_modules/" + name)), name);
+
+  const h = await setupHome(t);
+  const project = join(h.logs, "gate");
+  await mkdir(project);
+  await writeFile(join(project, "gate.jsonl"), JSON.stringify(message) + "\n");
+  const offline = {
+    ...h.env,
+    PATH: path + ":" + h.env.PATH,
+    CLAUDE_CODE_SESSION_ID: "gate",
+    NODE_OPTIONS:
+      "--import=data:text/javascript," +
+      encodeURIComponent(`
+    import {Socket} from "node:net";
+    globalThis.fetch = Socket.prototype.connect = () => {throw new Error("offline")};
+  `),
+  };
+  const local = (...args: string[]) =>
+    execFileSync(bin, args, { cwd, env: offline, encoding: "utf8" });
+  local("setup", "--search-only");
+  assert.match(local("setup", "--check"), /Feeder service OK/);
+  const cli = join(installed, "dist/src/grovememory.js");
+  assert.ok((await readFile(h.unit, "utf8")).includes(cli));
+  const scan = spawn(process.execPath, [cli, "feed", "--search-only", join(h.logs, "*")], {
+    env: offline,
+    cwd,
+    timeout: 20000,
+  });
+  const scanStopped = once(scan, "exit");
+  try {
+    const [line] = await Promise.race([
+      once(createInterface({ input: scan.stderr }), "line"),
+      scanStopped,
+    ]);
+    assert.equal(line, "First session history scan complete.");
+    local("connect", "on");
+    const tools = new Client({ name: "history", version: "1" });
+    try {
+      await tools.connect(
+        new StdioClientTransport({ command: bin, args: ["stdio"], env: offline, cwd }),
+      );
+      for (const [name, args] of Object.entries({
+        past_find: { query: "nest" },
+        past_grep: { pattern: "nest" },
+        past_typed: {},
+        past_read: { entry: 1 },
+      })) {
+        const result = await tools.callTool({ name, arguments: args });
+        assert.match(
+          JSON.stringify(result.content),
+          /Check the nest at noon/,
+          name + JSON.stringify(result.content),
+        );
+      }
+    } finally {
+      await tools.close();
+    }
+  } finally {
+    scan.kill();
+    await scanStopped;
+  }
+  const page = spawn(bin, ["past-page"], { env: offline, cwd, timeout: 20000 });
+  const closed = once(page, "exit");
+  try {
+    const [url] = await Promise.race([
+      once(createInterface({ input: page.stdout }), "line"),
+      closed,
+    ]);
+    assert.match(await (await fetch(url)).text(), /Search past sessions/);
+  } finally {
+    page.kill();
+    await closed;
+  }
+  assert.ok(!(await readdir(h.dir)).includes("parts"));
+
+  // Use the real installer, with the same provider and model substitutes as the setup tests.
+  const registry = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) =>
+      /^(https?_proxy|no_proxy|npm_config_.*proxy)$/i.test(key),
+    ),
+  );
+  const online = {
+    ...registry,
+    ...h.env,
+    PATH: h.root + ":" + process.env.PATH,
+    npm_config_cache: process.env.npm_config_cache ?? join(root, "cache"),
+  };
+  const setup = (env: NodeJS.ProcessEnv) =>
+    spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+    import {setup} from "./node_modules/@clockgrove/grovememory/dist/src/setup.js";
+    process.stdin.isTTY=true;
+    if(!await setup(false,async ()=>"models"))process.exitCode=1;
+  `,
+      ],
+      { env, cwd, input: "decisions\nmade-up\neverything\n2\n", encoding: "utf8" },
+    );
+  const first = setup(online);
+  assert.equal(first.status, 0, first.stderr + first.stdout);
+  assert.match(first.stderr, /Fetching GroveIndex.*GB/);
+  const decision = join(h.dir, "parts/decisions", VERSION);
+  const pinned = join(decision, "dist/src/grovememory.js");
+  const original = await readFile(h.unit, "utf8");
+  const servicePath = (path: string) =>
+    process.platform === "darwin" ? path : path.replaceAll("%", "%%");
+  assert.ok(original.includes(servicePath(pinned)), original);
+  const modules = join(decision, "node_modules");
+  assert.ok(!(await readdir(modules)).includes("wrangler"));
+  assert.ok(
+    !(await readdir(join(modules, "onnxruntime-node"), { recursive: true })).some((file) =>
+      file.includes("providers_cuda"),
+    ),
+  );
+  const globalSearch = pathToFileURL(join(installed, "dist/src/search.js")).href;
+  const openInstalledIndex = () =>
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+    import { ScriptedEmbedder } from "@clockgrove/groveindex";
+    import { openSearch } from ${JSON.stringify(globalSearch)};
+    const search = await openSearch(process.env,{embedder:new ScriptedEmbedder(64,{inputs:["text"]})});
+    await search.close();
+  `,
+      ],
+      { cwd: decision, env: online },
+    );
+  openInstalledIndex();
+  const versionFile = join(installed, "dist/src/version.js");
+  const saved = await readFile(versionFile, "utf8");
+  await writeFile(versionFile, 'export const VERSION="next";');
+  openInstalledIndex();
+  const failure = setup({
+    ...online,
+    npm_config_offline: "true",
+    npm_config_cache: join(root, "empty-cache"),
+  });
+  assert.equal(failure.status, 1);
+  assert.match(failure.stderr, /Could not install decisions:.*Run grovememory setup again/);
+  assert.doesNotMatch(failure.stdout, /Models key/);
+  assert.equal(await readFile(h.unit, "utf8"), original);
+  assert.equal(
+    execFileSync(process.execPath, [pinned, "--version"], { encoding: "utf8" }).trim(),
+    VERSION,
+  );
+  openInstalledIndex();
+  const update = setup({ ...online, npm_config_offline: "true" });
+  assert.equal(update.status, 0, update.stderr + update.stdout);
+  assert.equal(await readFile(join(h.dir, "parts/decisions/.service-version"), "utf8"), "next");
+  assert.ok(
+    (await readFile(h.unit, "utf8")).includes(
+      servicePath(join(h.dir, "parts/decisions/next/dist/src/grovememory.js")),
+    ),
+  );
+  await writeFile(
+    join(h.dir, "parts/decisions/next/node_modules/@clockgrove/groveindex/package.json"),
+    '{"version":"0"}',
+  );
+  const broken = spawnSync(bin, ["setup", "--check"], { env: online, cwd, encoding: "utf8" });
+  assert.equal(broken.status, 1);
+  assert.ok(broken.stdout.includes("Other decisions release: " + decision), broken.stdout);
+  assert.match(broken.stdout, /groveindex.*wrong version/);
+  assert.match(
+    execFileSync(bin, ["uninstall"], { env: online, cwd, encoding: "utf8" }),
+    /Optional packages/,
+  );
+  await writeFile(versionFile, saved);
   const connected = run("connect", "on");
   assert.match(connected, /^Connected:\ngate\n/);
   assert.ok(!connected.includes(root));
@@ -161,7 +340,15 @@ test("install the packed command and run the memory without a checkout", async (
   assert.match(run("erase", "m-hens"), /Erased here for good: 2 items/);
   assert.deepEqual(await record.items(), []);
   assert.equal(
-    run("deploy", "--check").trim(),
+    execFileSync(bin, ["deploy", "--check"], {
+      ...options,
+      env: {
+        ...env,
+        ...registry,
+        PATH: process.env.PATH,
+        npm_config_cache: online.npm_config_cache,
+      },
+    }).trim(),
     "Local deployment check passed. The Worker builds.",
   );
   const deployment = spawnSync(
@@ -179,17 +366,26 @@ test("install the packed command and run the memory without a checkout", async (
       "--input-type=module",
       "-e",
       `
- import {runWrangler} from "./node_modules/@clockgrove/grovememory/dist/scripts/cloudflare.js";
+ import {runWrangler} from "./dist/scripts/cloudflare.js";
  const run=runWrangler({...process.env,CLOUDFLARE_CF_FETCH_ENABLED:"false"},{in:{account_id:"example"}});
  await run(["deploy","--dry-run","--containers-rollout","none","--outdir",process.argv[1]]);
  `,
       out,
     ],
-    options,
+    { ...options, cwd: join(home, "parts/deploy", VERSION) },
   );
   assert.match(await readFile(join(out, "worker.js"), "utf8"), /GroveIndexServer/);
   assert.ok((await readdir(out)).some((file) => file.endsWith("marked.js")));
   assert.ok(!(await readdir(join(installed, "dist"))).includes(".wrangler"));
+  const deploy = join(home, "parts/deploy", VERSION);
+  assert.ok(!(await readdir(join(deploy, "dist"))).includes(".wrangler"));
+  await rm(join(deploy, "node_modules/wrangler/package.json"));
+  const previousDeploy = join(home, "parts/deploy/previous");
+  await mkdir(previousDeploy);
+  const damaged = spawnSync(bin, ["setup", "--check"], options);
+  assert.equal(damaged.status, 1);
+  assert.ok(damaged.stdout.includes("Other deploy release: " + previousDeploy), damaged.stdout);
+  assert.match(damaged.stdout, /Deployment packages .*wrangler.*deploy --check/);
   // The readers of past sessions are threads that start from a file of the package.
   const history = { ...env, GROVEMEMORY_DIR: join(root, "history") };
   const service = spawn(bin, ["feed", "--search-only", logs], {

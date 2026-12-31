@@ -3,6 +3,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { packed, release } from "./parts.ts";
 import { cli, environment, read, save, settings } from "./installation.ts";
 
 const mac = process.platform === "darwin";
@@ -98,7 +99,7 @@ export function definition(
   if (searchOnly) local = true;
   const args = [
     process.execPath,
-    cli,
+    packed && !searchOnly ? join(release("decisions"), "dist/src/grovememory.js") : cli,
     "feed",
     ...(searchOnly
       ? ["--search-only"]

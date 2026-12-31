@@ -9,7 +9,7 @@
 ## Additional requirements for decisions
 
 - **A model key** with credit for [Vercel AI Gateway](https://vercel.com/ai-gateway) or [OpenRouter](https://openrouter.ai/).
-- **About 1.6 GB on disk.** The search models are part of that and run on your computer.
+- **About 1.6 GB on disk.** Allow a few minutes for the first setup. This estimate includes the local search models and room to start indexing decisions.
 
 ## Install
 
@@ -18,11 +18,11 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-It takes a few minutes. You can ignore npm's notice about install scripts that did not run. GroveMemory works without them.
+The global package includes everything for local session search. Search-only setup works offline. You can ignore npm’s notice about install scripts. GroveMemory works without them.
 
 Choose **search only** by typing `search`. For the same installation without a terminal run `grovememory setup --search-only`. It installs hooks and runs a service that indexes [past sessions](privacy.md#local-session-history) on this computer. The service makes no network requests. Search is free and needs no GitHub sign-in, model key, model download, start date or spending limit.
 
-To enable decisions now or later, run `grovememory setup` and type `decisions`. This keeps the local search store. Decisions start from the agent logs still on disk, so an entry you can find in local history may no longer be available for decisions. On first enabling decisions, setup asks for the following settings.
+To enable decisions now or later, run `grovememory setup` and type `decisions`. Before asking for a key, setup fetches GroveIndex and its dependencies (about 1 GB on disk). It skips the graphics-card library. This keeps the local search store. Decisions start from the agent logs still on disk, so an entry you can find in local history may no longer be available for decisions. On first enabling decisions, setup asks for the following settings.
 
 1. **Your model key**, at a hidden prompt.
 2. **How far back to read.** Choose **now** to skip old messages. For older ones it shows the price first.
@@ -53,6 +53,8 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
+The decisions service keeps its own copy of the program until setup switches it to the new release. Setup and [deployment](deploy.md) use separate folders under `~/.grovememory/parts` for each release. npm checks the locked packages against their hashes. If a download fails, repeat the command. Until the new decisions packages are available, local commands use the index code from the last successful decisions setup. `grovememory setup --check` lists other release folders for decisions and deployment. After setup switches the service and any older commands finish, you can remove the unused folders it lists.
+
 Update the plugin in your agent's plugin manager. If you added the [web app](web-app.md#update-it), update it too.
 
 ## Remove
@@ -66,4 +68,4 @@ If you added the optional web app, [remove it](web-app.md#remove-it) first: Clou
    - Copilot CLI: `copilot plugin uninstall grovememory`, then `copilot plugin marketplace remove grovememory`
 3. **The program:** `npm uninstall -g @clockgrove/grovememory`.
 
-Step 1 lists each folder that is left, with its size and the command that removes it. Remove the plugin before you delete the settings folder. Agents that are open keep their hooks until you quit them. Your agents' own logs are never touched.
+Step 1 leaves the optional packages in `~/.grovememory/parts`. It lists each folder that is left, with its size and the command that removes it. Remove the plugin before you delete the settings folder. Agents that are open keep their hooks until you quit them. Your agents' own logs are never touched.
