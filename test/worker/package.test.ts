@@ -129,6 +129,7 @@ test("install the packed command and run the memory without a checkout", async (
   await writeFile(join(project, "gate.jsonl"), JSON.stringify(message) + "\n");
   const offline = {
     ...h.env,
+    PATH: path + ":" + h.env.PATH,
     CLAUDE_CODE_SESSION_ID: "gate",
     NODE_OPTIONS:
       "--import=data:text/javascript," +
@@ -198,6 +199,7 @@ test("install the packed command and run the memory without a checkout", async (
   // Use the real installer, with the same provider and model substitutes as the setup tests.
   const online = {
     ...h.env,
+    PATH: path + ":" + h.env.PATH,
     PATH: h.root + ":" + process.env.PATH,
     npm_config_cache: process.env.npm_config_cache ?? join(root, "cache"),
   };
