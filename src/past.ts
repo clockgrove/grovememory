@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { momentOf, timeZoneOf } from "./days.ts";
-import { historyFile, historyProgress, historyRunning } from "./history-store.ts";
-import { hash } from "./history-reader.ts";
+import { hash, historyFile, historyProgress, historyRunning } from "./history-info.ts";
 import { folderIn, openRecord } from "./open.ts";
 import { Ready } from "./ready.ts";
 import { audience } from "./permissions.ts";

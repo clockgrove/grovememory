@@ -6,6 +6,7 @@ import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
 import { localRecord, recordPathError } from "./local-settings.ts";
+import { packed, prepare, release } from "./parts.ts";
 import { VERSION } from "./version.ts";
 
 const commands = {
@@ -92,7 +93,18 @@ export async function main([name, ...args]: string[], platform: NodeJS.Platform)
       if (name === "hook" || name === "holding")
         await mkdir(env.GROVEMEMORY_DIR, { recursive: true, mode: 0o700 });
       const directory = ["deploy", "index-log", "take-down"].includes(name) ? "../scripts" : ".";
-      const file = join(import.meta.dirname, directory, name + extname(import.meta.filename));
+      let base = import.meta.dirname;
+      if (packed && directory === "../scripts") {
+        try {
+          await prepare("deploy");
+        } catch (error) {
+          console.error((error as Error).message);
+          process.exitCode = 1;
+          return;
+        }
+        base = join(release("deploy"), "dist/src");
+      }
+      const file = join(base, directory, name + extname(import.meta.filename));
       // Preserve the feeder PID and signal handling on Unix.
       if (platform !== "win32" && process.execve)
         process.execve(process.execPath, [process.execPath, file, ...args], env);

@@ -11,7 +11,14 @@
  * - What was erased or removed has its id in `removed` and never comes back.
  * - A batch is written only while the rules it was read under still hold.
  */
-import { createHash } from "node:crypto";
+import { hash, historyFile, historyFolder, serviceFile, type Progress } from "./history-info.ts";
+export {
+  historyFile,
+  historyFolder,
+  historyRunning,
+  historyProgress,
+  type Progress,
+} from "./history-info.ts";
 import {
   chmodSync,
   closeSync,
@@ -25,7 +32,7 @@ import {
 } from "node:fs";
 import { stat } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import { scriptFailed } from "./history.ts";
@@ -45,10 +52,6 @@ import { codexHome } from "./codex-entries.ts";
 import { historyHeader, type LogOptions, scanLogs, unavailableFolder } from "./logs.ts";
 import { openRecord, openRedactor } from "./open.ts";
 import type { Redactor } from "./redact.ts";
-
-export const historyFolder = (record: string) => resolve(record) + ".sessions";
-export const historyFile = (record: string) => join(historyFolder(record), "history.sqlite");
-const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 const VERSION = 6;
 // `items` has the only copy of each text; `words` has positions. A session's and a project's name
@@ -164,19 +167,6 @@ function open(record: string) {
  */
 function gate(record: string, timeout: number) {
   return lockFile(join(historyFolder(record), "history.gate"), timeout);
-}
-
-const serviceFile = (record: string) => join(historyFolder(record), "history.service");
-
-/** Only the history worker takes this exclusive lock. SQLite releases it even on a crash. */
-export function historyRunning(record: string) {
-  try {
-    using probe = new DatabaseSync(serviceFile(record), { readOnly: true });
-    probe.prepare("PRAGMA schema_version").get();
-    return false;
-  } catch (error) {
-    return (error as { errcode?: number }).errcode === 5; // SQLITE_BUSY
-  }
 }
 
 function lockFile(path: string, timeout: number) {
@@ -316,20 +306,6 @@ export interface Scan extends Pick<LogOptions, "projects" | "withoutTerminal"> {
   service?: boolean;
   /** For order-independence tests: the order of paths in place of the most recently changed first. */
   order?: "recent" | "path" | "reverse";
-}
-
-/** What the tools and the check of the setup say while the store is being filled. */
-export interface Progress {
-  /** Logs still to read in this pass. */
-  left: number;
-  logs: number;
-  /** Every log that changed at or after this moment has been read. */
-  since?: string;
-  at: string;
-}
-export function historyProgress(db: DatabaseSync): Progress | undefined {
-  const row = db.prepare("SELECT value FROM meta WHERE name='progress'").get();
-  return row ? JSON.parse(String(row.value)) : undefined;
 }
 
 /** How much text one transaction takes: what a commit writes while readers wait, and its memory. */

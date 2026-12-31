@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { createGateway } from "ai";
-import { monthlyCosts } from "../scripts/deploy.ts";
+import { monthlyCosts } from "../scripts/costs.ts";
 import { judgingLimit } from "./spending.ts";
 import { statusOf } from "./failure.ts";
 import { z } from "zod";
@@ -18,6 +18,8 @@ import { checkCodex, installRule, offerRule, trusted } from "./codex-rules.ts";
 import { agents, codex, type Agent } from "./agents.ts";
 import { environment, hook, read, save, settings, uninstallFlags } from "./installation.ts";
 import { writable } from "./sandbox.ts";
+import { packed, prepare, problem, reportReleases, serviceVersion } from "./parts.ts";
+import { VERSION } from "./version.ts";
 import { searchModels } from "./search.ts";
 import { expectedService, LingerError, service } from "./service.ts";
 
@@ -275,6 +277,31 @@ async function install(
     await mkdir(join(homedir(), ".grovememory"), { recursive: true, mode: 0o700 });
     for (const { folder } of installed) await mkdir(folder, { recursive: true, mode: 0o700 });
   }
+  if (check && packed) await reportReleases("decisions");
+  if (check && packed && (await reportReleases("deploy"))) {
+    const bad = await problem("deploy");
+    if (bad) {
+      ok = false;
+      console.log(
+        "Deployment packages (" +
+          bad +
+          ") missing or wrong version. Run grovememory deploy --check.",
+      );
+    } else console.log("Deployment packages OK");
+  }
+  let missing: string | undefined;
+  if (!searchOnly && packed) {
+    if (!check) await prepare("decisions");
+    else {
+      missing = await problem("decisions");
+      report(
+        "Decisions packages" + (missing ? " (" + missing + ")" : ""),
+        !missing,
+        repair,
+        "missing or wrong version",
+      );
+    }
+  }
   if (searchOnly) {
     console.log("Search only. " + decisionsOff);
   } else {
@@ -354,7 +381,7 @@ async function install(
     console.log(action + ", then run grovememory setup again.");
     return false;
   }
-  if (!searchOnly) {
+  if (!searchOnly && !missing) {
     let ready;
     const modelFix = "Check your connection and available disk space";
     try {
@@ -416,6 +443,7 @@ async function install(
   }
   report("Feeder service", serviceReady);
   if (installLocal && !serviceReady) return stop(serviceFix);
+  if (installLocal && packed && !searchOnly) await save(serviceVersion, VERSION);
   if (needsSetup) console.log("Run grovememory setup to finish or repair the installation.");
   if (!searchOnly)
     console.log(
