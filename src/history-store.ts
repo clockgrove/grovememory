@@ -101,7 +101,9 @@ END;
 CREATE TRIGGER gone AFTER DELETE ON items BEGIN
   INSERT INTO words(words,rowid,name,body,result,answering) VALUES('delete',old.n,old.name,old.body,old.result,old.answering);
 END;
-CREATE TRIGGER changed AFTER UPDATE OF name,body,result,answering ON items BEGIN
+CREATE TRIGGER changed AFTER UPDATE OF name,body,result,answering ON items
+  WHEN old.name IS NOT new.name OR old.body IS NOT new.body OR old.result IS NOT new.result
+    OR old.answering IS NOT new.answering BEGIN
   INSERT INTO words(words,rowid,name,body,result,answering) VALUES('delete',old.n,old.name,old.body,old.result,old.answering);
   INSERT INTO words(rowid,name,body,result,answering) VALUES(new.n,new.name,new.body,new.result,new.answering);
 END;`;

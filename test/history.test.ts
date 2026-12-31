@@ -69,6 +69,21 @@ async function setup(t: TestContext) {
   return { ...h, record, folder, path, file, project, scan, query, bodies, absent };
 }
 
+test("an entry written again with the same texts leaves the word index as it is", async (t) => {
+  const h = await setup(t);
+  await writeFile(h.file, lines(agent(1, text("Fire at noon?")), user(2, "yes")));
+  await h.scan();
+  using db = new DatabaseSync(h.path);
+  const index = () => db.prepare("SELECT id,hex(block) FROM words_data ORDER BY id").all();
+  const before = index();
+  db.exec("UPDATE items SET at=at, body=body, answering=answering");
+  assert.deepEqual(index(), before);
+  db.exec("UPDATE items SET answering='At dusk' WHERE kind='typed'");
+  const found = db.prepare("SELECT count(*) n FROM words WHERE words MATCH ?");
+  assert.equal(found.get("dusk")!.n, 1);
+  assert.equal(found.get("answering:noon")!.n, 0);
+});
+
 test("history indexes old entries and helpers once and skips unchanged files", async (t) => {
   const h = await setup(t);
   const helper = join(h.project, "kiln/subagents");
