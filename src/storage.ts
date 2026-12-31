@@ -1,3 +1,4 @@
+import { isMainThread } from "node:worker_threads";
 /** Where the record's files are kept. */
 import { draftOf } from "./whole-file.ts";
 import { chmodSync, lstatSync, mkdirSync, readdirSync, realpathSync, watch } from "node:fs";
@@ -65,7 +66,10 @@ export class LocalFolder implements Storage {
   readonly #root: string;
 
   constructor(root: string) {
-    privateWrites();
+    // A worker shares the parent’s mask and cannot set it itself.
+    if (isMainThread) privateWrites();
+    else if ((process.umask() & 0o077) !== 0o077)
+      throw new Error("Set private writes before starting a record worker.");
     this.#root = root;
   }
 

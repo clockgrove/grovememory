@@ -580,8 +580,22 @@ export class MemoryRecord {
     return true;
   }
 
+  /** Read just the paths newly found by the local search copy, with the usual path checks. */
+  async additions(paths: string[]) {
+    await this.#refresh();
+    const items: Item[] = [];
+    for (const path of paths) {
+      if (!this.#storage.stamp?.(path)) return undefined;
+      const item = await this.#read(path);
+      if (!item) return undefined;
+      items.push(item);
+    }
+    return items;
+  }
+
   /** Every retained item, by the day received. Skip unreadable items unless completeness is required. */
-  async items({ requireComplete = false, readOnly = false } = {}): Promise<Item[]> {
+  async items({ requireComplete = false, readOnly = false, fresh = false } = {}): Promise<Item[]> {
+    if (fresh) this.#kept.clear();
     const items: Item[] = [];
     await this.#visit((item) => items.push(item), undefined, requireComplete, readOnly);
     return items;

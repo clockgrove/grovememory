@@ -134,7 +134,6 @@ try {
       "items, CLI ms",
       times,
       median(times),
-
       "hook lookup ms",
       hook,
       median(hook),

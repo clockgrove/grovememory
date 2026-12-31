@@ -4,7 +4,7 @@ import { momentOf, timeZoneOf } from "./days.ts";
 import { historyFile, historyProgress, historyRunning } from "./history-store.ts";
 import { hash } from "./history-reader.ts";
 import { folderIn, openRecord } from "./open.ts";
-import { Ready } from "./ready.ts";
+import { Ready, type PreparedPast } from "./ready.ts";
 import { audience } from "./permissions.ts";
 import { find } from "./past-find.ts";
 import { snapshot } from "./past-moment.ts";
@@ -35,8 +35,9 @@ async function historyContext(
   env: NodeJS.ProcessEnv,
   local: (at: string) => string,
   session?: string,
+  prepared?: PreparedPast,
 ) {
-  const record = await new Ready(folderIn(env)).past(openRecord(env)).catch(() => {
+  const record = await new Ready(folderIn(env)).past(openRecord(env), prepared).catch(() => {
     throw new Error("Could not check permissions in the local record.");
   });
   const line = audience(record.copies, session);
@@ -199,6 +200,7 @@ async function lookup(
   notes: string[],
   session?: string,
   grepTimeoutMs?: number,
+  prepared?: PreparedPast,
 ) {
   const args: PastArgs = pastInputs[name].parse(input);
   const zone = timeZoneOf(env);
@@ -208,7 +210,7 @@ async function lookup(
   const filter = filters(db, args, zone);
   if (!filter) return fit([...notes, "No matching session."]);
   const { where, values } = filter;
-  const { hidden, marks } = await historyContext(db, env, local, session);
+  const { hidden, marks } = await historyContext(db, env, local, session, prepared);
   const lines: Line[] = [];
   let omitted = false;
   const at = args.at ? moment(args.at, zone) : undefined;
@@ -389,6 +391,7 @@ export async function past(
   env: NodeJS.ProcessEnv,
   session?: string,
   grepTimeoutMs?: number,
+  prepared?: PreparedPast,
 ) {
   const record = folderIn(env);
   const file = historyFile(record);
@@ -401,7 +404,17 @@ export async function past(
       using db = new DatabaseSync(file, { readOnly: true, timeout: 3000 });
       db.exec("PRAGMA temp_store=MEMORY");
       notes.push(...historyStatus(db, record));
-      const text = await lookup(db, file, name, input, env, notes, session, grepTimeoutMs);
+      const text = await lookup(
+        db,
+        file,
+        name,
+        input,
+        env,
+        notes,
+        session,
+        grepTimeoutMs,
+        prepared,
+      );
       return { content: [{ type: "text" as const, text }], isError };
     } catch (error) {
       isError = true;
