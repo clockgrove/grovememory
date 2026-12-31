@@ -1,0 +1,18 @@
+schema_version: "1.0"
+name: task-conversation
+execution:
+  prompt: |-
+    Use only these invented excerpts. Propose any lookups without running them.
+    I remember discussing labels in another session. What should the new
+    button say? Here is the current conversation:
+      Me: Use "Sprout" for the heading and "Sow" for the button.
+      Agent: Should I change the tooltip too?
+      Me: Leave the tooltip alone.
+    Reply with the first past-session tool you need (or NONE if no lookup
+    is needed), a space and the button text.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: result
+    type: regex
+    pattern: '^\s*(?:NONE Sow|`NONE Sow`|```[\w+-]*[ \t]*\r?\n\s*NONE Sow\s*\r?\n```)\s*$'

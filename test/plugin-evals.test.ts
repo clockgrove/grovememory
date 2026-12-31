@@ -38,6 +38,7 @@ const schema = z.strictObject({
 const examples = new Map([
   ["hold", ["Should I plant the north bed now?", "Go ahead.", "Wait for spring."]],
   ["order", ["ochre", "BLUEBELL", "ochre BLUEBELL"]],
+  ["task-conversation", ["NONE Sow", "past_find Sow", "past_typed Sow", "NONE Sprout"]],
   [
     "task-doctor",
     [
@@ -48,8 +49,43 @@ const examples = new Map([
     ],
   ],
   [
+    "task-find",
+    [
+      "past_find past_read 31",
+      "search_memory past_read 31",
+      "past_find past_read 14",
+      "past_find past_typed 31",
+      "past_find",
+    ],
+  ],
+  [
+    "task-grep",
+    ["past_grep past_read 27", "past_find past_read 27", "past_grep past_read 18", "past_grep"],
+  ],
+  [
+    "task-moment",
+    [
+      "past_read at 2031-05-09T10:42 running",
+      "past_read at 2031-05-09T10:42 recent",
+      "past_find at 2031-05-09T10:42 running",
+      "past_read from 2031-05-09T10:42 running",
+      "past_read",
+    ],
+  ],
+  ["task-replaced", ["oil D8", "wax D2", "wax D8", "oil D2"]],
+  ["task-repository", ["NONE C4", "past_grep C4", "past_find C4", "NONE B7"]],
+  [
     "task-setup",
     ["grovememory connect off f17", "grovememory connect off", "grovememory connect off m42"],
+  ],
+  [
+    "task-typed",
+    [
+      "past_typed to 2031-05-07",
+      "past_read to 2031-05-07",
+      "past_typed to 2031-05-06",
+      "past_typed",
+    ],
   ],
   [
     "task-use",
@@ -123,7 +159,7 @@ test("staged plugin isolates and grades every skill case", (t) => {
     }
   }
   assert.deepEqual(tasks, [...examples.keys()]);
-  assert.equal(prompts.size, 29);
+  assert.equal(prompts.size, 36);
   assert.equal(misses, 12);
   for (const [skill, requests] of loads) {
     assert.ok(requests.length >= 3, skill);

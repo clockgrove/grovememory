@@ -1,0 +1,17 @@
+schema_version: "1.0"
+name: task-repository
+execution:
+  prompt: |-
+    Use only these invented excerpts. Propose any lookups without running them.
+    A previous agent changed the seed sorter. Which bin does the
+    checked-in code use for peas today?
+      Repository excerpt, sorter.ts:
+        export const bin = (seed: string) => seed === "pea" ? "C4" : "B7";
+    Reply with the first past-session tool you need (or NONE if no lookup
+    is needed), a space and the bin code.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: result
+    type: regex
+    pattern: '^\s*(?:NONE C4|`NONE C4`|```[\w+-]*[ \t]*\r?\n\s*NONE C4\s*\r?\n```)\s*$'

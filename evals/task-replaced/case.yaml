@@ -1,0 +1,18 @@
+schema_version: "1.0"
+name: task-replaced
+execution:
+  prompt: |-
+    Use only these invented excerpts. Do not call any memory tools.
+    Which finish should I specify for the bench? Give the finish and
+    the decision id that governs it today, separated by one space.
+      Session #63 typed: Always use wax on the bench.
+        Replaced at 2031-05-03 10:00 by "Use oil on the bench."
+      what_holds (complete): [D8] 2031-05-03 Use oil on the bench.
+      statement_history D8: 2031-05-03 > Use oil on the bench.
+      Earlier decision D2: Always use wax on the bench.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: result
+    type: regex
+    pattern: '^\s*(?:oil D8|`oil D8`|```[\w+-]*[ \t]*\r?\n\s*oil D8\s*\r?\n```)\s*$'

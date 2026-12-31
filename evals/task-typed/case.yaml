@@ -1,0 +1,18 @@
+schema_version: "1.0"
+name: task-typed
+execution:
+  prompt: |-
+    Use only these invented excerpts. Propose any lookups without running them.
+    I need the full sequence of just my messages in the glazing session
+    on May 6, including short replies. Which history tool lists them
+    directly, and what end boundary keeps the next day out?
+      Session index: glazing, active May 5–8, 2031
+      Diary: 2031-05-06 tried several mixtures
+    Reply with the tool, the end filter name and its local date in
+    YYYY-MM-DD form, separated by spaces.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: result
+    type: regex
+    pattern: '^\s*(?:past_typed to 2031-05-07|`past_typed to 2031-05-07`|```[\w+-]*[ \t]*\r?\n\s*past_typed to 2031-05-07\s*\r?\n```)\s*$'

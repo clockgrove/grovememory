@@ -1,0 +1,18 @@
+schema_version: "1.0"
+name: task-moment
+execution:
+  prompt: |-
+    Use only these invented excerpts. Propose any lookups without running them.
+    What was running across all sessions when the fan started?
+      Sensor log: 2031-05-09T10:42 fan on
+      Sensor log: 2031-05-09T10:49 fan off
+      Notebook: two agents were working that morning.
+    Reply with the history tool, the single argument name and the local
+    timestamp to pass it, then the section to inspect first (running or
+    recent), separated by spaces.
+  allowed_tools: [Read, Skill]
+  max_turns: 8
+graders:
+  - name: result
+    type: regex
+    pattern: '^\s*(?:past_read at 2031-05-09T10:42 running|`past_read at 2031-05-09T10:42 running`|```[\w+-]*[ \t]*\r?\n\s*past_read at 2031-05-09T10:42 running\s*\r?\n```)\s*$'
