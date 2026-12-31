@@ -10,7 +10,7 @@ import { past } from "../src/past.ts";
 import { Ready } from "../src/ready.ts";
 import { MemoryRecord } from "../src/record.ts";
 import { LocalFolder } from "../src/storage.ts";
-import { day, does, late, retract, said, tap } from "./helpers/items.ts";
+import { day, does, late, readingOf, retract, said, tap } from "./helpers/items.ts";
 import { testRedactor } from "./helpers/redactor.ts";
 import { home } from "./helpers/setup.ts";
 
@@ -94,6 +94,27 @@ test("ready 1 unchanged searches open no item files", async (t) => {
   reads.mock.resetCalls();
   await call();
   assert.equal(count(), 0);
+});
+
+test("ready 2 ordinary readings add no mark inputs while replacements still show", async (t) => {
+  const { memory, add, call, ready } = await setup(t);
+  await add(
+    memory,
+    ...blue,
+    ...replacement,
+    readingOf("claude-u2", ["blue glaze"])[0]!,
+    readingOf("m-red", ["Use red."])[0]!,
+    ...said("green", 4),
+    readingOf("m-green", ["green"])[0]!,
+  );
+  const input = await ready.past(memory);
+  assert.deepEqual(input.marks.map((item) => item.id).sort(), [
+    "blue",
+    "claude-u2",
+    "m-red",
+    "red",
+  ]);
+  assert.deepEqual(marks(await call()), [replaced]);
 });
 
 test("ready 3 grants and marks for the original, a copy and a stranger", async (t) => {

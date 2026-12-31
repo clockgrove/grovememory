@@ -1,7 +1,7 @@
 /** What searches need from the record, before the caller and history store are known. */
 import { idsOf, type Item } from "./items.ts";
 import { permissionScope } from "./owner.ts";
-import { idOf, readingsOf, stemOf } from "./readings.ts";
+import { idOf, readingsOf, SCRIPT, stemOf } from "./readings.ts";
 
 export function pastInput(record: readonly Item[]) {
   const { items } = readingsOf(record);
@@ -17,6 +17,14 @@ export function pastInput(record: readonly Item[]) {
         hidden.add(item.message);
     }
   }
+  const reread = new Set<string>();
+  for (const item of record) {
+    // Only these sources can lose a reading in readingsOf. Keep their whole
+    // history since filtering agent decisions can change the winning match.
+    if (item.kind === "reading" && (item.first || item.replaces || item.by === SCRIPT))
+      reread.add(item.message);
+  }
+
   // A reading is durable before its individual decisions are written.
   for (const item of items) {
     if (
@@ -35,7 +43,7 @@ export function pastInput(record: readonly Item[]) {
   return {
     copies: items.filter((item) => item.kind === "copy"),
     hidden: [...hidden].map((id) => ({ id, source: sources.get(id) })),
-    marks: markInputs(record),
+    marks: markInputs(record.filter((item) => item.kind !== "reading" || reread.has(item.message))),
   };
 }
 
