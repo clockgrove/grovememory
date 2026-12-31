@@ -98,6 +98,7 @@ type Place = () => Promise<string> | string;
 /** How a message was given: on its own, while the session worked, in a dialog, as `/name words`, as `!`. */
 export type Way = "typed" | "mid-turn" | "dialog" | "command" | "shell";
 interface Found {
+  answeringSession?: string;
   answeringProjects?: string[];
   cwd?: string;
   place?: Place;
@@ -703,7 +704,7 @@ async function* rolloutHistory(path: string, reader: CodexLog, archives = false)
 
 // Codex assembles replies inside its reader, including from parent rollouts.
 // Apply source-project removals there, before text can cross a fork or cwd change.
-type Source = { projects?: string[] };
+type Source = { sourceSession?: string; projects?: string[] };
 type Context = (row: Row) => Promise<Source | undefined>;
 async function codexSource(reader: CodexLog, row: Row, context: Context) {
   return context({ sessionId: reader.session, cwd: reader.cwd, timestamp: row.timestamp });
@@ -738,7 +739,8 @@ async function inheritedReply(
       }
       if (part.end === end) break;
     }
-    if (!original || prompted || original.lastReply) return original?.lastReply;
+    if (original?.lastReply) return { ...original.lastReply, sourceSession: original.session };
+    if (!original || prompted) return;
   }
 }
 
@@ -1144,7 +1146,7 @@ export async function* find(
         project = await history.fallback.resolve(session, { cwd: row.cwd, place });
       }
       if (!acceptsContext(session, project, row.timestamp)) return;
-      return project ? { projects: [project] } : {};
+      return { sourceSession: session, projects: project ? [project] : undefined };
     }
     async function earlier(until: number, at: string, dialogId?: string) {
       let reply: Reply | undefined;
@@ -1324,7 +1326,7 @@ export async function* find(
             if (!source) continue;
           } else {
             const project = await rowProject();
-            if (project) source = { projects: [project] };
+            source = { sourceSession: owner, projects: project ? [project] : undefined };
           }
         }
         if (
@@ -1389,7 +1391,7 @@ export async function* find(
         return wordsOf(content, false, !reader, matches, historyStore);
       };
       const pointer: string = reader ? row.pointer : `Claude Code session ${session}, row ${uuid}`;
-      let answeringProjects: string[] | undefined;
+      let answerSource: Source | undefined;
       /** Undefined for a copy, in a resumed or forked session, of a message already found. */
       const once = async (
         message: Omit<NewMessage, "kind" | "saidAt" | "session" | "agent">,
@@ -1420,7 +1422,8 @@ export async function* find(
         const aliases = history && reader instanceof CodexLog && (row.historyIds ?? row.legacyIds);
         return {
           message: { ...base, ...message, ...evidence },
-          ...(answeringProjects && { answeringProjects }),
+          ...(answerSource?.projects && { answeringProjects: answerSource.projects }),
+          ...(answerSource?.sourceSession && { answeringSession: answerSource.sourceSession }),
           way,
           terminal,
           ...(history && { cwd: row.cwd, place: row.place }),
@@ -1444,7 +1447,7 @@ export async function* find(
           count("dialogs dismissed");
           continue;
         }
-        answeringProjects = dialog.projects;
+        answerSource = dialog;
         for (const [at, question] of result.questions.entries()) {
           const notes = result.annotations?.[question.question]?.notes;
           const answers = [result.answers[question.question] ?? []].flat();
@@ -1489,7 +1492,7 @@ export async function* find(
                 ({ at }, index) =>
                   at <= saidAt && (!midTurn || beforeTurn === undefined || index < beforeTurn),
               );
-      answeringProjects = before?.projects;
+      answerSource = before;
       const answering = before && answeringOf(before);
       const origin = marks.origin?.kind;
       if (row.isCompactSummary) {

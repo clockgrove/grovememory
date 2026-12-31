@@ -32,7 +32,7 @@ CREATE TABLE entries(
   sessionKey TEXT, projectKey TEXT, kind TEXT, name TEXT, body TEXT, result TEXT,
   completion TEXT, durationMs INTEGER, failed INTEGER,
   harness TEXT NOT NULL, title TEXT, unattended INTEGER NOT NULL, human INTEGER NOT NULL,
-  answering TEXT, answeringAt TEXT, model TEXT, answeringProjects TEXT
+  answering TEXT, answeringAt TEXT, model TEXT, answeringProjects TEXT, answeringSessionKey TEXT
 );
 CREATE INDEX bySession ON entries(sessionKey,harness);
 CREATE VIRTUAL TABLE words USING fts5(name,body,result,content='entries');
@@ -65,7 +65,7 @@ function open(record: string) {
   try {
     db.exec("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY");
     const ready = db.prepare(
-      "SELECT 1 FROM pragma_table_info('entries') WHERE name='answeringProjects'",
+      "SELECT 1 FROM pragma_table_info('entries') WHERE name='answeringSessionKey'",
     );
     if (!ready.get()) {
       db.exec("BEGIN IMMEDIATE");
@@ -118,22 +118,21 @@ export function forgetHistory(
   db.prepare(
     "INSERT INTO limits VALUES(?,?) ON CONFLICT(scope) DO UPDATE SET until=max(until,excluded.until)",
   ).run(key, until);
-  const match = `(? OR at < ?) AND (?='all' OR sessionKey=? OR projectKey=?
-    OR sessionKey IN (
-      WITH RECURSIVE descendants(id) AS (
-        SELECT child FROM helpers WHERE parent=?
-        UNION SELECT child FROM helpers JOIN descendants ON parent=descendants.id
-      ) SELECT id FROM descendants))`;
-  const args = [Number(what === "project"), until, key, key, key, key];
+  const family = `WITH RECURSIVE descendants(id) AS (
+    SELECT ?
+    UNION SELECT child FROM helpers JOIN descendants ON parent=descendants.id
+  ) SELECT id FROM descendants`;
+  const match = `(? OR at < ?) AND (?='all' OR projectKey=? OR sessionKey IN (${family}))`;
+  const args = [Number(what === "project"), until, key, key, key];
   db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM entries WHERE " + match).run(...args);
   db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM pending WHERE " + match).run(...args);
   db.prepare("DELETE FROM pending WHERE " + match).run(...args);
   const { changes } = db.prepare("DELETE FROM entries WHERE " + match).run(...args);
   const clear =
-    "UPDATE entries SET answering=NULL, answeringAt=NULL, model=NULL, answeringProjects=NULL WHERE ";
+    "UPDATE entries SET answering=NULL, answeringAt=NULL, model=NULL, answeringProjects=NULL, answeringSessionKey=NULL WHERE ";
   if (what === "before") db.prepare(clear + "answeringAt < ?").run(until);
-  if (what === "project" || what === "exclude")
-    db.prepare(clear + "? IN (SELECT value FROM json_each(answeringProjects))").run(key);
+  else if (what === "session") db.prepare(clear + `answeringSessionKey IN (${family})`).run(key);
+  else db.prepare(clear + "? IN (SELECT value FROM json_each(answeringProjects))").run(key);
   db.exec("COMMIT");
   return changes;
 }
@@ -246,7 +245,7 @@ export async function scanHistory(
   ) SELECT id FROM ancestors`);
   const denied = db.prepare("SELECT 1 FROM limits WHERE scope IN ('all',?,?) AND until>?");
   const add = db.prepare(
-    "INSERT INTO entries(id,at,session,project,helper,sessionKey,projectKey,kind,name,body,completion,harness,title,unattended,human,answering,answeringAt,model,answeringProjects) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO entries(id,at,session,project,helper,sessionKey,projectKey,kind,name,body,completion,harness,title,unattended,human,answering,answeringAt,model,answeringProjects,answeringSessionKey) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
   );
   const call = db.prepare(
     "SELECT at,completion FROM entries WHERE id=? AND kind='run' AND durationMs IS NULL",
@@ -583,6 +582,9 @@ export async function scanHistory(
             model || null,
             reply && location?.answeringProjects
               ? JSON.stringify(location.answeringProjects.map((project) => "p" + hash(project)))
+              : null,
+            reply?.answering && location?.answeringSession
+              ? "s" + hash(location.answeringSession)
               : null,
           );
           const earlier = run && pending.get(id);

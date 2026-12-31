@@ -317,3 +317,38 @@ test("stored 5 clears answers copied from a removed project", async (t) => {
     assert.equal((await readFile(h.file)).includes("Which weave?"), false);
   }
 });
+
+test("stored 5 clears inherited answers when their source session is erased", async (t) => {
+  const h = await setup(t);
+  const copy = { ...JSON.parse(said(1, "Which weave?")), forkedFrom: { sessionId: "loom" } };
+  const fork = (row: object) => line({ ...row, sessionId: "fork" });
+  await writeFile(
+    join(dirname(h.a), "fork.jsonl"),
+    fork(copy) +
+      fork(JSON.parse(phone(2))) +
+      fork(JSON.parse(said(3, "Which thread?"))) +
+      fork(JSON.parse(phone(4))),
+  );
+  const base = meta() + answer(1, "Which yarn?");
+  await writeFile(h.b, zstdCompressSync(base));
+  await writeFile(
+    join(dirname(h.b), "rollout-spool.jsonl"),
+    cx(2, "session_meta", {
+      source: "cli",
+      id: "spool",
+      history_base: { thread_id: "loom", end_byte_offset: Buffer.byteLength(base) },
+    }) + prompt(3),
+  );
+  await h.scan();
+  assert.deepEqual(h.rows("session,answering", "WHERE kind='typed'"), [
+    ["fork", "Which weave?"],
+    ["fork", "Which thread?"],
+    ["spool", "Which yarn?"],
+  ]);
+  forgetHistory(h.record, "session", "loom");
+  assert.deepEqual(h.rows("session,body,answering,answeringAt,model", "WHERE kind='typed'"), [
+    ["fork", "Yes", null, null, null],
+    ["fork", "Yes", "Which thread?", at(3), "ash"],
+    ["spool", "Yes", null, null, null],
+  ]);
+});
