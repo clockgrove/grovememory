@@ -30,6 +30,7 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
   const entries = new Map<string, Entry>();
   const titles = new Map<string, string>();
   const unattended = new Set<string>();
+  const typedIn = new Set<string>();
   const results = new Map<string, Result>();
   const parts = files.map((path) => {
     const helper =
@@ -43,8 +44,10 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
         titles.set(session, row.customTitle.trim().toWellFormed());
         return;
       }
+      // What a person types from their phone or the desktop app has the source "sdk" too.
       if (
         !helper &&
+        row.origin?.kind !== "human" &&
         (row.promptSource === "sdk" || row.isNonInteractiveSession || row.isNonInteractive)
       )
         unattended.add(session);
@@ -116,6 +119,7 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
   for await (const { message } of find(parts, filters, () => {})) {
     if (message.agent !== "claude-code") continue;
     entries.set(message.id, typed(message, "claude-code"));
+    typedIn.add(message.session);
   }
 
   // Titles, SDK marks and results can come after the row, even in another copy.
@@ -128,10 +132,7 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
     }
     const title = titles.get(entry.session);
     if (title) entry.title = title;
-    if (unattended.has(entry.session)) {
-      entry.unattended = true;
-      if (entry.kind === "typed") entry = { ...entry, kind: "message" };
-    }
+    if (unattended.has(entry.session) && !typedIn.has(entry.session)) entry.unattended = true;
     history.push(entry);
   }
   return history.sort((a, b) => a.at.localeCompare(b.at));
