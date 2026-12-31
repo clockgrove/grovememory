@@ -2,7 +2,7 @@
 
 ## What you need
 
-- **macOS or Linux**, with [Node.js](https://nodejs.org/) 26 or later and npm. GroveMemory runs in the background through launchd or a systemd user service. On Linux, setup turns on lingering for your user, so that the service goes on after you log out. If it isn't allowed to, it prints the `sudo` command to run.
+- **macOS or Linux**, with [Node.js](https://nodejs.org/) 26 or later and npm. GroveMemory runs in the background through launchd or a systemd user service. On Linux, setup turns on lingering for your user, so that the service goes on after you log out. If it isn't allowed to, it prints the `sudo` command to run. On minimal Debian or Ubuntu systems, install the library Node 26 needs with `sudo apt install libatomic1`.
 - **[Git](https://git-scm.com/downloads)**. For decisions, also install the **[GitHub CLI](https://cli.github.com/)**, signed in with `gh auth login`. GroveMemory uses it to see what was merged or closed.
 - **At least one agent:** [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/) or [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli). Start it once, so that it has a session log.
 
@@ -10,8 +10,6 @@
 
 - **A model key** with credit for [Vercel AI Gateway](https://vercel.com/ai-gateway) or [OpenRouter](https://openrouter.ai/).
 - **About 1.6 GB on disk.** The search models are part of that and run on your computer.
-
-On minimal Debian or Ubuntu systems, Node 26 needs `libatomic1`: `sudo apt install libatomic1`.
 
 ## Install
 

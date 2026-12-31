@@ -3,6 +3,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { constants, getPriority } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
@@ -32,6 +33,28 @@ test("interactive search only skips GitHub, keys, prices and model downloads", a
   );
   assert.equal(existsSync(join(h.root, "asked")), false);
   assert.deepEqual(JSON.parse(await read(h.config)), { searchOnly: true });
+});
+
+test("Copilot defers search help until the next prompt or tool result", async (t) => {
+  const h = await home(t);
+  Object.assign(h.env, { CLAUDE_CODE_SESSION_ID: "kiln" });
+  h.cli(["setup", "--search-only"]);
+  h.cli(["connect", "on"]);
+  const run = (event: string) =>
+    execFileSync(process.execPath, ["src/grovememory.ts", "hook"], {
+      input: JSON.stringify({ sessionId: "kiln", cwd: h.root }),
+      env: { ...h.env, GROVEMEMORY_COPILOT_EVENT: event },
+      encoding: "utf8",
+    });
+  assert.equal(run("postToolUse"), "");
+  assert.equal(run("sessionStart"), "");
+  const help = JSON.parse(run("userPromptSubmitted")).additionalContext;
+  assert.match(help, /session past_find/);
+  assert.doesNotMatch(help, /session what_holds/);
+  assert.equal(run("postToolUse"), "");
+  assert.equal(run("preCompact"), "");
+  assert.deepEqual(JSON.parse(run("postToolUse")), { additionalContext: help });
+  assert.equal(run("userPromptSubmitted"), "");
 });
 
 test("unattended search only checks and answers decision tools locally", async (t) => {
@@ -133,6 +156,7 @@ test("a fresh service finds existing logs offline and upgrading reads them witho
     const lines = createInterface({ input: child.stderr });
     const [line] = await Promise.race([once(lines, "line"), exit]);
     assert.equal(line, "First session history scan complete.");
+    assert.equal(getPriority(child.pid), constants.priority.PRIORITY_LOW);
     h.cli(["connect", "on"]);
     assert.ok(find().includes(content));
   } finally {

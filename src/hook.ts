@@ -19,7 +19,7 @@ import { draftOf } from "./whole-file.ts";
 import "./network.ts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { text } from "node:stream/consumers";
@@ -674,6 +674,28 @@ const localRedactor = async () =>
 /** How long a session waits for what holds, when it is not ready and the record is read for it. */
 const LONGEST = 5_000;
 
+async function searchHelpDue(settings: string, input: HookInput) {
+  const { session_id, hook_event_name: event, copilot } = input;
+  const folder = join(settings, "looks");
+  const pending = join(folder, session_id + ".search-help");
+  if (copilot && (event === "SessionStart" || event === "PreCompact")) {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    await writeFile(pending, "", { mode: 0o600 });
+    return false;
+  }
+  if (!copilot && event !== "SessionStart") return false;
+  if ((await isOff(settings)) || !(await switches(settings)).allows(session_id)) return false;
+  if (!copilot) return true;
+  // Only one prompt or tool result can claim the pending instructions.
+  try {
+    await unlink(pending);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 function copilotInput(
   {
     sessionId,
@@ -718,11 +740,7 @@ if (import.meta.main) {
     });
     if (input.agent_id || !(await isConnected(settings, input, positionals))) process.exit();
     if (await isSearchOnly(settings)) {
-      if (
-        input.hook_event_name === "SessionStart" &&
-        !(await isOff(settings)) &&
-        (await switches(settings)).allows(session)
-      ) {
+      if (await searchHelpDue(settings, input)) {
         const additionalContext = sessionHelp(settings, true);
         console.log(
           JSON.stringify(

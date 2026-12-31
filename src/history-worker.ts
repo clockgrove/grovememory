@@ -27,7 +27,6 @@ export const discoveryDelay = (ms: number) => Math.max(30_000, Math.ceil(100 * m
 
 if (import.meta.main && process.send) {
   privateWrites();
-  setPriority(0, constants.priority.PRIORITY_LOW);
   const stop = new AbortController();
   function end() {
     stop.abort();
@@ -47,6 +46,7 @@ export async function watchHistory(
   signal: AbortSignal,
   report: (status: "done" | "failed") => void,
 ) {
+  setPriority(0, constants.priority.PRIORITY_LOW);
   let wake: (() => void) | undefined;
   signal.addEventListener("abort", () => wake?.(), { once: true });
   const fill = new HistoryFill({ ...scan, service: true });
