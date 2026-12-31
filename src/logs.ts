@@ -961,7 +961,12 @@ export async function* find(
     )) {
       if (history) {
         const project = async () => projectOf(row, row.sessionId);
-        if (row.event) await history.observe(row, project, reader?.session);
+        if (row.event)
+          await history.observe(
+            row,
+            project,
+            reader instanceof CopilotLog ? reader.session : undefined,
+          );
         if (reader instanceof CodexLog && (reader.helper || reader.unattended)) {
           if (row.type === "user")
             await history.observe(
