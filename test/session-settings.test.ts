@@ -30,8 +30,19 @@ async function setup(t: TestContext) {
 
 function commands(help: string) {
   const lines = help.split("\n").filter((line) => line.includes("session.ts"));
-  assert.equal(lines.length, 3);
-  return lines as [string, string, string];
+  assert.deepEqual(
+    lines.map((line) => /session\.ts' (\w+)/.exec(line)?.[1]),
+    [
+      "what_holds",
+      "search_memory",
+      "past_find",
+      "past_grep",
+      "past_read",
+      "past_typed",
+      "add_note",
+    ],
+  );
+  return lines as [string, ...string[]];
 }
 
 test("printed commands from the hook and connect work only for a connected session", async (t) => {
