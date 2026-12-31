@@ -25,7 +25,7 @@ import {
 } from "node:fs";
 import { stat } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { extname, basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import { scriptFailed } from "./history.ts";
@@ -1116,7 +1116,9 @@ export class HistoryFill {
         queue.length + running.size,
       );
       while (this.#pool.length < wanted) {
-        const worker = new Worker(join(import.meta.dirname, "history-reader.ts"));
+        const worker = new Worker(
+          join(import.meta.dirname, "history-reader" + extname(import.meta.filename)),
+        );
         const slot: Slot = { worker, version: 0 };
         // The readers outlive this pass: what they say goes to the pass that runs now.
         worker.on("message", (message: FromReader) => this.#hear?.(slot, message));
