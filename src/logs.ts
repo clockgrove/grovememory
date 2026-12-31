@@ -97,6 +97,8 @@ type Place = () => Promise<string> | string;
 /** How a message was given: on its own, while the session worked, in a dialog, as `/name words`, as `!`. */
 export type Way = "typed" | "mid-turn" | "dialog" | "command" | "shell";
 interface Found {
+  cwd?: string;
+  place?: Place;
   legacyIds?: string[];
   message: NewMessage;
   way: Way;
@@ -115,7 +117,7 @@ interface Part {
   history?: {
     harness: "codex" | "copilot";
     fallback: {
-      repositories: Map<string, Place>;
+      repositories: Map<string, { cwd: string; place: Place }>;
       parents: Map<string, string>;
     };
     observe: (
@@ -719,30 +721,20 @@ async function* rows(
     }
     if (row === null || typeof row !== "object" || (row.isSidechain && !helper)) continue;
     if (!reader && history) {
-      let log: CodexLog | CopilotLog;
-      let from: unknown;
       if (history.harness === "codex" && row.type === "session_meta") {
-        log = new CodexLog(row.payload, true);
-        from = row.payload?.git?.repository_url;
+        const log = new CodexLog(row.payload, true);
+        const from = row.payload?.git?.repository_url;
+        if (log.session && typeof log.cwd === "string" && typeof from === "string") {
+          const place = history.placeOf(from.trim());
+          if (place) history.fallback.repositories.set(log.session, { cwd: log.cwd, place });
+        }
         const parent = row.payload?.source?.subagent?.thread_spawn?.parent_thread_id;
         if (log.helper && typeof parent === "string")
           history.fallback.parents.set(log.helper, parent);
+        reader = log;
       } else if (history.harness === "copilot" && row.type === "session.start") {
-        log = new CopilotLog(row.data, row.timestamp, true);
-        const context = row.data?.context;
-        from = typeof context?.repository === "string" ? context.repository.trim() : undefined;
-        if (
-          typeof from === "string" &&
-          /^[\w.-]+\/[\w.-]+$/.test(from) &&
-          (!context.repositoryHost || context.repositoryHost === "github.com")
-        )
-          from = "https://github.com/" + from;
+        reader = new CopilotLog(row.data, row.timestamp, true);
       } else continue;
-      if (log.session && typeof from === "string") {
-        const place = history.placeOf(from.trim());
-        if (place) history.fallback.repositories.set(log.session, place);
-      }
-      reader = log;
     }
     reader ??= readerFor(row);
     const offset = reader ? end - Buffer.byteLength(line) - Number(whole) : 0;
@@ -761,12 +753,16 @@ async function* rows(
           for (const item of segment) {
             item.row.forkedFrom = { sessionId };
             item.row.sessionId = sessionId;
-            if (parent && item.initial) item.row.cwd = parent.initialCwd;
+            if (item.initial) {
+              if (parent) item.row.cwd = parent.initialCwd;
+              if (history) item.row.repository = parent?.initialRepository;
+            }
             yield item;
           }
         } else count("damaged rows");
         // A copied context change belongs only to the segment it came from.
         reader.changedCwd = undefined;
+        reader.changedRepository = undefined;
         sawSegmentStart = true;
         segment.length = 0;
         older = false;
@@ -988,6 +984,7 @@ export async function* find(
       history && { ...history, placeOf },
     )) {
       if (history) {
+        if (reader instanceof CopilotLog && row.repository) row.place = placeOf(row.repository);
         const project = async () => projectOf(row, row.sessionId);
         if (row.event)
           await history.observe(
@@ -1131,6 +1128,7 @@ export async function* find(
           message: { ...base, ...message, ...evidence },
           way,
           terminal,
+          ...(history && { cwd: row.cwd, place: row.place }),
           ...(aliases && { legacyIds: aliases.map((id: string) => "codex-" + id) }),
         };
       };

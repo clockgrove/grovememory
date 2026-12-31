@@ -18,11 +18,12 @@ async function logs(t: TestContext) {
   const gone = join(home, "gone");
   const sessions = join(home, "sessions");
   const state = join(home, "session-state");
-  async function codex(id: string, source: unknown, cwd = gone, git?: object) {
+  async function codex(id: string, source: unknown, cwd = gone, git?: object, turnCwd?: string) {
     const dir = join(sessions, "2032/01/01");
     await mkdir(dir, { recursive: true });
     const rows = [
       { type: "session_meta", payload: { id, source, cwd, git, timestamp: at(0) } },
+      ...(turnCwd ? [{ type: "turn_context", payload: { cwd: turnCwd } }] : []),
       { type: "event_msg", payload: { type: "user_message", message: "Fire the clay." } },
       {
         type: "response_item",
@@ -100,6 +101,56 @@ test("metadata2 Copilot uses the session repository for a missing folder", async
     [
       ["typed", "oven"],
       ["said", "oven"],
+    ],
+  );
+});
+
+test("metadataFolders limits repository fallback to the missing folder named by each context", async (t) => {
+  const f = await logs(t);
+  const other = join(f.home, "kettle");
+  await f.copilot("moves", [
+    ["user.message", typed],
+    ["session.context_changed", { cwd: other }],
+    ["assistant.message", { content: "Moved." }],
+    ["session.context_changed", { cwd: f.home, repository: "kiln/Oven" }],
+    ["user.message", typed],
+    ["session.resume", { context: { cwd: other, repository: "kiln/Kettle" } }],
+    ["user.message", typed],
+    ["assistant.message", { content: "Resumed." }],
+    ["session.context_changed", { cwd: join(f.home, "pot"), repository: "kiln/Pot" }],
+    ["assistant.message", { content: "Moved again." }],
+  ]);
+  const home = join(f.home, "home");
+  execFileSync("git", ["init", "-q", home]);
+  execFileSync("git", ["-C", home, "remote", "add", "origin", remote]);
+  const previous = process.env.HOME;
+  t.after(() => {
+    if (previous === undefined) delete process.env.HOME;
+    else process.env.HOME = previous;
+  });
+  process.env.HOME = home;
+  await f.codex("existing", "cli", home, { repository_url: remote });
+  await f.codex("moved", "cli", undefined, { repository_url: remote }, other);
+  const codex = await codexEntries([f.sessions], options);
+  const copilot = await copilotEntries([f.state], options);
+  assert.deepEqual(
+    codex.map((e) => [e.session, e.kind, e.project]),
+    [
+      ["existing", "typed", undefined],
+      ["existing", "said", undefined],
+      ["moved", "typed", undefined],
+      ["moved", "said", undefined],
+    ],
+  );
+  assert.deepEqual(
+    copilot.map((e) => [e.kind, e.project]),
+    [
+      ["typed", "oven"],
+      ["said", undefined],
+      ["typed", undefined],
+      ["typed", "kettle"],
+      ["said", "kettle"],
+      ["said", "pot"],
     ],
   );
 });

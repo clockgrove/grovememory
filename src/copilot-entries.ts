@@ -45,15 +45,18 @@ export async function copilotEntries(folders: string[], options: Options = {}) {
         const runId = `copilot-run-${session}-${call}`;
         if (type === "tool.execution_start") {
           if (call && typeof data.toolName === "string" && data.toolName)
-            history.add({
-              ...source,
-              id: runId,
-              project: await project(),
-              kind: "run",
-              name: data.toolName,
-              input: data.arguments,
-              running: true,
-            });
+            history.add(
+              {
+                ...source,
+                id: runId,
+                project: await project(),
+                kind: "run",
+                name: data.toolName,
+                input: data.arguments,
+                running: true,
+              },
+              row,
+            );
           return;
         }
         if (type === "tool.execution_complete") {
@@ -87,13 +90,16 @@ export async function copilotEntries(folders: string[], options: Options = {}) {
           }
         }
         const kind = type === "assistant.message" ? "said" : "message";
-        history.add({
-          ...source,
-          id: `copilot-${kind}-${id}`,
-          project: await project(),
-          kind,
-          text,
-        });
+        history.add(
+          {
+            ...source,
+            id: `copilot-${kind}-${id}`,
+            project: await project(),
+            kind,
+            text,
+          },
+          row,
+        );
       }
       return {
         path,
