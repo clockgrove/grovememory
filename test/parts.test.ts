@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { parseAllDocuments } from "yaml";
 import pkg from "../package.json" with { type: "json" };
 
 test("private npm projects match the checkout and pin every tarball by integrity", async () => {
+  // pnpm can put its own package manager lock before the workspace lock.
+  const workspace = parseAllDocuments(await readFile("pnpm-lock.yaml", "utf8"))
+    .find((doc) => doc.has("importers"));
+  assert.ok(workspace);
+  const checkout = workspace.toJS().packages;
   const { devDependencies: dev } = pkg;
   const decisions = {
     ...pkg.dependencies,
@@ -18,6 +24,9 @@ test("private npm projects match the checkout and pin every tarball by integrity
     assert.deepEqual(packages[""].dependencies, dependencies);
     for (const path of Object.keys(packages)) {
       if (!path) continue;
+      const name = path.split("node_modules/").at(-1);
+      const key = name + "@" + packages[path].version;
+      assert.equal(checkout[key]?.resolution.integrity, packages[path].integrity, part + ": " + key);
       assert.match(packages[path].resolved, /^https:\/\/registry\.npmjs\.org\//);
       assert.match(packages[path].integrity, /^sha512-/);
     }
