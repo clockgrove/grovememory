@@ -2,9 +2,10 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
+import { localRecord, recordPathError } from "./local-settings.ts";
 import { VERSION } from "./version.ts";
 
 const commands = {
@@ -78,12 +79,15 @@ export async function main([name, ...args]: string[], platform: NodeJS.Platform)
       const { runConnect } = await import("./connect.ts");
       await runConnect(args);
     } else {
-      if (name === "past-page" && env.GROVEMEMORY_DIR === undefined) {
-        const path = join(env.GROVEMEMORY_CONFIG_DIR, "record-dir");
-        if (existsSync(path))
-          env.GROVEMEMORY_DIR = (await readFile(path, "utf8")).trim() || join(home, "record");
-      }
-      env.GROVEMEMORY_DIR ??= join(home, "record");
+      if (name === "past-page") {
+        const { record } = await localRecord(env.GROVEMEMORY_CONFIG_DIR, home);
+        if (!record) {
+          console.error(recordPathError);
+          process.exitCode = 1;
+          return;
+        }
+        env.GROVEMEMORY_DIR = record;
+      } else env.GROVEMEMORY_DIR ??= join(home, "record");
       env.GROVEMEMORY_INDEX_DIR ??= join(home, "index");
       if (name === "hook" || name === "holding")
         await mkdir(env.GROVEMEMORY_DIR, { recursive: true, mode: 0o700 });

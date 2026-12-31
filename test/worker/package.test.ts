@@ -85,6 +85,7 @@ test("install the packed command and run the memory without a checkout", async (
     "holding",
     "hook",
     "index-log",
+    "past-page",
     "redact-again",
     "reread",
     "service",

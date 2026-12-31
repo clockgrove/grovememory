@@ -36,7 +36,7 @@ The [installed CLI](../README.md#quick-start) defaults to `~/.grovememory`. To m
 | `not-mine` | One message opening per line to [leave a script’s notes out](reading.md#leaving-a-scripts-notes-out) |
 | `off` | The global pause follows the server switch. The hook goes quiet and decision reading pauses. The feeder still screens and saves messages |
 | `origins/` | Ancestor ids for copies with logs, used to inherit connection settings |
-| `record-dir` | Full path of the local record for connected sessions |
+| `record-dir` | Full path of the local record for connected sessions and `grovememory past-page` |
 | `remove.txt` | Words and phrases that are always removed, in any case |
 | `server` | Server origin for connected sessions, written by `grovememory deploy` |
 | `server-key` | The key for the server, when it is not in `GROVEMEMORY_SERVER_KEY` |
