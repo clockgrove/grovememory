@@ -1,12 +1,10 @@
 /** Compare complete search and session responses over the same scanned history. */
 import assert from "node:assert/strict";
-import { servePast } from "../src/past-page.ts";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connect } from "../src/connect.ts";
 import { scanHistory } from "../src/history-store.ts";
-
+import { servePast } from "../src/past-page.ts";
 import { Ready } from "../src/ready.ts";
 import { MemoryRecord } from "../src/record.ts";
 import { LocalFolder } from "../src/storage.ts";
@@ -19,7 +17,6 @@ try {
   const logs = join(root, "projects");
   const record = join(root, "record");
   for (const path of [settings, join(logs, "pots"), record]) await mkdir(path, { recursive: true });
-  await connect(settings, "kiln", true);
   await writeFile(
     join(logs, "pots/kiln.jsonl"),
     JSON.stringify({

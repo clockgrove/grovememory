@@ -9,16 +9,19 @@ import { text } from "node:stream/consumers";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
 import { historyFile, scanHistory } from "../../src/history-store.ts";
+import { servePast } from "../../src/past-page.ts";
+import { clock, past } from "../../src/past.ts";
 import { openRecord } from "../../src/open.ts";
 import { day, does, said } from "../helpers/items.ts";
 import { testRedactor } from "../helpers/redactor.ts";
 import { home } from "../helpers/setup.ts";
 
 async function fits(page: Page) {
+  assert.equal(await page.locator("script").count(), 0);
   assert.equal(await page.locator("html").evaluate((element) => element.scrollWidth), 390);
   assert.deepEqual(
     await page
-      .locator("input,select,button,article,.passage")
+      .locator("input,select,button,article,.passage,.answer,.follow,small")
       .evaluateAll((nodes) =>
         nodes
           .filter((n) => n.scrollWidth > n.clientWidth + 1 || n.getBoundingClientRect().right > 390)
@@ -127,7 +130,7 @@ test("past-page searches, filters and reads marked private history on a phone wi
   assert.match(await page.innerText("main"), /still being filled. 2 logs left/);
   assert.match(await page.innerText("main"), /history service is not running/);
   assert.deepEqual(await page.locator("h2").allTextContents(), [
-    "Person typed (newest last)",
+    "Person typed (newest first)",
     "Agents said",
     "Agents ran",
   ]);
@@ -174,4 +177,98 @@ test("past-page searches, filters and reads marked private history on a phone wi
   await fits(page);
   assert.deepEqual(outside, []);
   assert.deepEqual(requests, []);
+});
+
+test("the page puts newest replies first and dims only their context in both views", async (t) => {
+  const { logs, settings, env } = await home(t);
+  const record = env.GROVEMEMORY_DIR;
+  await mkdir(join(logs, "pots"));
+  await mkdir(settings, { recursive: true });
+  const title = "Glaze samples";
+  const older = "Label the glaze samples by firing date.";
+  const latest = "Keep the blue glaze for the breakfast bowls.";
+  const question =
+    "The cobalt batch came out glossy.\nThe second batch has a satin finish.\nBoth survived the hot wash.\nWhich should we keep?";
+  const rows = [older, question, latest].map((text, i) => ({
+    uuid: "u" + i,
+    sessionId: "kiln",
+    timestamp: day(i + 1),
+    origin: { kind: "human" },
+    type: i === 1 ? "assistant" : "user",
+    message: { content: i === 1 ? [{ type: "text", text }] : text },
+  }));
+  await writeFile(
+    join(logs, "pots/kiln.jsonl"),
+    [{ type: "custom-title", sessionId: "kiln", customTitle: title }, ...rows]
+      .map((row) => JSON.stringify(row) + "\n")
+      .join(""),
+  );
+  await scanHistory({ roots: [logs], settings, record, projects: { kiln: "pots" }, readers: 1 });
+  const local = clock("UTC");
+  const options = { ...env, GROVEMEMORY_TIME_ZONE: "UTC" };
+  const { server, url } = await servePast(options);
+  t.after(() => {
+    server.close();
+  });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 840 } });
+  const page = await context.newPage();
+  await page.goto(url);
+  await page.getByRole("searchbox").fill(title);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const labels = ["Newest typed in matching sessions", "Person typed"];
+  const tool = (await past("past_find", { query: title }, options)).content[0]!.text;
+  for (const [i, label] of labels.entries()) {
+    const section = page.locator("section").nth(i);
+    assert.equal(await section.locator("h2").textContent(), label + " (newest first)");
+    assert.deepEqual(await section.locator(".passage").allTextContents(), [latest, older]);
+    assert.ok(
+      tool.includes(
+        [
+          label + " (newest last)",
+          `#1 ${local(day(1))} claude-code "${title}" · person · typed`,
+          older,
+          `#3 ${local(day(3))} claude-code "${title}" · person · typed`,
+          `Answering ${local(day(2))}: ${question}`,
+          latest,
+        ].join("\n"),
+      ),
+      tool,
+    );
+  }
+  const opened = context.waitForEvent("page");
+  await page.locator(".hit").first().click();
+  const session = await opened;
+  for (const view of [page, session]) {
+    const hit = view.locator(view === page ? ".hit" : "#selected").first();
+    assert.equal(
+      await hit.locator("small").textContent(),
+      `${local(day(3))} · ${title} · claude-code · You · pots · #3`,
+    );
+    assert.equal(
+      await hit.locator(".answer").textContent(),
+      `Answering ${local(day(2))}: ${question}`,
+    );
+    assert.equal(await hit.locator(".answer + .passage").textContent(), latest);
+    await fits(view);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await view.emulateMedia({ colorScheme });
+      const colors = await hit.evaluate((el) => {
+        const style = el.ownerDocument.defaultView.getComputedStyle;
+        const answer = el.querySelector(".answer");
+        const message = el.querySelector(".passage");
+        return [
+          style(answer).color,
+          style(message).color,
+          style(el.querySelector("small")).color,
+          style(el).color,
+          Math.round(answer.clientHeight / parseFloat(style(answer).lineHeight)),
+          answer.getBoundingClientRect().bottom <= message.getBoundingClientRect().top,
+        ];
+      });
+      assert.deepEqual(colors, [colors[2], colors[3], colors[2], colors[3], 3, true]);
+      assert.notEqual(colors[0], colors[1]);
+    }
+  }
 });

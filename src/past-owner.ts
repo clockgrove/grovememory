@@ -7,13 +7,15 @@ import { Ready } from "./ready.ts";
 import { find } from "./past-find.ts";
 import { pastMarks } from "./past-marks.ts";
 import { pastInputs } from "./past-tools.ts";
-import { clock, entryHeader, entryText, filters, historyStatus } from "./past.ts";
+import { clock, entryParts, filters, historyStatus } from "./past.ts";
 
 export interface OwnerEntry {
   number: number;
   header: string;
   marks: string[];
+  answer?: string;
   text: string;
+  follow?: string;
 }
 export interface OwnerHistory {
   notes: string[];
@@ -46,12 +48,25 @@ export async function ownerHistory(
   const items = await new Ready(record).past(openRecord(env));
   const marks = pastMarks(db, items.marks, undefined, local);
   type Row = Record<string, SQLOutputValue>;
-  function entry(row: Row, text: string): OwnerEntry {
+  function entry(row: Row, parts: Pick<OwnerEntry, "answer" | "text" | "follow">): OwnerEntry {
+    const source = row.title || String(row.session).slice(0, 12);
+    const who = row.helper
+      ? "helper " + row.helper
+      : row.unattended
+        ? "unattended run"
+        : row.kind === "typed"
+          ? "You"
+          : row.kind === "run"
+            ? "Agent ran"
+            : "Agent";
+
     return {
       number: Number(row.rowid),
-      header: entryHeader(row, local),
+      header: [local(String(row.at)), source, row.harness, who, row.project, "#" + row.rowid]
+        .filter(Boolean)
+        .join(" · "),
       marks: marks.get(String(row.id)) ?? [],
-      text,
+      ...parts,
     };
   }
   if (form.has("entry")) {
@@ -70,7 +85,7 @@ export async function ownerHistory(
     const previous = side(true, 5),
       next = side(false, 12);
     const entries = [...previous.rows.reverse(), center, ...next.rows].map((row) =>
-      entry(row, entryText(row, local)),
+      entry(row, entryParts(row, local)),
     );
     return { notes, session: { entries, selected, earlier: previous.more, later: next.more } };
   }
@@ -82,6 +97,9 @@ export async function ownerHistory(
     marks,
     local,
     omit() {},
-  }).map(({ label, rows }) => ({ label, entries: rows.map((hit) => entry(hit.row, hit.body)) }));
+  }).map(({ label, typed, rows }) => ({
+    label: typed ? label + " (newest first)" : label,
+    entries: (typed ? rows.toReversed() : rows).map((hit) => entry(hit.row, hit.parts)),
+  }));
   return { notes, lists };
 }

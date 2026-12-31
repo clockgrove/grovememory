@@ -9,7 +9,16 @@ interface Context {
   local: (at: string) => string;
   omit: () => void;
 }
+interface Parts {
+  answer: string;
+  text: string;
+  follow: string;
+}
+function joined({ answer, text, follow }: Parts) {
+  return [answer, text, follow].filter(Boolean).join("\n");
+}
 interface Passage {
+  parts: Parts;
   row: Row;
   body: string;
   render: (max: number) => string;
@@ -26,7 +35,7 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
   const query = tokens(args.query!);
   const terms = query.filter((word) => !common.has(word));
   const match = [...new Set(terms.length ? terms : query)].map((word) => `"${word}"`).join(" OR ");
-  const sections: { label: string; rows: Passage[] }[] = [];
+  const sections: { label: string; typed: boolean; rows: Passage[] }[] = [];
   // Count all entries in the window before looking for the first typed one.
   const reply = db.prepare(`SELECT * FROM (
  SELECT n AS rowid,id,at,kind,body FROM items
@@ -89,7 +98,7 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
         : resultHit >= 0
           ? text.length - String(row.result).length + resultHit
           : 0;
-    function render(max: number) {
+    function parts(max: number) {
       const budget = Math.max(0, max - prefix.length - follow.length - 12);
       const answer = answering
         ? prefix +
@@ -104,11 +113,14 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
         run && resultHit < 0 && text.length > room
           ? Math.min(Math.floor(room / 3), result.length)
           : 0;
-      return [answer, cut(text, room - tail, index) + (tail ? text.slice(-tail) : ""), follow]
-        .filter(Boolean)
-        .join("\n");
+      return {
+        answer,
+        text: cut(text, room - tail, index) + (tail ? text.slice(-tail) : ""),
+        follow,
+      };
     }
-    return { row, body: render(Infinity), render };
+    const full = parts(Infinity);
+    return { row, parts: full, body: joined(full), render: (max: number) => joined(parts(max)) };
   }
 
   function list(label: string, hits: Iterable<Row>, limit: number, size: number, typed: boolean) {
@@ -140,7 +152,7 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
     }
     const rows = [...selected.values()];
     if (typed) rows.sort((a, b) => compare(a.row, b.row));
-    sections.push({ label, rows });
+    sections.push({ label, typed, rows });
   }
 
   if (!args.kind || args.kind === "typed") {
@@ -158,11 +170,11 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
  AND rowid IN (SELECT n FROM items WHERE s IN (${named.join(",")}))
  ORDER BY at DESC,rowid DESC`)
         .iterate(...values);
-      list("Newest typed in matching sessions (newest last)", hits, 12, 400, true);
+      list("Newest typed in matching sessions", hits, 12, 400, true);
     }
   }
   for (const [kind, label, condition, count, size] of [
-    ["typed", "Person typed (newest last)", "kind='typed'", 7, 1500],
+    ["typed", "Person typed", "kind='typed'", 7, 1500],
     ["said", "Agents said", "kind IN ('said','message')", 9, 1000],
     ["run", "Agents ran", "kind='run' AND completion IS NOT 'omit'", 6, 1100],
   ] as const) {

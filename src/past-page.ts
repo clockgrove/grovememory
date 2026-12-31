@@ -25,7 +25,11 @@ input,select { display:block; width:100%; font-size:16px; margin-top:3px }
 .search { display:flex; gap:8px; margin-top:18px }
 .search input { margin:0; font-size:18px }
 .filters { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 164px),1fr)); gap:10px; margin:12px 0 }
-.passage { display:block; white-space:pre-wrap }
+.passage,.answer,.follow { display:block; white-space:pre-wrap; line-height:1.45 }
+.passage { color:var(--ink) }
+.answer,.follow { color:var(--mid); font-size:15px }
+.answer { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin-bottom:8px }
+.follow { margin-top:8px }
 .hit { display:block; width:100%; text-align:left; background:var(--card); box-shadow:var(--shadow); border:1px solid var(--line); border-radius:16px; margin:10px 0; padding:15px; overflow-wrap:anywhere }
 button.hit:hover, #selected { border-color:var(--ok) }
 `;
@@ -45,7 +49,13 @@ function search(form: URLSearchParams, zone: string) {
 
 function render({ notes, lists, session }: OwnerHistory, form: URLSearchParams, zone: string) {
   const passage = (entry: OwnerEntry) =>
-    `<small>${escape(entry.header)}</small>${entry.marks.map((mark) => `<strong>${escape(mark)}</strong>`).join("")}<span class="passage">${escape(entry.text)}</span>`;
+    [
+      `<small>${escape(entry.header)}</small>`,
+      ...entry.marks.map((mark) => `<strong>${escape(mark)}</strong>`),
+      entry.answer && `<span class="answer">${escape(entry.answer)}</span>`,
+      `<span class="passage">${escape(entry.text)}</span>`,
+      entry.follow && `<span class="follow">${escape(entry.follow)}</span>`,
+    ].join("");
   const move = (label: string, n?: number) =>
     n ? `<button class="action" name="entry" value="${n}">${label}</button>` : "";
   let content = "";
