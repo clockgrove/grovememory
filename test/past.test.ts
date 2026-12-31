@@ -27,7 +27,7 @@ const row = (n: number, content: unknown, type = "user") => ({
 });
 const agent = (n: number, text: string) => row(n, [{ type: "text", text }], "assistant");
 const names = ["past_find", "past_grep", "past_read", "past_typed"] as const;
-async function setup(t: TestContext) {
+async function setup(t: TestContext, ...extra: object[]) {
   const root = await mkdtemp(join(tmpdir(), "past-"));
   t.after(async () => {
     await chmod(dirname(historyFile(record)), 0o700).catch(() => {});
@@ -60,6 +60,7 @@ async function setup(t: TestContext) {
     agent(5, "blue waiting"),
     row(7, [{ type: "tool_result", tool_use_id: "mix", content: "finished batch" }]),
     row(8, "last piece"),
+    ...extra,
   );
   await write(join(roots[0]!, "pots/kiln/subagents/agent-a.jsonl"), {
     ...agent(9, "clay helper"),
@@ -151,6 +152,21 @@ test("past 3 typed chronologically across sessions and within one", async (t) =>
   const one = await call("past_typed", { session: "kiln" });
   assert.match(one, /blue permit[\s\S]*blue glaze[\s\S]*last piece/);
   assert.doesNotMatch(one, /fern leaf|reed stem/);
+});
+
+test("past 4 keeps parallel calls until a later message", async (t) => {
+  const calls = ["sift", "weigh"].map((command) => ({
+    type: "tool_use",
+    name: "Bash",
+    input: { command },
+    id: command,
+  }));
+  const { call } = await setup(t, row(11, calls, "assistant"), agent(12, "batch ready"));
+  const snapshot = await call("past_read", { at: day(11) });
+  assert.match(snapshot, /sift\nNo result recorded[\s\S]*weigh\nNo result recorded/);
+  const later = await call("past_read", { at: day(12) });
+  assert.match(later, /batch ready/);
+  assert.doesNotMatch(later, /sift|weigh/);
 });
 
 test("past 4 around a number, from a moment and outstanding calls", async (t) => {

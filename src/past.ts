@@ -289,15 +289,16 @@ async function lookup(
       "At moment",
       db
         .prepare(`WITH activity AS (
-      SELECT rowid AS n, at, sessionKey, harness,
+      SELECT rowid AS n, at, sessionKey, harness, kind, durationMs,
         kind='run' AND durationMs IS NOT NULL AND unixepoch(at,'subsec')*1000+durationMs>? AS running
       FROM entries WHERE ${where} AND at<=?
     ), ranked AS (
       SELECT n, running, row_number() OVER recent AS position,
+        durationMs IS NULL AND count(*) FILTER (WHERE kind<>'run') OVER recent=0 AS pending,
         first_value(at) OVER recent AS latest, max(running) OVER (PARTITION BY sessionKey,harness) AS active
       FROM activity WINDOW recent AS (PARTITION BY sessionKey,harness ORDER BY at DESC,n DESC)
     ) SELECT e.* FROM ranked r JOIN entries e ON e.rowid=r.n
-      WHERE r.position=1 OR r.running
+      WHERE r.position=1 OR r.running OR r.pending
       ORDER BY r.active DESC,r.latest DESC,e.sessionKey,e.harness,e.at,e.rowid`)
         .iterate(Date.parse(at), ...values, at),
     );
