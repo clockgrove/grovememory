@@ -120,11 +120,11 @@ test("past 1 independent lists and title matches", async (t) => {
   assert.match(text, /Agents ran\n#.*"Porcelain wheel" · agent.*\n> Bash\n> command\n> blue mix/);
   assert.match(
     await call("past_find", { query: "glaze" }),
-    /Answering .*:\n> blue question\?\n> blue glaze/,
+    /Answering .*:\n> blue question\?\nTyped:\n> blue glaze/,
   );
   assert.match(
     await call("past_find", { query: "about PORCELAIN wheel please" }),
-    /Newest typed in matching sessions \(newest last\)[\s\S]*Answering .*:\n> blue waiting\n> last piece/,
+    /Newest typed in matching sessions \(newest last\)[\s\S]*Answering .*:\n> blue waiting\nTyped:\n> last piece/,
   );
 });
 

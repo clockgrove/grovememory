@@ -8,16 +8,18 @@
 [![Node](https://img.shields.io/node/v/@clockgrove/grovememory)](https://www.npmjs.com/package/@clockgrove/grovememory)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**One memory of what you decided, shared by all your coding agents.**
+**One memory of what you said, did and decided, shared by all your coding agents.**
 
-You tell one session to hold the release. An hour later another one is about to publish, and it already knows. GroveMemory picks up decisions from what you type, notices when you change your mind, and tells your other sessions.
+You tell one session to hold the release. An hour later another one is about to publish, and it already knows. GroveMemory picks up decisions from what you type, notices when you change your mind, and tells your other sessions. And any agent can look up what happened in any past session, whichever agent it was in.
 
 - **Nothing to write down.** It learns from the conversations you already have in Claude Code, Codex and GitHub Copilot CLI.
 - **It knows what holds now.** A new decision replaces the old one. Ask what the rule was last week, and it can still tell you.
-- **Every answer has a source.** Each decision keeps your exact words, when you said them and where.
-- **It's yours.** The memory is a folder of Markdown files on your computer.
+- **It finds what was said and done.** Your words, what agents answered, the commands they ran and what came back. This part is free and never leaves your computer.
+- **Every answer has a source.** You get the exact words, when they were said and where.
 
 ## See it work
+
+### It knows what you decided
 
 In one session, you type:
 
@@ -33,6 +35,29 @@ Can we ship 2.0 today?
 
 That agent already has the hold, in your words. It can tell you what is in the way, and ask whether you have checked the prices. Say "prices are fine, go ahead" in either one, and the hold is over for all of them.
 
+### It remembers how you did it
+
+You fixed something in Codex three weeks ago. Today, in Claude Code, you ask:
+
+```text
+How did we get the image upload working again?
+```
+
+The agent searches your past sessions and finds what you wrote, the explanation and the command that fixed it:
+
+```text
+#2 Mar 11, 4:20 PM codex "Upload fails" · agent · said
+> The media tables were still in the old form. The migration fixed it.
+#1 Mar 11, 4:20 PM codex "Upload fails" · agent · run
+> exec_command
+> cmd
+> npm run migrate -- --only media
+Finished (4000 ms)
+> 3 tables changed
+```
+
+If you have changed your mind since, the old message says so.
+
 ## Quick start
 
 You need [Node.js](https://nodejs.org/) 26 on macOS or Linux, Git and at least one of the agents below. [Full requirements](docs/install.md)
@@ -42,9 +67,18 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-The global package includes everything for offline search. Choose **search only** for free, local search of past sessions. You can also run `grovememory setup --search-only` without a terminal. Both modes add hooks and start a background service.
+Setup asks which of the two you want. You can add decisions later by running it again.
 
-For **search with decisions**, sign in with the [GitHub CLI](https://cli.github.com/) and have a funded Vercel AI Gateway or OpenRouter key ready. Setup first fetches GroveIndex and its dependencies (about 1 GB on disk). It asks for your key, how far back to read and the most it may spend in a day. Then it downloads the search models. You can turn decisions on later by running `grovememory setup` again. For Codex, it offers to [allow session tools outside the sandbox](docs/hook.md) without asking each time. The default is no. `grovememory uninstall` removes the hooks, service and optional rule.
+| | Search only | Search with decisions |
+| --- | --- | --- |
+| Agents can look up past sessions | Yes | Yes |
+| Agents know what you decided, and what changed | No | Yes |
+| Cost | Free | About $4 for every 1,000 messages you type, up to your daily limit |
+| Needs | Nothing else | A [Vercel AI Gateway](https://vercel.com/ai-gateway) or [OpenRouter](https://openrouter.ai/) key and the [GitHub CLI](https://cli.github.com/) |
+| Leaves your computer | Nothing | Your messages, after known secrets are removed |
+| Disk space | 60 MB and the history | About 1.6 GB more |
+
+`grovememory uninstall` removes it again.
 
 Quit and reopen any agent that was open during setup. Then connect the sessions that should share the memory:
 
@@ -62,8 +96,9 @@ For search only, ask the session to find a phrase from an earlier conversation w
 1. **It reads** what you type to your agents, and takes out known secrets and names on the way.
 2. **It finds decisions**, links each to your words, and looks for later ones that change it. Merged pull requests and closed issues in your repositories count as evidence too.
 3. **It tells** each connected session what holds when it starts, and what is new as you work.
+4. **It keeps past sessions searchable**, on your computer, also after your agent has deleted its own logs.
 
-An agent can add a note, but it can't change a decision.
+An agent can add a note, but it can't change a decision. What you allow in one session doesn't become a permission in another.
 
 ## How well it remembers
 
@@ -81,8 +116,9 @@ GroveMemory used a sixth of the full conversation's text. It isn't first in ever
 ## What to know first
 
 - **It reads every project.** Your agents' logs on this computer are read for all projects. Connecting a session decides who is told, not what is read.
-- **With decisions on, hosted models see your messages**, after known secrets are removed. They are paid for with your gateway key, not with your agent's subscription. Search runs on your computer. A private detail can slip through. [What leaves your computer](docs/privacy.md)
-- **It costs about $4 for every 1,000 messages you type.** You set a daily limit, and reading stops there. [Costs](docs/costs.md)
+- **With decisions on, hosted models see your messages**, after known secrets are removed. They are paid for with your gateway key, not with your agent's subscription. A private detail can slip through. [What leaves your computer](docs/privacy.md)
+- **Past sessions stay until you remove them**, longer than your agent's own logs. You can [remove](docs/privacy.md#local-session-history) a message, a session, a project or everything before a day.
+- **Decisions cost about $4 for every 1,000 messages you type.** You set a daily limit, and reading stops there. [Costs](docs/costs.md)
 - **It can be wrong.** A model can miss a decision or keep an old one, so check the source before something you can't undo. [Correct a decision](docs/corrections.md)
 
 ## When to use something else
@@ -91,7 +127,7 @@ GroveMemory used a sixth of the full conversation's text. It isn't first in ever
 - **Memory for the users of your own app** is what [Mem0](https://github.com/mem0ai/mem0), [Hindsight](https://github.com/vectorize-io/hindsight) and [Supermemory](https://github.com/supermemoryai/supermemory) are made for.
 - **What an agent learned about your code** is what your agent's own memory keeps.
 
-GroveMemory is for what *you* decided, across all your sessions, and for knowing when it stopped being true.
+GroveMemory is for what *you* decided and did, across all your sessions and agents, and for knowing when it stopped being true.
 
 ## Add the web app
 
@@ -110,6 +146,8 @@ You install it separately, in your own Cloudflare account. The first `grovememor
 | Install, update or remove it | [Install](docs/install.md) |
 | Connect sessions and choose what they hear | [Telling a session](docs/hook.md) |
 | Ask from an agent or an MCP client | [Tools](docs/tools.md) |
+| Let agents look up past sessions | [Past sessions](docs/tools.md#past-sessions) |
+| Search them yourself in a browser | [The search page](docs/page.md#past-sessions-on-this-computer) |
 | Correct a decision | [Corrections](docs/corrections.md) |
 | See what leaves your computer | [Privacy](docs/privacy.md) |
 | See what it costs | [Costs](docs/costs.md) |

@@ -26,6 +26,13 @@ Run `grovememory session statement_history '{"id":"decision-id"}'` for that one 
 
 The first look only sets a starting point. To test, have the person type a message in another session, then look for `told` after this session's next prompt.
 
+## Past session not found
+
+1. Run `grovememory service status`. If the service is stopped, entries since then are missing. While it fills the store for the first time, each answer says how far it is, the newest sessions first.
+2. Try `past_grep` with a word that must be in it. `past_find` ranks and shows only the best matches.
+3. Ask the person whether the session, its project or everything before a day was removed or left out. Removed history isn't read in again.
+4. A message that gives a permission to another session, or was typed there a moment ago, is left out for this one.
+
 ## Too expensive
 
 1. Add up `dream_step` by UTC day and `step`: `sessions` and `corrections` are judging, the others are reading. Add up `hook_charge` for prompt lookups. Cloudflare's bill is not in the events.

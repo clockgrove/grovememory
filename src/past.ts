@@ -10,7 +10,7 @@ import { audience } from "./permissions.ts";
 import { find } from "./past-find.ts";
 import { snapshot } from "./past-moment.ts";
 import { grep, GrepWorkers, historyChanged, type Filter } from "./past-grep.ts";
-import { passage, quote } from "./past-quote.ts";
+import { passage, quote, typedLabel } from "./past-quote.ts";
 import { pastMarks } from "./past-marks.ts";
 import { pastInputs, type PastName, type PastArgs } from "./past-tools.ts";
 
@@ -362,7 +362,7 @@ async function lookup(
       return (
         text.render(start, next) +
         gap +
-        (alone ? "" : "\n" + text.render(text.length - (next - start))) +
+        (alone ? "" : "\n" + text.render(text.length - (next - start), undefined, next)) +
         "\nUse past_read " +
         JSON.stringify({ entry: row.rowid, start: next }) +
         " for more."
@@ -456,7 +456,7 @@ async function lookup(
             ? answering(row, local).trimEnd() +
               "\n" +
               quote((tail.length > n ? gap : "") + tail.slice(-n)) +
-              "\n"
+              `\n${typedLabel}\n`
             : "";
         return reply + quote(text.length > size ? text.slice(0, size) + gap : text);
       });

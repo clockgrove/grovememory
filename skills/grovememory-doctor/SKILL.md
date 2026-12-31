@@ -14,6 +14,7 @@ license: MIT
 | Forgot a decision | Was it captured, judged and delivered? The first step that is missing is the fault |
 | Gave a wrong answer | Was it replaced, in another project, or only a session's note? |
 | Sends nothing | Is the session connected, the service running and the hook called? |
+| Cannot find a past session | Is the service running, has it read that log, or was the history removed? |
 | Costs too much | Which of reading, judging and prompt lookups grew? |
 
 3. Report the step that failed, the evidence and the smallest repair. After the repair, check that it works.

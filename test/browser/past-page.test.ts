@@ -272,6 +272,7 @@ test("the page puts newest replies first and dims only their context in both vie
           `#3 ${local(day(3))} claude-code "${title}" · person · typed`,
           `Answering ${local(day(2))}:`,
           quoted(question),
+          "Typed:",
           quoted(latest),
         ].join("\n"),
       ),

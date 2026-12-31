@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import { passage as quotedPassage, quote } from "./past-quote.ts";
+import { passage as quotedPassage, quote, typedLabel } from "./past-quote.ts";
 import type { Filter } from "./past-grep.ts";
 import { visibleRanks } from "./past-rank.ts";
 import type { PastArgs } from "./past-tools.ts";
@@ -117,7 +117,7 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
       output,
     );
     function parts(max: number, tool = false) {
-      const budget = Math.max(0, max - prefix.length - follow.length - 12);
+      const budget = Math.max(0, max - prefix.length - follow.length - 20);
       const answer = answering
         ? prefix +
           cut(
@@ -126,7 +126,7 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
             answerHit < 0 ? answering.length : answerHit,
           )
         : "";
-      const room = Math.min(size, Math.max(0, max - answer.length - follow.length - 8));
+      const room = Math.min(size, Math.max(0, max - answer.length - follow.length - 16));
       const tail =
         run && resultHit < 0 && text.length > room
           ? Math.min(Math.floor(room / 3), result.length)
@@ -135,7 +135,9 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
         const width = room - tail;
         const start = startOf(text, width, index);
         return {
-          answer: answer ? prefix.trimEnd() + "\n" + quote(answer.slice(prefix.length)) : "",
+          answer: answer
+            ? [prefix.trimEnd(), quote(answer.slice(prefix.length)), typedLabel].join("\n")
+            : "",
           text:
             (start ? "[…]\n" : "") +
             quoted.render(start, start + width) +
