@@ -191,7 +191,7 @@ function answering(row: Row, local: (at: string) => string) {
     : "";
 }
 
-export function entryText(row: Row, local: (at: string) => string, at?: string) {
+export function entryParts(row: Row, local: (at: string) => string, at?: string) {
   const finish = Date.parse(String(row.at)) + Number(row.durationMs);
   const status =
     row.kind !== "run"
@@ -201,9 +201,10 @@ export function entryText(row: Row, local: (at: string) => string, at?: string) 
         : at && finish > Date.parse(at)
           ? "Still running until " + local(new Date(finish).toISOString())
           : `${row.failed ? "Failed" : "Finished"} (${row.durationMs} ms) ${row.result ?? ""}`;
-  return [row.answering && answering(row, local) + row.answering, row.name, row.body, status]
-    .filter(Boolean)
-    .join("\n");
+  return {
+    answer: row.answering ? answering(row, local) + row.answering : undefined,
+    text: [row.name, row.body, status].filter(Boolean).join("\n"),
+  };
 }
 
 async function lookup(
@@ -241,7 +242,8 @@ async function lookup(
     !!args.entry && (args.start !== undefined || (args.before === 0 && args.after === 0));
   function read(row: Row, snapshot = false) {
     const start = args.entry === row.rowid ? (args.start ?? 0) : 0;
-    const text = entryText(row, local, snapshot ? at : undefined).slice(start);
+    const parts = entryParts(row, local, snapshot ? at : undefined);
+    const text = [parts.answer, parts.text].filter(Boolean).join("\n").slice(start);
     entry(row, (max) => {
       const size = alone ? max : Math.min(max, snapshot ? 500 : row.kind === "run" ? 1800 : 2500);
       if (text.length <= size) return text;
@@ -282,7 +284,7 @@ async function lookup(
         omitted = true;
       },
     })) {
-      lines.push(section.label);
+      lines.push(section.typed ? section.label + " (newest last)" : section.label);
       if (!section.rows.length) lines.push("No entries.");
       for (const hit of section.rows)
         entry(hit.row, (max) => (hit.body.length <= max ? hit.body : hit.render(max)));
