@@ -42,9 +42,9 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-Choose **search only** for free, local search of past sessions. You can also run `grovememory setup --search-only` without a terminal. Both modes add hooks and start a background service.
+The global package includes everything for offline search. Choose **search only** for free, local search of past sessions. You can also run `grovememory setup --search-only` without a terminal. Both modes add hooks and start a background service.
 
-For **search with decisions**, sign in with the [GitHub CLI](https://cli.github.com/) and have a funded Vercel AI Gateway or OpenRouter key ready. Setup asks for your key, how far back to read and the most it may spend in a day. Then it downloads the search models. You can turn decisions on later by running `grovememory setup` again. For Codex, it offers to [allow session tools outside the sandbox](docs/hook.md) without asking each time. The default is no. `grovememory uninstall` removes the hooks, service and optional rule.
+For **search with decisions**, sign in with the [GitHub CLI](https://cli.github.com/) and have a funded Vercel AI Gateway or OpenRouter key ready. Setup first fetches GroveIndex and its dependencies (about 1 GB on disk). It asks for your key, how far back to read and the most it may spend in a day. Then it downloads the search models. You can turn decisions on later by running `grovememory setup` again. For Codex, it offers to [allow session tools outside the sandbox](docs/hook.md) without asking each time. The default is no. `grovememory uninstall` removes the hooks, service and optional rule.
 
 Quit and reopen any agent that was open during setup. Then connect the sessions that should share the memory:
 
@@ -101,7 +101,7 @@ GroveMemory needs no server. If you also want your memory on your phone, there i
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/clockgrove/grovememory/main/docs/img/decisions-dark.png"><img src="https://raw.githubusercontent.com/clockgrove/grovememory/main/docs/img/decisions-light.png" width="250" alt="Decisions lists what is in force, with project and date"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/clockgrove/grovememory/main/docs/img/score-dark.png"><img src="https://raw.githubusercontent.com/clockgrove/grovememory/main/docs/img/score-light.png" width="250" alt="Score shows 77 out of 100 and the four parts that make it up"></picture>
 
-You install it separately, in your own Cloudflare account. [The web app](docs/web-app.md) covers what it does, what it costs and how to set it up.
+You install it separately, in your own Cloudflare account. The first `grovememory deploy` for each release fetches the deployment tools (about 1.3 GB on disk). [The web app](docs/web-app.md) covers what it does, what it costs and how to set it up.
 
 ## Documentation
 

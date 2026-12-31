@@ -9,7 +9,7 @@ compatibility: Node.js 26 or later, on macOS or Linux
 
 | To | Run |
 | --- | --- |
-| Install or update | `npm install -g @clockgrove/grovememory`, then have the person run `grovememory setup` in their terminal |
+| Install or update | `npm install -g @clockgrove/grovememory`, then have the person run `grovememory setup` in their terminal. Search works offline. Decisions and deployment fetch their own packages when chosen |
 | Search only | Have the person choose `search` or use `grovememory setup --search-only`. No model key or GitHub sign-in is needed. |
 | Check | `grovememory setup --check` |
 | Connect this session | `grovememory connect on` |
