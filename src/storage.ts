@@ -105,8 +105,8 @@ export class LocalFolder implements Storage {
   }
 
   stamp(path: string) {
-    const file = lstatSync(join(this.#root, path), { throwIfNoEntry: false });
-    if (file?.isFile()) return JSON.stringify([path, file.dev, file.ino, file.size, file.ctimeMs]);
+    const file = lstatSync(`${this.#root}/${path}`, { throwIfNoEntry: false });
+    if (file?.isFile()) return `${path}:${file.dev}:${file.ino}:${file.size}:${file.ctimeMs}\n`;
     return undefined;
   }
 
