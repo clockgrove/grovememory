@@ -328,6 +328,8 @@ export interface Scan extends Pick<LogOptions, "projects" | "withoutTerminal"> {
   record: string;
   settings: string;
   roots: string[];
+  /** Actual import boundary of this feeder, including manual starts. */
+  decisionsSince?: string | false;
   /** How many logs are read at once. */
   readers?: number;
   /** Only the long-lived history service holds the service lock. */
@@ -389,9 +391,11 @@ class Writer {
   readonly #projects = new Map<string, number>();
   readonly #q: Record<string, StatementSync>;
 
-  constructor(record: string, service?: boolean) {
+  constructor(record: string, service?: boolean, decisionsSince?: string | false) {
     const db = (this.db = open(record));
     this.#gate = gate(record, 0);
+    db.exec(`CREATE INDEX IF NOT EXISTS pendingTyped ON items(s,at,id,helper,automated,kind)
+      WHERE kind='typed' AND helper='' AND NOT automated`);
     for (const row of db.prepare("SELECT n,path,stamp,resume,reader FROM logs").all()) {
       this.logs.set(String(row.path), {
         n: Number(row.n),
@@ -458,6 +462,10 @@ class Writer {
         throw error;
       }
     }
+    if (decisionsSince !== undefined)
+      db.prepare("INSERT OR REPLACE INTO meta VALUES('decisionsSince',?)").run(
+        JSON.stringify(decisionsSince),
+      );
   }
 
   /** Starts a transaction, unless a command is waiting for its turn to write. */
@@ -950,7 +958,7 @@ export class HistoryFill {
     this.#passes++;
     this.#arrivals.clear();
     if (!this.#writer && existsSync(historyFile(record)))
-      this.#writer = new Writer(record, this.#scan.service);
+      this.#writer = new Writer(record, this.#scan.service, this.#scan.decisionsSince);
     const listed = performance.now();
     const listing = await this.#candidates(this.#writer, signal, only && [...only]);
     if (!only) this.listMs = performance.now() - listed;
@@ -960,7 +968,11 @@ export class HistoryFill {
     let { links } = listing;
     const { files } = this.#listing;
     if (!found.length && !this.#writer && !existsSync(historyFile(record))) return 0;
-    const writer = (this.#writer ??= new Writer(record, this.#scan.service));
+    const writer = (this.#writer ??= new Writer(
+      record,
+      this.#scan.service,
+      this.#scan.decisionsSince,
+    ));
     let read = 0;
     for (let round = 0; ; round++) {
       const changed = found.filter(({ key, stamp }) => writer.logs.get(key)?.stamp !== stamp);

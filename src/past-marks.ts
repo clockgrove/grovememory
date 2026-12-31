@@ -1,10 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
+import { quote } from "./past-quote.ts";
 import type { Item } from "./items.ts";
 import { deadlineOf, standings, type Standing } from "./view.ts";
 
 function change(
   one: Standing,
-  hidden: ReadonlySet<string> | undefined,
+  hidden: Pick<ReadonlySet<string>, "has"> | undefined,
   local: (at: string) => string,
 ) {
   const { state, by, correction, shown } = one;
@@ -17,7 +18,9 @@ function change(
     return "";
   if (state === "replaced" && by) {
     const at = one.replacedAt ?? by.saidAt;
-    return ` Replaced at ${local(at)} by ${JSON.stringify(by.text)}`;
+    return hidden
+      ? ` Replaced at ${local(at)} by\n${quote(by.text)}`
+      : ` Replaced at ${local(at)} by ${JSON.stringify(by.text)}`;
   }
   if (state === "ended") {
     const at = by?.saidAt ?? correction?.saidAt;
@@ -34,7 +37,7 @@ function change(
 export function pastMarks(
   db: DatabaseSync,
   record: readonly Item[],
-  hidden: ReadonlySet<string> | undefined,
+  hidden: Pick<ReadonlySet<string>, "has"> | undefined,
   local: (at: string) => string,
 ) {
   const marks = new Map<string, string[]>();
@@ -75,7 +78,11 @@ export function pastMarks(
     if (detail === undefined) continue;
     const id = aliases.get(message) ?? message;
     const lines = marks.get(id) ?? [];
-    lines.push(`No longer holds: ${JSON.stringify(text)}${detail}`);
+    lines.push(
+      hidden
+        ? `No longer holds:\n${quote(text)}${detail ? "\n" + detail.trimStart() : ""}`
+        : `No longer holds: ${JSON.stringify(text)}${detail}`,
+    );
     marks.set(id, lines);
   }
   return marks;

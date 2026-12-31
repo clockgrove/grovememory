@@ -7,9 +7,13 @@ export function pastInput(record: readonly Item[]) {
   const { items } = readingsOf(record);
   const scope = permissionScope(items);
 
+  const read = new Set<string>();
+  const sessions = new Set<string>();
   const decisions = new Set<string>();
   const hidden = new Set<string>();
   for (const item of items) {
+    if (item.kind === "message") sessions.add(item.session);
+    if (item.kind === "reading") read.add(item.message);
     if (item.kind === "decision") {
       decisions.add(item.id);
       const grant = scope(item).permission;
@@ -44,6 +48,8 @@ export function pastInput(record: readonly Item[]) {
       .map(({ id, session, saidAt }) => [id, { session, saidAt }]),
   );
   return {
+    read: [...read],
+    sessions: [...sessions],
     copies: items.filter((item) => item.kind === "copy"),
     hidden: [...hidden].map((id) => ({ id, source: sources.get(id) })),
     markSources,

@@ -7,7 +7,7 @@ export function snapshot(
   db: DatabaseSync,
   at: string,
   { where, values }: Filter,
-  hidden: Set<string>,
+  hidden: Pick<ReadonlySet<string>, "has">,
 ) {
   let omitted = false;
   function visible(row: Row) {

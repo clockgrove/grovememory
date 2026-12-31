@@ -103,6 +103,7 @@ export async function feed(options: Options, signal: AbortSignal): Promise<void>
     collectHistory(
       {
         record: options.history,
+        decisionsSince: options.since ?? "",
         settings,
         roots: folders.roots,
         withoutTerminal: options.withoutTerminal,
@@ -232,6 +233,7 @@ if (import.meta.main) {
     await watchHistory(
       {
         record: folder,
+        decisionsSince: false,
         settings,
         roots: liveLogs(positionals).roots,
         withoutTerminal: values["without-terminal"] ?? false,

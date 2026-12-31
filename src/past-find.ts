@@ -1,10 +1,13 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import { passage as quotedPassage, quote } from "./past-quote.ts";
 import type { Filter } from "./past-grep.ts";
+import { visibleRanks } from "./past-rank.ts";
 import type { PastArgs } from "./past-tools.ts";
 
 type Row = Record<string, SQLOutputValue>;
 interface Context {
   hidden: Set<string>;
+  privateTitles?: Pick<ReadonlySet<string>, "has">;
   marks: Pick<ReadonlyMap<string, readonly string[]>, "get">;
   local: (at: string) => string;
   omit: () => void;
@@ -34,7 +37,8 @@ const tokens = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu
 export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter, ctx: Context) {
   const query = tokens(args.query!);
   const terms = query.filter((word) => !common.has(word));
-  const match = [...new Set(terms.length ? terms : query)].map((word) => `"${word}"`).join(" OR ");
+  const distinct = [...new Set(terms.length ? terms : query)];
+  const match = distinct.map((word) => `"${word}"`).join(" OR ");
   const sections: { label: string; typed: boolean; rows: Passage[] }[] = [];
   // Count all entries in the window before looking for the first typed one.
   const reply = db.prepare(`SELECT * FROM (
@@ -43,9 +47,12 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
  ORDER BY at,n LIMIT 30
  ) WHERE kind='typed' ORDER BY at,rowid LIMIT 1`);
 
+  function startOf(text: string, size: number, index: number) {
+    return Math.max(0, Math.min(text.length - size, index - Math.floor(size / 3)));
+  }
   function cut(text: string, size: number, index = 0) {
     if (text.length <= size) return text;
-    const start = Math.min(text.length - size, Math.max(0, index - Math.floor(size / 3)));
+    const start = startOf(text, size, index);
     return (
       (start ? "[…]" : "") +
       text.slice(start, start + size) +
@@ -69,14 +76,16 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
     const next =
       !typed && !run && !row.helper ? reply.get(row.rowid!, row.at!, row.rowid!) : undefined;
     let follow = "";
+    let quotedFollow = "";
     if (next) {
       if (ctx.hidden.has(String(next.id))) ctx.omit();
-      else
-        follow = [
-          `Next typed #${next.rowid} ${ctx.local(String(next.at))}`,
-          ...(ctx.marks.get(String(next.id)) ?? []).map((mark) => "  " + mark),
-          cut(String(next.body), 240),
-        ].join("\n");
+      else {
+        const heading = `Next typed #${next.rowid} ${ctx.local(String(next.at))}`;
+        const marks = ctx.marks.get(String(next.id)) ?? [];
+        const words = cut(String(next.body), 240);
+        quotedFollow = [heading, ...marks.map((mark) => "  " + mark), quote(words)].join("\n");
+        follow = [heading, ...marks.map((mark) => "  " + mark), words].join("\n");
+      }
     }
     const answering = String(row.answering ?? "");
     const prefix = answering
@@ -84,11 +93,13 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
       : "";
     const answerHit = String(hits?.answerHit ?? "").indexOf("\u0001");
     const body = String(row.body);
-    const result = run
+    const status = run
       ? row.durationMs === null
         ? "No result recorded"
-        : `${row.failed ? "Failed" : "Finished"} (${row.durationMs} ms) ${row.result ?? ""}`
+        : `${row.failed ? "Failed" : "Finished"} (${row.durationMs} ms) `
       : "";
+    const output = run && row.durationMs !== null ? String(row.result ?? "") : "";
+    const result = status + output;
     const text = [row.name, body, result].filter(Boolean).join("\n");
     const bodyHit = String(hits?.bodyHit ?? "").indexOf("\u0001");
     const resultHit = String(hits?.resultHit ?? "").indexOf("\u0001");
@@ -98,7 +109,14 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
         : resultHit >= 0
           ? text.length - String(row.result).length + resultHit
           : 0;
-    function parts(max: number) {
+    const quoted = quotedPassage(
+      "",
+      "",
+      [row.name, body].filter(Boolean).join("\n"),
+      status,
+      output,
+    );
+    function parts(max: number, tool = false) {
       const budget = Math.max(0, max - prefix.length - follow.length - 12);
       const answer = answering
         ? prefix +
@@ -113,6 +131,19 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
         run && resultHit < 0 && text.length > room
           ? Math.min(Math.floor(room / 3), result.length)
           : 0;
+      if (tool) {
+        const width = room - tail;
+        const start = startOf(text, width, index);
+        return {
+          answer: answer ? prefix.trimEnd() + "\n" + quote(answer.slice(prefix.length)) : "",
+          text:
+            (start ? "[…]\n" : "") +
+            quoted.render(start, start + width) +
+            (start + width < text.length ? "[…]" : "") +
+            (tail ? "\n" + quoted.render(text.length - tail) : ""),
+          follow: quotedFollow,
+        };
+      }
       return {
         answer,
         text: cut(text, room - tail, index) + (tail ? text.slice(-tail) : ""),
@@ -138,7 +169,7 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
       row,
       parts: previewParts,
       body: joined(full),
-      render: (max: number) => joined(parts(max)),
+      render: (max: number) => joined(parts(max, true)),
     };
   }
 
@@ -178,8 +209,9 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
     const phrase = " " + query.join(" ") + " ";
     const named = [];
     for (const session of db
-      .prepare("SELECT n,title FROM sessions WHERE title IS NOT NULL")
+      .prepare("SELECT n,key,title FROM sessions WHERE title IS NOT NULL")
       .iterate()) {
+      if (ctx.privateTitles?.has(String(session.key))) continue;
       const title = tokens(String(session.title)).join(" ");
       if (title && phrase.includes(" " + title + " ")) named.push(Number(session.n));
     }
@@ -192,21 +224,30 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
       list("Newest typed in matching sessions", hits, 12, 400, true);
     }
   }
+  // FTS5 rank depends on all document lengths and word frequencies, even
+  // outside the requested window. Highlighting still uses the original index.
+  const ranked =
+    match && ctx.hidden.size
+      ? visibleRanks(db, ctx.hidden, distinct, { where, values })
+      : undefined;
   for (const [kind, label, condition, count, size] of [
     ["typed", "Person typed", "kind='typed'", 7, 1500],
     ["said", "Agents said", "kind IN ('said','message')", 9, 1000],
     ["run", "Agents ran", "kind='run' AND completion IS NOT 'omit'", 6, 1100],
   ] as const) {
     if (args.kind && args.kind !== kind) continue;
-    const hits = match
-      ? db
-          .prepare(`SELECT e.rowid,e.at
+    const hits = ranked
+      ? (ranked.get(kind) ?? [])
+      : match
+        ? db
+            .prepare(`SELECT e.rowid,e.at
  FROM words JOIN entries e ON e.rowid=words.rowid
  WHERE words MATCH ? AND ${where} AND ${condition}
  ORDER BY rank,at DESC,e.rowid DESC`)
-          .iterate(match, ...values)
-      : [];
+            .iterate(match, ...values)
+        : [];
     list(label, hits, args.kind ? 16 : count, size, kind === "typed");
   }
+
   return sections;
 }

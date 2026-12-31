@@ -29,7 +29,6 @@ interface Hit extends Position {
 interface Matches {
   count: number;
   hits: Hit[];
-  omitted: boolean;
 }
 
 function firstMatch(regex: RegExp, row: Record<string, unknown>): Position | undefined {
@@ -45,32 +44,20 @@ function oldest(a: Hit, b: Hit) {
   return a.at === b.at ? a.rowid - b.rowid : a.at < b.at ? -1 : 1;
 }
 
-function scan({
-  file,
-  where,
-  values,
-  timed,
-  pattern,
-  flags,
-  hidden,
-  low,
-  high,
-  take,
-}: Job): Matches {
+function scan(
+  db: DatabaseSync,
+  { where, values, timed, pattern, flags, hidden, low, high, take }: Job,
+): Matches {
   const regex = new RegExp(pattern, flags);
-  using db = new DatabaseSync(file, { readOnly: true, timeout: 3000 });
-  db.exec("PRAGMA temp_store=MEMORY");
-  const result: Matches = { count: 0, hits: [], omitted: false };
+
+  const result: Matches = { count: 0, hits: [] };
   // Unary + keeps the row partition from displacing the time index.
   const rows = db.prepare(`SELECT rowid,id,at,name,body,result FROM entries
     WHERE ${where} AND ${timed ? "+" : ""}rowid BETWEEN ? AND ?`);
   for (const row of rows.iterate(...values, low, high)) {
+    if (hidden.has(String(row.id))) continue;
     const position = firstMatch(regex, row);
     if (!position) continue;
-    if (hidden.has(String(row.id))) {
-      result.omitted = true;
-      continue;
-    }
     // Keep keys and positions for the newest hits. Ordering the full rows in SQLite would
     // sort every tool body and result in memory before testing the expression.
     result.count++;
@@ -88,11 +75,46 @@ function scan({
   return result;
 }
 
-if (parentPort && workerData?.pastGrep) parentPort.postMessage(scan(workerData));
+if (parentPort && workerData?.pastGrep) {
+  const port = parentPort;
+  port.postMessage("loaded");
+  port.once("message", (job: Job) => {
+    const db = new DatabaseSync(workerData.file, { readOnly: true, timeout: 0 });
+    try {
+      db.exec("PRAGMA temp_store=MEMORY; BEGIN");
+      db.prepare("SELECT 1 FROM sessions LIMIT 1").get();
+    } catch (error) {
+      db.close();
+      if ((error as { errcode?: number }).errcode !== 5) throw error;
+      port.postMessage("busy");
+      return;
+    }
+    port.postMessage("ready");
+    port.once("message", () => {
+      try {
+        port.postMessage(scan(db, job));
+      } finally {
+        db.close();
+      }
+    });
+  });
+}
+
+export const historyChanged = Symbol("history changed");
+const version = (db: DatabaseSync) => db.prepare("PRAGMA data_version").get()!.data_version;
+
+export class GrepWorkers {
+  readonly workers: Worker[] = [];
+
+  async [Symbol.asyncDispose]() {
+    await Promise.all(this.workers.splice(0).map((worker) => worker.terminate()));
+  }
+}
 
 /** Never evaluate the expression on the server thread, even for one row. */
 export async function grep(
   db: DatabaseSync,
+  pool: GrepWorkers,
   options: Omit<Job, "low" | "high">,
   timeoutMs = 10000,
 ) {
@@ -100,13 +122,11 @@ export async function grep(
   const bounds = db
     .prepare(`SELECT min(rowid) lo,max(rowid) hi,count(*) n FROM entries WHERE ${where}`)
     .get(...values)!;
-  const threads = Math.min(
-    4,
-    availableParallelism(),
-    Math.max(1, Math.ceil(Number(bounds.n) / 25000)),
-  );
+  const { workers } = pool;
+  const threads =
+    workers.length ||
+    Math.min(4, availableParallelism(), Math.max(1, Math.ceil(Number(bounds.n) / 25000)));
   const width = Math.ceil((Number(bounds.hi) - Number(bounds.lo) + 1) / threads);
-  const workers: Worker[] = [];
   const timeout = Promise.withResolvers<never>();
   const timer = setTimeout(
     () =>
@@ -117,29 +137,63 @@ export async function grep(
       ),
     timeoutMs,
   );
+  let reuse = false;
   try {
-    const parts = Array.from({ length: threads }, (_, i) => {
+    // Startup can take longer than the interval between history commits.
+    // Let the writer through, then replan with the already loaded workers
+    // if anything changed. No worker has a job or read lock at that point.
+    const planned = version(db);
+    db.exec("COMMIT");
+    async function exchange<T>(send?: (worker: Worker, i: number) => void) {
+      const parts = workers.map(
+        (worker, i) =>
+          new Promise<T>((resolve, reject) => {
+            worker.once("message", resolve);
+            worker.once("error", reject);
+            worker.once("exit", () => reject(new Error("Regular expression search stopped.")));
+            send?.(worker, i);
+          }),
+      );
+      return Promise.race([Promise.all(parts), timeout.promise]);
+    }
+    if (!workers.length) {
+      for (let i = 0; i < threads; i++) {
+        workers.push(
+          new Worker(import.meta.filename, {
+            workerData: { file: options.file, pastGrep: true },
+          }),
+        );
+      }
+      await exchange();
+    }
+    if (version(db) !== planned) {
+      reuse = true;
+      throw historyChanged;
+    }
+    // A pending DELETE-journal commit blocks new readers. Never wait for
+    // it while another reader in the group could be holding a shared lock.
+    const opened = await exchange<string>((worker, i) => {
       const low = Number(bounds.lo) + i * width;
-      const worker = new Worker(import.meta.filename, {
-        workerData: { ...options, pastGrep: true, low, high: low + width - 1 },
-      });
-      workers.push(worker);
-      return new Promise<Matches>((resolve, reject) => {
-        worker.once("message", resolve);
-        worker.once("error", reject);
-        worker.once("exit", () => reject(new Error("Regular expression search stopped.")));
-      });
+      worker.postMessage({ ...options, low, high: low + width - 1 });
     });
-    const results = await Promise.race([Promise.all(parts), timeout.promise]);
+    if (opened.includes("busy")) throw historyChanged;
+    db.exec("PRAGMA busy_timeout=0; BEGIN");
+    try {
+      db.prepare("SELECT 1 FROM sessions LIMIT 1").get();
+      if (version(db) !== planned) throw historyChanged;
+    } catch (error) {
+      if ((error as { errcode?: number }).errcode === 5) throw historyChanged;
+      throw error;
+    }
+    const results = await exchange<Matches>((worker) => worker.postMessage("scan"));
     const hits = results.flatMap((part) => part.hits);
     hits.sort(oldest);
     return {
       hits: hits.slice(-take),
       count: results.reduce((n, p) => n + p.count, 0),
-      omitted: results.some((p) => p.omitted),
     };
   } finally {
     clearTimeout(timer);
-    await Promise.all(workers.map((worker) => worker.terminate()));
+    if (!reuse) await pool[Symbol.asyncDispose]();
   }
 }

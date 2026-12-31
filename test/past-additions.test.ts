@@ -186,13 +186,17 @@ test("addition 4 changed, redacted, erased and unreadable items force strict rea
 
 test("addition 1 a private permission arriving during CLI startup is included in the check", async (t) => {
   const { ready, files, env, record, add, opened, reads, lookup } = await setup(t);
+  const [reading, decision] = readingOf(message, [permit]);
+  assert.ok(reading?.kind === "reading" && decision?.kind === "decision");
+  assert.ok(!(await lookup()).includes(permit));
+  await add(reading);
+  assert.ok((await lookup()).includes("> " + permit));
+  assert.deepEqual(opened(), [reading.id]);
   await add({ ...late, kind: "message", id: "earlier", session: "kiln", text: "Turn the wheel." });
   reads.mock.resetCalls();
   const { extendPast } = await import("../src/past-copy.ts");
   const prepared = files.pastStamps();
   assert.ok(prepared);
-  const [, decision] = readingOf(message, [permit]);
-  assert.ok(decision?.kind === "decision");
   decision.permission = permission;
   // The writer may open the source while redacting the new decision.
   assert.deepEqual(opened(), []);

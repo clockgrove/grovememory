@@ -116,15 +116,15 @@ test("past 1 independent lists and title matches", async (t) => {
   const { call } = await setup(t);
   const text = await call("past_find", { query: "blue" });
   assert.match(text, /Person typed \(newest last\)\n#.*person.*\n/);
-  assert.match(text, /Agents said\n#.*agent.*\nblue/);
-  assert.match(text, /Agents ran\n#.*agent.*\nBash\ncommand\nblue mix/);
+  assert.match(text, /Agents said\n#.*agent.*\n> Porcelain wheel\n> blue/);
+  assert.match(text, /Agents ran\n#.*agent.*\n> Porcelain wheel\n> Bash\n> command\n> blue mix/);
   assert.match(
     await call("past_find", { query: "glaze" }),
-    /Answering .*blue question\?\nblue glaze/,
+    /Answering .*:\n> blue question\?\n> blue glaze/,
   );
   assert.match(
     await call("past_find", { query: "about PORCELAIN wheel please" }),
-    /Newest typed in matching sessions \(newest last\)[\s\S]*Answering .*blue waiting\nlast piece/,
+    /Newest typed in matching sessions \(newest last\)[\s\S]*Answering .*:\n> blue waiting\n> last piece/,
   );
 });
 
@@ -132,7 +132,12 @@ test("past 2 ordered regex pages and recovery after timeout", async (t) => {
   const { call, file, env } = await setup(t);
   const text = await call("past_grep", { pattern: "^blue " });
   assert.match(text, /4 matches[\s\S]*blue permit[\s\S]*blue question\?[\s\S]*blue waiting/);
-  assert.match(await call("past_grep", { pattern: "batch$" }), /finished batch/);
+  assert.match(await call("past_grep", { pattern: "batch$" }), /\n> finished batch/);
+  for (const text of [
+    await call("past_find", { query: "batch" }),
+    await call("past_read", { session: "kiln", at: day(4) }),
+  ])
+    assert.match(text, /\n> Bash\n> command\n> blue mix\nFinished \(\d+ ms\)\n> finished batch/);
   {
     using db = new DatabaseSync(file);
     db.prepare("UPDATE items SET body=? WHERE id='claude-u1'").run("a".repeat(80) + "!");
@@ -203,7 +208,7 @@ test("past 4 around a number, from a moment and outstanding calls", async (t) =>
   const first = await call("past_read", { entry });
   const next = JSON.parse(/Use past_read (\{.*?\})/.exec(first)![1]!);
   assert.equal(next.entry, entry);
-  assert.match(first, /bonfire .*\[…\].*tail/);
+  assert.match(first, /bonfire .*\[…\]\n> .*tail/);
   assert.match(await call("past_read", next), /tail/);
 });
 
@@ -220,7 +225,7 @@ test("past 4 reads one long entry in full, or its rest in one call", async (t) =
   const rest = await call("past_read", { entry, start });
   assert.ok(rest.endsWith(words.slice(start)));
   const whole = await call("past_read", { entry, before: 0, after: 0 });
-  assert.ok(whole.endsWith("\n" + words));
+  assert.ok(whole.endsWith("\n> " + words));
 });
 
 test("past 4 pages through an entry larger than an answer", async (t) => {
@@ -236,7 +241,10 @@ test("past 4 pages through an entry larger than an answer", async (t) => {
     const page = await call("past_read", { entry, start });
     assert.ok(page.length < 29000);
     const next = /\[…\]\nUse past_read .*"start":(\d+)\} for more\.$/.exec(page);
-    read += page.slice(page.indexOf("\n", page.indexOf("#")) + 1, next?.index);
+    read += page.slice(
+      page.indexOf("\n> ", page.indexOf("\n> Porcelain wheel") + 1) + 3,
+      next?.index,
+    );
     start = next ? Number(next[1]) : undefined;
   }
   assert.ok(read === words);
@@ -263,7 +271,10 @@ test("past 5 shared filters, local time, source and session identity", async (t)
             ? { at: day(1) }
             : {};
     const text = await call(name, { ...args, ...filter });
-    assert.match(text, /#\d+ Apr 3, 2031, 4:00 AM claude-code "Porcelain wheel" .*person .*typed/);
+    assert.match(
+      text,
+      /#\d+ Apr 3, 2031, 4:00 AM claude-code kiln · person · typed\n> Porcelain wheel/,
+    );
     assert.doesNotMatch(text, /permit|waiting|mix/);
     for (const mismatch of [
       { session: "reed" },

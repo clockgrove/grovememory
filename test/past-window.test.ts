@@ -59,7 +59,12 @@ test("local session windows, exact continuation and shared passage budget", asyn
       assert.equal(numbers(text).length, 2);
       for (const colour of ["red", "green"])
         assert.ok(
-          text.includes('Apr 1, 4:00 AM claude-code "Émail ' + colour + '" · person · typed'),
+          text.includes(
+            "Apr 1, 4:00 AM claude-code kiln-" +
+              (colour === "red" ? "long" : "other") +
+              " · person · typed\n> Émail " +
+              colour,
+          ),
         );
     }
     assert.match(await call(name, { ...args, session: "empty" }), /No matching session/);
@@ -93,7 +98,7 @@ test("local session windows, exact continuation and shared passage budget", asyn
     entry,
   );
   const short = await call("past_typed", { session, from: at(100), to: at(101) });
-  assert.match(short, /Answering Apr 1, 5:39 AM: \[…\]z+answer end\nOK/);
+  assert.match(short, /Answering Apr 1, 5:39 AM:\n> \[…\]z+answer end\n> OK/);
 });
 
 test("grep and typed page through entries sharing a timestamp", async (t) => {

@@ -115,6 +115,8 @@ test("unattended search only checks and answers decision tools locally", async (
     await client.connect(
       new StdioClientTransport({ command: process.execPath, args: ["src/stdio.ts"], env: h.env }),
     );
+    for (const tool of (await client.listTools()).tools)
+      if (tool.name.startsWith("past_")) assert.doesNotMatch(tool.description!, /what_holds/);
     for (const [name, args] of Object.entries({
       what_holds: {},
       what_changed: { since: "prior" },

@@ -6,7 +6,7 @@ import { historyFile, scanHistory } from "../src/history-store.ts";
 import type { Decision, Item } from "../src/items.ts";
 import { openRecord } from "../src/open.ts";
 import { past } from "../src/past.ts";
-import { day, does, said, shown, tap } from "./helpers/items.ts";
+import { day, does, readingOf, said, shown, tap } from "./helpers/items.ts";
 import { testRedactor } from "./helpers/redactor.ts";
 import { home } from "./helpers/setup.ts";
 
@@ -39,6 +39,16 @@ async function setup(t: TestContext) {
   async function add(...items: Item[]) {
     const memory = openRecord(local, testRedactor());
     for (const { receivedAt: _, ...item } of items) await memory.add(item);
+    for (const item of items) {
+      if (item.kind !== "message" || !item.id.startsWith("claude-")) continue;
+      const { receivedAt: _, ...reading } = readingOf(
+        item.id,
+        items.flatMap((one) =>
+          one.kind === "decision" && one.message === item.id ? [one.text] : [],
+        ),
+      )[0]!;
+      await memory.add(reading);
+    }
     await memory.finishChanges();
   }
   async function call(name: keyof typeof tools = "past_typed", session?: string) {
@@ -61,9 +71,11 @@ function decision(id: string, text: string, more: Partial<Decision> = {}): Decis
 }
 const blue = decision("blue", "Use blue.");
 const green = said("green", 4, { text: "Use green.", ...does("replaces", "blue", "yes") });
-const mark = 'No longer holds: "Use blue." Replaced at Apr 4, 2031, 4:00 AM by "Use green."';
-const marks = (text: string) =>
-  text.split("\n").filter((line) => line.startsWith("No longer holds:"));
+const mark = "No longer holds:\n> Use blue.\nReplaced at Apr 4, 2031, 4:00 AM by\n> Use green.";
+const marks = (text: string): string[] =>
+  text.match(
+    /^No longer holds:\n> .*?(?:\n(?:Ended|Expired) at .*|\nReplaced at .* by\n> .*)?$/gm,
+  ) ?? [];
 
 test("marks 1 replacements, endings and deadlines in all four answers", async (t) => {
   const { add, call } = await setup(t);
@@ -84,10 +96,10 @@ test("marks 1 replacements, endings and deadlines in all four answers", async (t
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(day(8)) });
   for (const name of names)
     assert.deepEqual(marks(await call(name)).sort(), [
-      'No longer holds: "Add a coat." Ended at Apr 7, 4:00 AM.',
+      "No longer holds:\n> Add a coat.\nEnded at Apr 7, 4:00 AM.",
       mark.replace(", 2031", ""),
-      'No longer holds: "Use matte." Ended at Apr 5, 4:00 AM.',
-      'No longer holds: "Wait." Expired at Apr 6, 12:00 PM.',
+      "No longer holds:\n> Use matte.\nEnded at Apr 5, 4:00 AM.",
+      "No longer holds:\n> Wait.\nExpired at Apr 6, 12:00 PM.",
     ]);
 });
 
@@ -134,12 +146,12 @@ test("marks 4 private replacements give no details", async (t) => {
   for (const name of names) {
     const text = await call(name);
     assert.deepEqual(marks(text).sort(), [
-      'No longer holds: "Use blue."',
-      'No longer holds: "Use matte."',
+      "No longer holds:\n> Use blue.",
+      "No longer holds:\n> Use matte.",
     ]);
     assert.doesNotMatch(text, /grant|Apr [45],/);
   }
-  assert.ok(marks(await call("past_typed", "a")).includes('No longer holds: "Use blue."'));
+  assert.ok(marks(await call("past_typed", "a")).includes("No longer holds:\n> Use blue."));
 });
 
 test("marks 5 agent words neither receive nor cause marks", async (t) => {
@@ -162,7 +174,7 @@ test("marks 5 agent words neither receive nor cause marks", async (t) => {
   );
   for (const name of names) {
     const text = await call(name);
-    if (name !== "past_typed") assert.match(text, /agent · said\nblue glaze/);
+    if (name !== "past_typed") assert.match(text, /agent · said\n> blue glaze/);
     assert.deepEqual(marks(text), []);
   }
 });
@@ -171,7 +183,7 @@ test("marks 6 all tools still return plain history without a record", async (t) 
   const { call } = await setup(t);
   for (const name of names) {
     const text = await call(name);
-    assert.match(text, /person · typed\nblue glaze/);
+    assert.match(text, /person · typed\n> blue glaze/);
     assert.match(text, /Check what_holds/);
     assert.deepEqual(marks(text), []);
   }
@@ -190,8 +202,8 @@ test("marks 4 private endings withhold dates", async (t) => {
     }),
   );
   assert.deepEqual(marks(await call()).sort(), [
-    'No longer holds: "Use blue."',
-    'No longer holds: "Wait."',
+    "No longer holds:\n> Use blue.",
+    "No longer holds:\n> Wait.",
   ]);
 });
 
@@ -236,7 +248,7 @@ test("marks 1 later taps preserve the time of displacement", async (t) => {
     tap("old", "still true", 7),
   );
   const expected = [
-    'No longer holds: "Use blue." Replaced at Apr 5, 2031, 4:00 AM by "Use green."',
+    "No longer holds:\n> Use blue.\nReplaced at Apr 5, 2031, 4:00 AM by\n> Use green.",
   ];
   assert.deepEqual(marks(await call()), expected);
   await add(tap("old", "outdated", 9));

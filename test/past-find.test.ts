@@ -56,7 +56,7 @@ async function setup(t: TestContext, ...sessions: [string, Content[]][]) {
     find(db, { query, kind }, { where: "1", values: [], timed: false }, ctx).map(
       (section) => section.rows,
     );
-  return { search, ctx };
+  return { search, ctx, file: historyFile(record) };
 }
 
 test("questions rank partial matches, stem words, and show the matching part of an answer", async (t) => {
@@ -165,4 +165,37 @@ test("a full list bounds further passage reads for common matches", async (t) =>
   const rows = search("how do we release the glaze", "said")[0]!;
   assert.equal(rows.length, 16);
   assert.ok(reads.mock.callCount() <= 32);
+});
+
+test("visible BM25 order matches a history with the omitted document absent", async (t) => {
+  const messages = [
+    said("release"),
+    said("releases some clay"),
+    said("glaze ".repeat(180) + "released"),
+    said("clay clay"),
+    said("clay glaze"),
+    said("हिन्दी"),
+    said("ह न द"),
+  ];
+  const full = await setup(t, ["wheel", [...messages, "release ".repeat(280)]]);
+  const visible = await setup(t, ["wheel", messages]);
+  full.ctx.hidden.add("claude-u8");
+  for (const query of ["release clay", "glaze releases released", "हिन्दी"]) {
+    const ids = ({ search }: typeof full) => search(query, "said")[0]!.map((x) => x.row.id);
+    assert.deepEqual(ids(full), ids(visible));
+  }
+});
+
+test("visible ranks use vocabulary counts without FTS5 size records", async (t) => {
+  const messages = [said("glaze"), said("glaze ".repeat(4)), said("glaze on clay"), said("...")];
+  const full = await setup(t, ["wheel", [...messages, "glaze ".repeat(400)]]);
+  const visible = await setup(t, ["wheel", messages]);
+  full.ctx.hidden.add("claude-u5");
+  using writer = new DatabaseSync(full.file);
+  writer.exec(`DROP TABLE words;
+    CREATE VIRTUAL TABLE words USING fts5(name,body,result,answering,
+      tokenize='porter unicode61',content='items',content_rowid='n',columnsize=0);
+    INSERT INTO words(words) VALUES('rebuild')`);
+  const ids = ({ search }: typeof full) => search("glaze clay", "said")[0]!.map((x) => x.row.id);
+  assert.deepEqual(ids(full), ids(visible));
 });
