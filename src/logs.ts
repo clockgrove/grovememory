@@ -114,6 +114,10 @@ type Row = any;
 interface Part {
   history?: {
     harness: "codex" | "copilot";
+    fallback: {
+      repositories: Map<string, Place>;
+      parents: Map<string, string>;
+    };
     observe: (
       row: Row,
       project: () => Promise<string | undefined>,
@@ -685,7 +689,7 @@ async function* rows(
   reached: (end: number) => void,
   allows?: LogOptions["allows"],
   helper = false,
-  history?: Part["history"],
+  history?: Part["history"] & { placeOf: (from: string) => Place | undefined },
 ) {
   let reader = start ? await readerAt(path) : undefined;
   let firstPrompt = !start;
@@ -715,11 +719,30 @@ async function* rows(
     }
     if (row === null || typeof row !== "object" || (row.isSidechain && !helper)) continue;
     if (!reader && history) {
-      if (history.harness === "codex" && row.type === "session_meta")
-        reader = new CodexLog(row.payload, true);
-      else if (history.harness === "copilot" && row.type === "session.start")
-        reader = new CopilotLog(row.data, row.timestamp, true);
-      else continue;
+      let log: CodexLog | CopilotLog;
+      let from: unknown;
+      if (history.harness === "codex" && row.type === "session_meta") {
+        log = new CodexLog(row.payload, true);
+        from = row.payload?.git?.repository_url;
+        const parent = row.payload?.source?.subagent?.thread_spawn?.parent_thread_id;
+        if (log.helper && typeof parent === "string")
+          history.fallback.parents.set(log.helper, parent);
+      } else if (history.harness === "copilot" && row.type === "session.start") {
+        log = new CopilotLog(row.data, row.timestamp, true);
+        const context = row.data?.context;
+        from = typeof context?.repository === "string" ? context.repository.trim() : undefined;
+        if (
+          typeof from === "string" &&
+          /^[\w.-]+\/[\w.-]+$/.test(from) &&
+          (!context.repositoryHost || context.repositoryHost === "github.com")
+        )
+          from = "https://github.com/" + from;
+      } else continue;
+      if (log.session && typeof from === "string") {
+        const place = history.placeOf(from.trim());
+        if (place) history.fallback.repositories.set(log.session, place);
+      }
+      reader = log;
     }
     reader ??= readerFor(row);
     const offset = reader ? end - Buffer.byteLength(line) - Number(whole) : 0;
@@ -909,18 +932,23 @@ export async function* find(
     }
     return found;
   };
+  const placeOf = (from: string): Place | undefined => {
+    const address = addressOf(from);
+    if (address) return () => named(address);
+    const name = projectName(from);
+    if (!name) return;
+    return () => {
+      onGitHub?.(name, undefined);
+      return name;
+    };
+  };
   const placeAt = (folder: string) => {
     let found = repositories.get(folder);
     if (!found) {
-      found = repositoryAt(folder).then((from): Place | undefined => {
-        const address = from && addressOf(from);
-        if (address) return () => named(address);
-        const name = from && projectName(from);
-        if (!name) return void known.missing(folder);
-        return () => {
-          onGitHub?.(name, undefined);
-          return name;
-        };
+      found = repositoryAt(folder).then((from) => {
+        const place = from ? placeOf(from) : undefined;
+        if (!place) known.missing(folder);
+        return place;
       });
       repositories.set(folder, found);
     }
@@ -957,7 +985,7 @@ export async function* find(
       reached,
       allows,
       helper,
-      history,
+      history && { ...history, placeOf },
     )) {
       if (history) {
         const project = async () => projectOf(row, row.sessionId);

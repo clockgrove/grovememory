@@ -126,7 +126,12 @@ export async function codexEntries(folders: string[], options: Options = {}) {
           }
         }
       }
-      return { path, start: 0, from: 0, history: { harness: "codex" as const, observe } };
+      return {
+        path,
+        start: 0,
+        from: 0,
+        history: { harness: "codex" as const, fallback: history, observe },
+      };
     });
   await Promise.all([...homes].map((home) => readTitles(home, history)));
   return history.read(parts, options, "codex");

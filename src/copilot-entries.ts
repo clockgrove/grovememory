@@ -71,9 +71,20 @@ export async function copilotEntries(folders: string[], options: Options = {}) {
           const peer =
             data.source === "agent" ||
             (typeof data.source === "string" && data.source.startsWith("agent-"));
-          if (!peer && !(helper || data.agentAuthored)) return;
           if (!peer && data.source !== undefined && data.source !== "user") return;
           if (data.isAutopilotContinuation || data.hasSubmittedTask === false) return;
+          if (!peer && !helper && !data.agentAuthored) {
+            if (
+              row.type === "user" ||
+              data.delivery !== "idle" ||
+              data.clientTurnId ||
+              (data.agentMode != null &&
+                data.agentMode !== "plan" &&
+                data.agentMode !== "autopilot")
+            )
+              return;
+            history.unattended.add(session);
+          }
         }
         const kind = type === "assistant.message" ? "said" : "message";
         history.add({
@@ -84,7 +95,12 @@ export async function copilotEntries(folders: string[], options: Options = {}) {
           text,
         });
       }
-      return { path, start: 0, from: 0, history: { harness: "copilot" as const, observe } };
+      return {
+        path,
+        start: 0,
+        from: 0,
+        history: { harness: "copilot" as const, fallback: history, observe },
+      };
     });
   return history.read(parts, options, "copilot");
 }

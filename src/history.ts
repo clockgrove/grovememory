@@ -74,6 +74,24 @@ export class History {
   readonly entries = new Map<string, Entry>();
   readonly results = new Map<string, Completion>();
   readonly titles = new Map<string, string>();
+  readonly repositories = new Map<string, () => Promise<string> | string>();
+  readonly parents = new Map<string, string>();
+  readonly unattended = new Set<string>();
+
+  // A helper's log can sort before its parent's, or be all that remains.
+  private repository(session: string) {
+    const own = this.repositories.get(session);
+    if (own) return own();
+    let id = this.parents.get(session);
+    if (!id) return;
+    const seen = new Set([session]);
+    while (id && !seen.has(id)) {
+      const place = this.repositories.get(id);
+      if (place) return place();
+      seen.add(id);
+      id = this.parents.get(id);
+    }
+  }
 
   add(entry: Entry) {
     if (!this.entries.has(entry.id)) this.entries.set(entry.id, entry);
@@ -93,6 +111,9 @@ export class History {
     for (let entry of this.entries.values()) {
       const result = this.results.get(entry.id);
       if (entry.kind === "run" && result) entry = finish(entry, result);
+      if (!entry.project && options.projects?.[entry.session] === undefined)
+        entry.project = await this.repository(entry.session);
+      if (this.unattended.has(entry.session)) entry.unattended = true;
       const title = this.titles.get(entry.session);
       if (title) entry.title = title;
       history.push(entry);
