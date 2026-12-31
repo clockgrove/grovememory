@@ -12,7 +12,10 @@ test("help distinguishes Cloudflare deployment from local setup", () => {
   const usage =
     "deploy --check | --owner <email> [--dry-run] [--subdomain <name>] [--new-keys]   Put the server on Cloudflare with CLOUDFLARE_API_TOKEN";
   assert.ok(help.stdout.split("\n").includes("  " + usage));
-  assert.match(help.stdout, /^ {2}setup \[--check\] {3}Install or check the local memory$/m);
+  assert.match(
+    help.stdout,
+    /^ {2}setup \[--check \| --search-only\] {3}Install or check the local memory$/m,
+  );
   assert.equal(cli("deploy", "--help").stdout, "Usage: grovememory " + usage + "\n");
 });
 

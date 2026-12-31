@@ -10,6 +10,7 @@ compatibility: Node.js 26 or later, on macOS or Linux
 | To | Run |
 | --- | --- |
 | Install or update | `npm install -g @clockgrove/grovememory`, then have the person run `grovememory setup` in their terminal |
+| Search only | Have the person choose `search` or use `grovememory setup --search-only`. No model key or GitHub sign-in is needed. |
 | Check | `grovememory setup --check` |
 | Connect this session | `grovememory connect on` |
 | Disconnect this session | `grovememory connect off` |
@@ -20,11 +21,11 @@ Read [reference.md](reference.md) for the steps before you install, update or re
 
 ## In Codex's sandbox
 
-`grovememory connect on` and `off` need approval to run outside the sandbox. Setup also offers the person a rule that lets `grovememory session` commands run outside it without asking each time. The default is no, and the choice is theirs.
+`grovememory connect on` and `off` need approval to run outside the sandbox. When enabling decisions, setup also offers the person a rule that lets `grovememory session` commands run outside it without asking each time. The default is no, and the choice is theirs.
 
 ## Rules
 
-- NEVER run `grovememory setup` yourself. It asks questions and needs the person's own terminal. `grovememory setup --check` is yours to run.
+- NEVER run `grovememory setup` yourself. Leave the choice to the person. Enabling decisions needs their own terminal. `grovememory setup --check` is yours to run.
 - NEVER ask for a key in the chat, and never read or print one. The person types it at the hidden prompt.
 - The person chooses how far back to read and the daily spending limit. Do not choose for them.
 - Connect only the session they asked for.

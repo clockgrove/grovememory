@@ -1,5 +1,7 @@
 # What leaves your computer
 
+With [search only](install.md#install), the service makes no network requests. It keeps [local session history](#local-session-history). If you enable decisions later, setup shows the cost of reading the original logs still on disk.
+
 **What GroveMemory reads.** The session logs of Claude Code, Codex and Copilot CLI, for all projects on this computer, whether or not a session is connected: what you type, and the reply that it answers. It never changes those logs. [Which messages count](logs.md)
 
 **What stays here.** The memory, its search index and the search itself. Before anything is sent, GroveMemory takes out known secrets, random strings and the words on [your own list](redaction.md).

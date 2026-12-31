@@ -19,7 +19,7 @@ const commands = {
   erase:
     "<id> | --history session|project|before|exclude <value>   Erase a message, note or local session history",
   export: "<folder>   Export the record to a new or empty folder",
-  feed: "[--since <time> | --all] [--max-usd-a-day <dollars>] [--without-terminal] [<logs>...]   Watch session logs",
+  feed: "[--since <time> | --all | --search-only] [--max-usd-a-day <dollars>] [--without-terminal] [<logs>...]   Watch session logs",
   holding: "  Prepare the hook's list of decisions",
   hook: "[--without-terminal] [<logs>...]   Handle an agent hook on stdin",
   "index-log": "[--from <time>] [--to <time>]   Read server index logs",
@@ -27,7 +27,7 @@ const commands = {
   reread: "[--apply] [--max-usd <dollars>] <id>...   Reconsider selected messages",
   service: "status|stop|start|remove   Manage the feeder service",
   session: "<tool> [<JSON>]   Call a tool from a connected session",
-  setup: "[--check]   Install or check the local memory",
+  setup: "[--check | --search-only]   Install or check the local memory",
   stdio: "  Serve MCP tools over standard input and output",
   "take-down": "  Remove the Cloudflare server",
   uninstall: "[--delete-record]   Remove the feeder service and agent hooks",

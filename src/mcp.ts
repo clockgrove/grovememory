@@ -262,6 +262,7 @@ interface ServerOptions {
   usage?: Usage;
   session?: string;
   isOn?: () => Promise<boolean>;
+  unavailable?: () => Promise<string | undefined>;
   savedProject?: (name: string) => string;
   explainError?: (error: unknown) => string | undefined;
   saveWords?: (search: string, words: string, at: string) => Promise<void>;
@@ -277,6 +278,7 @@ export function createServer({
   usage,
   session,
   isOn,
+  unavailable,
   savedProject = (name) => name,
   saveWords,
   explainError,
@@ -312,6 +314,8 @@ export function createServer({
       const [from, start] = [callOf(extra), performance.now()];
       try {
         if (isOn && !(await isOn())) return { content: [{ type: "text" as const, text: OFF }] };
+        const reason = await unavailable?.();
+        if (reason) return { content: [{ type: "text" as const, text: reason }] };
         const { given, content } = await run(args, from);
         const ms = Math.round(performance.now() - start);
         const characters = content.reduce((sum, { text }) => sum + text.length, 0);

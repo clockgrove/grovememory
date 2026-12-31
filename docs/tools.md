@@ -1,5 +1,7 @@
 # The tools
 
+With [search only](install.md), use the four [past session tools](#past-sessions). The local session command and stdio return a decisions-off notice for all record tools, including `add_note`, even with a server address configured. Run `grovememory setup` and choose search with decisions to enable them.
+
 ## Permissions
 
 `what_holds` (including briefs), `what_changed`, `search_memory` and `statement_history` use the caller's session and the history its copies share. A caller without a known session gets no private grant. A one-off approval is only for its original occasion. Search shows the scoped decisions from a permission message in place of the raw message.
@@ -41,7 +43,7 @@ All four accept a session id (`session`), `project`, `harness` (`claude-code`, `
 
 ## Direct MCP access
 
-`GROVEMEMORY_DIR=<folder> GROVEMEMORY_CONFIG_DIR=<folder> grovememory stdio` serves them to one agent over stdio. Each call checks the global `off` file, even without a session id, and the session switch when there is one. While off it returns only the off notice and records nothing. Set `GROVEMEMORY_INDEX_DIR` too for `search_memory`, which opens the index when it is first called, `GROVEMEMORY_BRIEF_DIR` for briefs, and `GROVEMEMORY_PROJECT` for the project whose view a session gets. `createServer({ record })` in `src/mcp.ts` gives the record tools for any other transport. Only the local server adds the four history tools. The same options object can supply `timeZone`, `search`, `arbiter`, `briefs`, `own`, `usage`, `session`, `isOn` and `savedProject`.
+`GROVEMEMORY_DIR=<folder> GROVEMEMORY_CONFIG_DIR=<folder> grovememory stdio` serves them to one agent over stdio. Each call checks the global `off` file, even without a session id, and the session switch when there is one. While off it returns only the off notice and records nothing. Set `GROVEMEMORY_INDEX_DIR` too for `search_memory`, which opens the index when it is first called, `GROVEMEMORY_BRIEF_DIR` for briefs, and `GROVEMEMORY_PROJECT` for the project whose view a session gets. `createServer({ record })` in `src/mcp.ts` gives the record tools for any other transport. Only the local server adds the four history tools. The same options object can supply `timeZone`, `search`, `arbiter`, `briefs`, `own`, `usage`, `session`, `isOn`, `unavailable` (a reason to decline record calls) and `savedProject`.
 
 | Tool | What it answers |
 | --- | --- |

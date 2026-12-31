@@ -1,4 +1,5 @@
 /** One tool call from a connected session. Never take the session id from an argument. */
+import { isSearchOnly, decisionsOff } from "./search-only.ts";
 import { shellAgent, shellSession as session } from "./agents.ts";
 import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -55,7 +56,7 @@ async function call(folder: string, id: string, given: string[], home?: string) 
     console.error(message);
     process.exitCode = 1;
   }
-  if (!name) return fail(sessionHelp(folder));
+  if (!name) return fail(sessionHelp(folder, await isSearchOnly(folder)));
   const inputs = { ...toolInputs(), ...pastInputs };
   const tool = JSON.stringify(name);
   if (!Object.hasOwn(inputs, name)) return fail(`Unknown GroveMemory tool ${tool}.`);
@@ -92,6 +93,10 @@ async function call(folder: string, id: string, given: string[], home?: string) 
     return;
   }
 
+  if (await isSearchOnly(folder)) {
+    console.log(decisionsOff);
+    return;
+  }
   const address = override ?? (await setting(folder, "server"));
   const client = new Client({ name: "grovememory-session", version: "1" });
   let unreachable: string | undefined;
