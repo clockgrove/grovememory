@@ -271,12 +271,12 @@ export async function scanHistory(
     const stamp = [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join("/");
     if (logged.get(key)?.stamp === stamp) continue;
     changed.push({ path, key, stamp });
-    const harness = readers.get(path);
-    if (harness) {
-      const header = await historyHeader(path, harness);
-      if (header?.session && header.parentSession)
-        link.run("s" + hash(header.session), "s" + hash(header.parentSession));
-    }
+    const detected = await historyHeader(path, readers.get(path));
+    if (!detected) continue;
+    const { harness, header } = detected;
+    readers.set(path, harness);
+    if (header.session && header.parentSession)
+      link.run("s" + hash(header.session), "s" + hash(header.parentSession));
   }
   let snapshot:
     | {

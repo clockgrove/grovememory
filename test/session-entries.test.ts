@@ -379,6 +379,32 @@ test("history 1 GroveMemory output stays private and only exec reports script fa
   assert.equal(read.result, content);
 });
 
+test("history detects readers in explicit log directories", async (t) => {
+  const f = await logs(t);
+  const rollout = await f.rollout(meta() + prompt(1));
+  await writeFile(rollout + ".zst", zstdCompressSync(meta("dove") + prompt(2, "Green.")));
+  const events = await f.events(start("roost") + reply, "roost");
+  const scan = {
+    settings: f.home,
+    record: join(f.home, "record"),
+    roots: [dirname(rollout), dirname(events)],
+  };
+  assert.equal(await scanHistory(scan), 3);
+  assert.equal(await scanHistory(scan), 0);
+  using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+  assert.deepEqual(
+    db
+      .prepare("SELECT session, body FROM entries ORDER BY session")
+      .all()
+      .map((row) => [row.session, row.body]),
+    [
+      ["dove", "Green."],
+      ["nest", "Blue."],
+      ["roost", "Colour?"],
+    ],
+  );
+});
+
 test("history streams compressed rollouts and Copilot helpers through the local store", async (t) => {
   const f = await logs(t);
   const scan = {

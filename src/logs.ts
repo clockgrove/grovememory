@@ -284,7 +284,7 @@ export async function scanLogs(
     }
     for (const entry of await readdir(folder, { withFileTypes: true })) {
       const child =
-        archives && level === "day" && entry.name.endsWith(".jsonl.zst")
+        archives && (level === "day" || level === "root") && entry.name.endsWith(".jsonl.zst")
           ? "log"
           : logChild(level, entry.name);
       if (!child) continue;
@@ -724,7 +724,7 @@ async function* storeLines(path: string, start: number, highWaterMark?: number) 
 }
 
 /** Read only enough of a changed log to link helpers before importing any entries. */
-export async function historyHeader(path: string, harness: "codex" | "copilot") {
+export async function historyHeader(path: string, harness?: "codex" | "copilot") {
   for await (const { line } of storeLines(path, 0, 8192)) {
     let row: Row;
     try {
@@ -732,9 +732,12 @@ export async function historyHeader(path: string, harness: "codex" | "copilot") 
     } catch {
       continue;
     }
-    if (harness === "codex" && row?.type === "session_meta") return new CodexLog(row.payload, true);
-    if (harness === "copilot" && row?.type === "session.start")
-      return new CopilotLog(row.data, row.timestamp, true);
+    if ((!harness || harness === "codex") && row?.type === "session_meta")
+      return { harness: "codex" as const, header: new CodexLog(row.payload, true) };
+    if ((!harness || harness === "copilot") && row?.type === "session.start")
+      return { harness: "copilot" as const, header: new CopilotLog(row.data, row.timestamp, true) };
+    // An explicit directory may contain Claude logs. Stop at their first valid row.
+    if (!harness) return;
   }
 }
 
