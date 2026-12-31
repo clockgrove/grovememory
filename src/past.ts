@@ -9,7 +9,7 @@ import { feederSettings, searchOnlyMode } from "./search-only.ts";
 import { audience } from "./permissions.ts";
 import { find } from "./past-find.ts";
 import { snapshot } from "./past-moment.ts";
-import { grep, historyChanged, type Filter } from "./past-grep.ts";
+import { grep, GrepWorkers, historyChanged, type Filter } from "./past-grep.ts";
 import { passage, quote } from "./past-quote.ts";
 import { pastMarks } from "./past-marks.ts";
 import { pastInputs, type PastName, type PastArgs } from "./past-tools.ts";
@@ -308,6 +308,7 @@ export function entryParts(row: Row, local: (at: string) => string, at?: string)
 async function lookup(
   db: DatabaseSync,
   file: string,
+  pool: GrepWorkers,
   name: PastName,
   input: unknown,
   env: NodeJS.ProcessEnv,
@@ -406,6 +407,7 @@ async function lookup(
   } else if (args.pattern !== undefined) {
     const result = await grep(
       db,
+      pool,
       {
         ...filter,
         file,
@@ -556,6 +558,7 @@ export async function past(
   if (!existsSync(file))
     notes.push("No session history yet. The service may be stopped or still filling the store.");
   else {
+    await using pool = new GrepWorkers();
     const deadline = performance.now() + (grepTimeoutMs ?? 10000);
     for (;;) {
       try {
@@ -568,6 +571,7 @@ export async function past(
         const text = await lookup(
           db,
           file,
+          pool,
           name,
           input,
           env,

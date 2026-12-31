@@ -56,7 +56,7 @@ async function setup(t: TestContext, ...sessions: [string, Content[]][]) {
     find(db, { query, kind }, { where: "1", values: [], timed: false }, ctx).map(
       (section) => section.rows,
     );
-  return { search, ctx };
+  return { search, ctx, file: historyFile(record) };
 }
 
 test("questions rank partial matches, stem words, and show the matching part of an answer", async (t) => {
@@ -184,4 +184,18 @@ test("visible BM25 order matches a history with the omitted document absent", as
     const ids = ({ search }: typeof full) => search(query, "said")[0]!.map((x) => x.row.id);
     assert.deepEqual(ids(full), ids(visible));
   }
+});
+
+test("visible ranks use vocabulary counts without FTS5 size records", async (t) => {
+  const messages = [said("glaze"), said("glaze ".repeat(4)), said("glaze on clay"), said("...")];
+  const full = await setup(t, ["wheel", [...messages, "glaze ".repeat(400)]]);
+  const visible = await setup(t, ["wheel", messages]);
+  full.ctx.hidden.add("claude-u5");
+  using writer = new DatabaseSync(full.file);
+  writer.exec(`DROP TABLE words;
+    CREATE VIRTUAL TABLE words USING fts5(name,body,result,answering,
+      tokenize='porter unicode61',content='items',content_rowid='n',columnsize=0);
+    INSERT INTO words(words) VALUES('rebuild')`);
+  const ids = ({ search }: typeof full) => search("glaze clay", "said")[0]!.map((x) => x.row.id);
+  assert.deepEqual(ids(full), ids(visible));
 });

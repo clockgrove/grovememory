@@ -1,3 +1,4 @@
+import { createHook } from "node:async_hooks";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -249,4 +250,32 @@ test("grep yields to a waiting commit and checks visibility again before matchin
   assert.equal(queued, true);
   assert.equal(writer.isTransaction, false);
   assert.match(answer, /0 matches/);
+});
+
+test("grep starts workers outside the read lock and reuses them after a commit", async (t) => {
+  const { env, call } = await store(t);
+  using writer = new DatabaseSync(historyFile(env.GROVEMEMORY_DIR));
+  let starts = 0;
+  let committed = false;
+  // Model a writer committing during every worker startup, without a timing race.
+  const hook = createHook({
+    init(_id, type) {
+      if (type !== "WORKER") return;
+      starts++;
+      try {
+        writer.exec(`INSERT OR REPLACE INTO meta VALUES('decisionsSince','""')`);
+        committed = true;
+      } catch {
+        // An exception escaping an async hook would abort the test process.
+      }
+    },
+  }).enable();
+  try {
+    const answer = await call("past_grep", { pattern: "cobalt permit" });
+    assert.equal(committed, true);
+    assert.equal(starts, 1);
+    assert.match(answer, /0 matches/);
+  } finally {
+    hook.disable();
+  }
 });
