@@ -1,27 +1,16 @@
-/** Fresh CLI processes over one fixed history. Optional argument is the number of messages (two have no decision). */
+/** Fresh CLI processes over one fixed history. Optional argument is the number of five-item groups. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect } from "../src/connect.ts";
 import { scanHistory } from "../src/history-store.ts";
-import { past } from "../src/past.ts";
 import { Ready } from "../src/ready.ts";
 import { MemoryRecord } from "../src/record.ts";
 import { LocalFolder } from "../src/storage.ts";
 import { day, does } from "../test/helpers/items.ts";
 import { testRedactor } from "../test/helpers/redactor.ts";
-
-if (process.argv[2] === "lookup") {
-  const start = performance.now();
-  const answer = await past("past_typed", {}, process.env, "kiln");
-  const elapsed = performance.now() - start;
-  assert.equal(answer.isError, false);
-  assert.match(answer.content[0]!.text, /blue glaze/);
-  console.log(elapsed.toFixed(2));
-  process.exit(0);
-}
 
 const root = await mkdtemp(join(tmpdir(), "past-speed-"));
 try {
@@ -42,18 +31,23 @@ try {
     }) + "\n",
   );
   const median = (values: number[]) => values.toSorted((a, b) => a - b)[2]!;
-  const cases = [0, Number(process.argv[2] ?? 3334)].map((messages) => ({
-    messages,
-    folder: messages ? record : join(root, "empty"),
+  const groups = Number(process.argv[2] ?? 2000);
+  const cases = [0, groups, groups + 10].map((count) => ({
+    count,
+    folder: join(record, String(count)),
     times: [] as number[],
-    lookup: [] as number[],
     hook: [] as number[],
   }));
-  for (const { messages, folder } of cases) {
+  const saved = join(root, "saved.db");
+  for (const { count, folder } of cases) {
     await mkdir(folder, { recursive: true });
     await scanHistory({ roots: [logs], settings, record: folder, projects: { kiln: "pots" } });
     const memory = new MemoryRecord(new LocalFolder(folder), testRedactor());
-    for (let i = 0; i < messages; i++) {
+    for (let i = 0; i < count; i++) {
+      if (i === groups) {
+        await new Ready(folder).make(memory);
+        await copyFile(join(folder, "holding.db"), saved);
+      }
       const message = "pot-" + i;
       const text = "Use glaze " + i;
       const saidAt = day((i % 5) + 1);
@@ -65,7 +59,7 @@ try {
         lasts: "standing" as const,
         ...(i % 5 === 4 ? does("replaces", "pot-" + (i - 1) + "-d1", "yes") : { does: [] }),
       };
-      const decided = i < messages - 2;
+
       await memory.add({
         id: message + "-r",
         kind: "reading",
@@ -73,22 +67,43 @@ try {
         saidAt,
         text: "",
         by: "reader",
-        decisions: decided ? [{ sentence: text, ...decision }] : [],
+        decisions: [{ sentence: text, ...decision }],
       });
-      if (decided)
-        await memory.add({
-          id: message + "-d1",
-          kind: "decision",
-          message,
-          saidAt,
-          text,
-          ...decision,
-        });
+
+      await memory.add({
+        id: message + "-d1",
+        kind: "decision",
+        message,
+        saidAt,
+        text,
+        ...decision,
+      });
+      await memory.add({
+        kind: "extract",
+        id: "extract-" + i,
+        session: "kiln",
+        saidAt,
+        until: saidAt,
+        messages: [message],
+        decisions: [message + "-d1"],
+        text: "Checked the glaze.",
+      });
+      await memory.add({
+        kind: "spending",
+        id: "bill-" + i,
+        saidAt,
+        text: "",
+        step: "read",
+        did: 1,
+        seconds: 1,
+        models: [],
+      });
     }
-    await new Ready(folder).make(memory);
+    if (count <= groups) await new Ready(folder).make(memory);
   }
   for (let n = 0; n < 5; n++) {
-    for (const { folder, times, lookup, hook } of n % 2 ? cases.toReversed() : cases) {
+    for (const { count, folder, times, hook } of n % 2 ? cases.toReversed() : cases) {
+      if (count > groups) await copyFile(saved, join(folder, "holding.db"));
       const ready = new Ready(folder);
       const run = (args: string[]) => {
         const result = spawnSync(process.execPath, args, {
@@ -106,22 +121,19 @@ try {
       const start = performance.now();
       assert.match(run(["src/grovememory.ts", "session", "past_typed"]), /blue glaze/);
       times.push(Math.round(performance.now() - start));
-      lookup.push(Number(run([import.meta.filename, "lookup"])));
+
       const then = performance.now();
       assert.equal(ready.state(), "ready");
       assert.equal(ready.held(["leaves"])?.get("leaves")?.length, 0);
       hook.push(Number((performance.now() - then).toFixed(3)));
     }
   }
-  for (const { messages, times, lookup, hook } of cases)
+  for (const { count, times, hook } of cases)
     console.log(
-      messages * 2 + Math.max(0, messages - 2),
+      count * 5,
       "items, CLI ms",
       times,
       median(times),
-      "lookup ms",
-      lookup,
-      median(lookup),
       "hook lookup ms",
       hook,
       median(hook),

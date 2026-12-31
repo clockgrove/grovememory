@@ -17,8 +17,11 @@ export function pastInput(record: readonly Item[]) {
         hidden.add(item.message);
     }
   }
+  const markSources = new Set<string>();
   const reread = new Set<string>();
   for (const item of record) {
+    if (item.kind === "decision") markSources.add(item.message);
+    if (item.kind === "addition") markSources.add(item.id);
     // Only these sources can lose a reading in readingsOf. Keep their whole
     // history since filtering agent decisions can change the winning match.
     if (item.kind === "reading" && (item.first || item.replaces || item.by === SCRIPT))
@@ -43,7 +46,12 @@ export function pastInput(record: readonly Item[]) {
   return {
     copies: items.filter((item) => item.kind === "copy"),
     hidden: [...hidden].map((id) => ({ id, source: sources.get(id) })),
-    marks: markInputs(record.filter((item) => item.kind !== "reading" || reread.has(item.message))),
+    markSources,
+    get marks() {
+      return markInputs(
+        record.filter((item) => item.kind !== "reading" || reread.has(item.message)),
+      );
+    },
   };
 }
 

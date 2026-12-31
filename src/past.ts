@@ -3,6 +3,7 @@ import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { momentOf, timeZoneOf } from "./days.ts";
 import { hash, historyFile, historyProgress, historyRunning } from "./history-info.ts";
 import { folderIn, openRecord } from "./open.ts";
+import type { PastScan } from "./past-copy.ts";
 import { Ready } from "./ready.ts";
 import { audience } from "./permissions.ts";
 import { find } from "./past-find.ts";
@@ -34,8 +35,9 @@ async function historyContext(
   env: NodeJS.ProcessEnv,
   local: (at: string) => string,
   session?: string,
+  prepared?: PastScan,
 ) {
-  const record = await new Ready(folderIn(env)).past(openRecord(env)).catch(() => {
+  const record = await new Ready(folderIn(env)).past(openRecord(env), prepared).catch(() => {
     throw new Error("Could not check permissions in the local record.");
   });
   const line = audience(record.copies, session);
@@ -47,7 +49,23 @@ async function historyContext(
     const current = alias.get(id)?.current;
     if (current) excluded.add(String(current));
   }
-  return { hidden: excluded, marks: pastMarks(db, record.marks, excluded, local) };
+  // Most entries have no decision. Only resolve standings when a result can carry a mark.
+  const sources = record.markSources;
+  let marks: ReturnType<typeof pastMarks> | undefined;
+  let aliasesLoaded = false;
+  function get(id: string) {
+    if (!aliasesLoaded && sources.size && !sources.has(id)) {
+      for (const { current } of db
+        .prepare("SELECT current FROM aliases WHERE legacy IN (SELECT value FROM json_each(?))")
+        .iterate(JSON.stringify([...sources])))
+        sources.add(String(current));
+      aliasesLoaded = true;
+    }
+    if (!sources.has(id)) return;
+    marks ??= pastMarks(db, record.marks, excluded, local);
+    return marks.get(id);
+  }
+  return { hidden: excluded, marks: { get } };
 }
 
 export function clock(zone: string) {
@@ -197,6 +215,7 @@ async function lookup(
   notes: string[],
   session?: string,
   grepTimeoutMs?: number,
+  prepared?: PastScan,
 ) {
   const args: PastArgs = pastInputs[name].parse(input);
   const zone = timeZoneOf(env);
@@ -206,7 +225,7 @@ async function lookup(
   const filter = filters(db, args, zone);
   if (!filter) return fit([...notes, "No matching session."]);
   const { where, values } = filter;
-  const { hidden, marks } = await historyContext(db, env, local, session);
+  const { hidden, marks } = await historyContext(db, env, local, session, prepared);
   const lines: Line[] = [];
   let omitted = false;
   const at = args.at ? moment(args.at, zone) : undefined;
@@ -390,6 +409,7 @@ export async function past(
   env: NodeJS.ProcessEnv,
   session?: string,
   grepTimeoutMs?: number,
+  prepared?: PastScan,
 ) {
   const record = folderIn(env);
   const file = historyFile(record);
@@ -402,7 +422,17 @@ export async function past(
       using db = new DatabaseSync(file, { readOnly: true, timeout: 3000 });
       db.exec("PRAGMA temp_store=MEMORY");
       notes.push(...historyStatus(db, record));
-      const text = await lookup(db, file, name, input, env, notes, session, grepTimeoutMs);
+      const text = await lookup(
+        db,
+        file,
+        name,
+        input,
+        env,
+        notes,
+        session,
+        grepTimeoutMs,
+        prepared,
+      );
       return { content: [{ type: "text" as const, text }], isError };
     } catch (error) {
       isError = true;

@@ -1,3 +1,4 @@
+import { isMainThread } from "node:worker_threads";
 /** Where the record's files are kept. */
 import { draftOf } from "./whole-file.ts";
 import { chmodSync, lstatSync, mkdirSync, readdirSync, realpathSync, watch } from "node:fs";
@@ -65,7 +66,10 @@ export class LocalFolder implements Storage {
   readonly #root: string;
 
   constructor(root: string) {
-    privateWrites();
+    // A worker shares the parent’s mask and cannot set it itself.
+    if (isMainThread) privateWrites();
+    else if ((process.umask() & 0o077) !== 0o077)
+      throw new Error("Set private writes before starting a record worker.");
     this.#root = root;
   }
 
@@ -102,6 +106,50 @@ export class LocalFolder implements Storage {
     mkdirSync(drafts, { recursive: true, mode: 0o700 });
     const watcher = watch(drafts, changed).on("error", failed);
     return () => watcher.close();
+  }
+
+  #days() {
+    return readdirSync(join(this.#root, "items"), { withFileTypes: true })
+      .filter((day) => day.isDirectory() && /^\d{4}-\d\d-\d\d$/.test(day.name))
+      .map((day) => day.name)
+      .sort();
+  }
+
+  // Between verification and use in this call, catch further publications.
+  // LocalFolder links, renames or unlinks a file for every record change.
+  directories() {
+    const root = join(this.#root, "items");
+    return this.#days()
+      .map((day) => {
+        const dir = lstatSync(join(root, day), { bigint: true });
+        return day + ":" + dir.dev + ":" + dir.ino + ":" + dir.ctimeNs;
+      })
+      .join("\n");
+  }
+
+  // Same order as MemoryRecord.items. Ignore stray paths as the record does.
+  *itemPaths() {
+    const root = this.#root;
+    for (const day of this.#days()) {
+      const path = `items/${day}`;
+      for (const name of readdirSync(join(root, path)).sort()) {
+        if (!name.endsWith(".md")) continue;
+        yield `${path}/${name}`;
+      }
+    }
+  }
+
+  pastStamps() {
+    const directories = this.directories();
+    const stamps = [];
+    for (const path of this.itemPaths()) {
+      // Neither stamp delimiter is allowed in an item id.
+      if (path.includes(":") || path.includes("\n")) continue;
+      const stamp = this.stamp(path);
+      if (!stamp) return;
+      stamps.push(stamp);
+    }
+    return { directories, stamps: stamps.join("") };
   }
 
   stamp(path: string) {

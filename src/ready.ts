@@ -8,7 +8,7 @@
  * reader has it made again.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
@@ -20,6 +20,7 @@ import { pastInput } from "./past-input.ts";
 import { Id, type Item } from "./items.ts";
 import { isLive, isWhole, readingsOf } from "./readings.ts";
 import type { MemoryRecord } from "./record.ts";
+import { appendPast, extendPast, type PastScan } from "./past-copy.ts";
 import { LocalFolder, privateWrites } from "./storage.ts";
 
 /** Every file of this code that one is made of: itself and what it imports, and what those do. */
@@ -38,9 +39,9 @@ const PRODUCER = (() => {
   return hash.digest().readUInt32BE() >>> 1 || 1; // SQLite takes 31 bits, and a new file has 0
 })();
 // Raise when the tables change, including changes to the meaning of stored values.
-const FORM = 2;
+const FORM = 3;
 const TABLES = `
-  CREATE TABLE past (data TEXT, digest TEXT);
+  CREATE TABLE past (data TEXT, stamps TEXT, digest TEXT);
   CREATE TABLE made (version TEXT, renamed TEXT);
   CREATE TABLE entry (place TEXT, since TEXT, until TEXT, kept TEXT);
   CREATE INDEX of_place ON entry (place);
@@ -99,25 +100,30 @@ const isAlive = (pid: number) => {
   }
 };
 
-// Bind the whole search input to the exact files read, including those that
-// contributed no search data. A new, replaced or unreadable item forces a strict read.
-function digest(data: string, stamps: Iterable<string | undefined>) {
-  const hash = createHash("sha256").update(data);
-  for (const stamp of stamps) {
-    if (!stamp) return undefined;
-    hash.update(stamp);
-  }
-  return hash.digest("hex");
+// Each batch binds its inputs to the files they came from, including files
+// with no search data. Neither message bodies nor spending are needed.
+function digest(data: string, stamps: string) {
+  return createHash("sha256").update(data).update("\0").update(stamps).digest("hex");
 }
 
-function snapshot(record: MemoryRecord, items: Item[], input?: ReturnType<typeof pastInput>) {
+function snapshot(record: MemoryRecord, items: Item[]) {
   if (!items.length || record.skippedItems().length) return;
-  const data = JSON.stringify(input ?? pastInput(items));
-  const sum = digest(
-    data,
-    items.values().map((item) => record.stampOf(item)),
+  const stamps = [];
+  for (const item of items) {
+    const stamp = record.stampOf(item);
+    if (!stamp) return;
+    stamps.push(stamp);
+  }
+  const data = JSON.stringify(
+    items.map((item) => {
+      if (item.kind === "spending" || item.kind === "note") return null;
+      if (item.kind === "extract") return { ...item, text: "" };
+      if (item.kind === "message") return { ...item, text: "", answering: item.answering && " " };
+      return item;
+    }),
   );
-  return sum && { data, sum };
+  const files = stamps.join("");
+  return { data, stamps: files, sum: digest(data, files) };
 }
 
 const current = (db: DatabaseSync) =>
@@ -133,55 +139,124 @@ export class Ready {
     this.#file = join(folder, "holding.db");
   }
 
-  // Same order as MemoryRecord.items. Ignore stray paths as the record does.
-  *#stamps() {
-    const root = dirname(this.#file);
-    const folder = new LocalFolder(root);
-    const days = readdirSync(join(root, "items"), { withFileTypes: true })
-      .filter((day) => day.isDirectory() && /^\d{4}-\d\d-\d\d$/.test(day.name))
-      .map((day) => day.name)
-      .sort();
-    for (const day of days) {
-      const path = `items/${day}`;
-      for (const name of readdirSync(join(root, path)).sort()) {
-        if (!name.endsWith(".md") || !Id.safeParse(name.slice(0, -3)).success) continue;
-        yield folder.stamp(`${path}/${name}`);
-      }
+  *#paths() {
+    for (const path of new LocalFolder(dirname(this.#file)).itemPaths()) {
+      if (Id.safeParse(path.slice(path.lastIndexOf("/") + 1, -3)).success) yield path;
     }
+  }
+
+  #matches(expected: string) {
+    const folder = new LocalFolder(dirname(this.#file));
+    let offset = 0;
+    for (const path of this.#paths()) {
+      const stamp = folder.stamp(path);
+      if (!stamp || !expected.startsWith(stamp, offset)) return false;
+      offset += stamp.length;
+    }
+    return offset === expected.length;
   }
 
   #save(db: DatabaseSync, copy: ReturnType<typeof snapshot>) {
     db.exec("DELETE FROM past");
-    if (copy) db.prepare("INSERT INTO past VALUES (?,?)").run(copy.data, copy.sum);
+    if (copy) appendPast(db, copy);
+  }
+
+  #batches() {
+    using db = new DatabaseSync(this.#file, { readOnly: true, timeout: PATIENCE });
+    if (!current(db)) return;
+    const kept = new Map<string, Item | null>();
+
+    const rows = db.prepare("SELECT * FROM past ORDER BY rowid").all();
+    const last = rows.at(-1)?.digest;
+    if (typeof last !== "string") return;
+    for (const { data, stamps, digest: sum } of rows) {
+      if (
+        typeof data !== "string" ||
+        typeof stamps !== "string" ||
+        typeof sum !== "string" ||
+        digest(data, stamps) !== sum
+      )
+        return;
+      const items: (Item | null)[] = JSON.parse(data);
+      const files = stamps.split("\n");
+      if (files.length !== items.length + 1) return;
+      for (const [i, item] of items.entries()) {
+        kept.set(files[i]!, item);
+      }
+    }
+    return { kept, last };
+  }
+
+  async #prepare(record: MemoryRecord, prepared?: PastScan) {
+    const batches = this.#batches();
+    if (!batches) return;
+    const { kept, last } = batches;
+    const paths: string[] = [];
+    const positions: number[] = [];
+    const items: (Item | null)[] = [];
+    const folder = new LocalFolder(dirname(this.#file));
+    const scan = await prepared?.result;
+    const directories = folder.directories();
+    const checked = scan?.directories === directories ? scan.stamps.split("\n") : undefined;
+    for (const file of checked ?? this.#paths()) {
+      if (!file) continue;
+      const stamp = checked ? file : folder.stamp(file)?.trimEnd();
+      if (!stamp) return;
+      const known = kept.get(stamp);
+      if (known === undefined) {
+        const path = checked ? file.slice(0, file.indexOf(":")) : file;
+        if (checked && !Id.safeParse(path.slice(path.lastIndexOf("/") + 1, -3)).success) continue;
+        paths.push(path);
+        positions.push(items.length);
+        items.push(null);
+      } else {
+        kept.delete(stamp);
+        items.push(known);
+      }
+    }
+    if (kept.size) return;
+    const added = paths.length ? await record.additions(paths) : [];
+    if (!added) return;
+    for (const [i, item] of added.entries()) {
+      const stamp = record.stampOf(item);
+      if (!stamp || folder.stamp(paths[i]!) !== stamp) return;
+      items[positions[i]!] = item;
+    }
+    if (folder.directories() !== directories) return;
+    const copy = snapshot(record, added);
+    if (copy) {
+      try {
+        const batch = { copy, last, producer: PRODUCER, form: FORM };
+        if (prepared && scan) prepared.save(batch);
+        else extendPast(this.#file, batch);
+      } catch {
+        // A read-only lookup can still use the additions.
+      }
+    }
+    return pastInput(items.filter((item) => item !== null));
   }
 
   /** Search never needs write access, even for a missing or obsolete copy. */
-  async past(record: MemoryRecord): Promise<ReturnType<typeof pastInput>> {
+  async past(record: MemoryRecord, prepared?: PastScan): Promise<ReturnType<typeof pastInput>> {
     try {
-      using db = new DatabaseSync(this.#file, { readOnly: true, timeout: PATIENCE });
-      if (current(db)) {
-        const row = db.prepare("SELECT data, digest FROM past").get();
-        if (
-          row &&
-          typeof row.data === "string" &&
-          typeof row.digest === "string" &&
-          digest(row.data, this.#stamps()) === row.digest
-        )
-          return JSON.parse(row.data);
-      }
+      const input = await this.#prepare(
+        record,
+        prepared?.record === dirname(this.#file) ? prepared : undefined,
+      );
+      if (input) return input;
     } catch {
       // A damaged database cannot establish which messages are safe.
     }
-    const items = await record.items({ requireComplete: true, readOnly: true });
+    const items = await record.items({ requireComplete: true, readOnly: true, fresh: true });
     const input = pastInput(items);
     if (items.length) {
       try {
-        const copy = snapshot(record, items, input);
+        const copy = snapshot(record, items);
         if (copy) {
           this.#use((db) => {
             db.exec("BEGIN IMMEDIATE");
             // An erase or redo may have finished during the strict read.
-            if (digest(copy.data, this.#stamps()) !== copy.sum) return;
+            if (!this.#matches(copy.stamps)) return;
             this.#save(db, copy);
             db.exec("COMMIT");
           });

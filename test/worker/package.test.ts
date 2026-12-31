@@ -328,6 +328,23 @@ test("install the packed command and run the memory without a checkout", async (
     await client.close();
   }
   assert.match(run("session", "what_holds"), /\[hens\]/);
+  // The same search can succeed serially if the packaged worker fails to load.
+  // The database identifies its producer by a digest of the installed code.
+  const { Ready } = await import(pathToFileURL(join(installed, "dist/src/ready.js")).href);
+  await new Ready(join(home, "record")).make(record);
+  const observe = join(root, "observe.mjs");
+  await writeFile(
+    observe,
+    `process.on("worker", worker => worker.once("message", result => {
+      if (result?.stamps) console.error("Received record stamps");
+    }));`,
+  );
+  const search = spawnSync(bin, ["session", "past_typed"], {
+    ...options,
+    env: { ...env, NODE_OPTIONS: `--import=${pathToFileURL(observe)}` },
+  });
+  assert.equal(search.status, 0, search.stderr);
+  assert.match(search.stderr, /^Received record stamps$/m);
   // An explicit record takes precedence even when the saved setting cannot be read.
   await mkdir(join(settings, "record-dir"));
   assert.match(

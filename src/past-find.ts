@@ -5,7 +5,7 @@ import type { PastArgs } from "./past-tools.ts";
 type Row = Record<string, SQLOutputValue>;
 interface Context {
   hidden: Set<string>;
-  marks: ReadonlyMap<string, readonly string[]>;
+  marks: Pick<ReadonlyMap<string, readonly string[]>, "get">;
   local: (at: string) => string;
   omit: () => void;
 }
