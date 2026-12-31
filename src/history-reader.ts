@@ -117,7 +117,7 @@ export type Op =
   | { t: "skip"; id: string }
   | { t: "mark"; s: string; harness: string }
   | { t: "link"; child: string; parent: string }
-  | { t: "title"; s: string; harness: string; title: string; ord: string };
+  | { t: "title"; s: string; harness: string; title: string; ord: string; undated?: boolean };
 
 /** What the writer is asked before anything is redacted: 1 the entry's text, 2 the result's. */
 export interface Ask {
@@ -320,6 +320,7 @@ export function serve(port: MessagePort) {
           s: keyOf("s", session),
           harness,
           title: await clean(value),
+          undated: !Number.isFinite(at),
           ord: new Date(Number.isFinite(at) ? at : modified).toISOString(),
         });
       };
@@ -486,8 +487,10 @@ export function serve(port: MessagePort) {
     const sink: Parameters<typeof visitClaude>[2] = {
       historyStore: true,
       fallback,
-      title(session, value) {
-        titles.set(session, { value, ord: `${lastAt}/${String(titleCount++).padStart(9, "0")}` });
+      title(session, value, time) {
+        const at =
+          time !== undefined && Number.isFinite(time) ? new Date(time).toISOString() : lastAt;
+        titles.set(session, { value, ord: `${at}/${String(titleCount++).padStart(9, "0")}` });
       },
       async mark(session) {
         const s = keyOf("s", session);

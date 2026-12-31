@@ -865,7 +865,8 @@ export async function historyHeader(path: string, harness?: "codex" | "copilot")
     if ((!harness || harness === "copilot") && row?.type === "session.start")
       return { harness: "copilot" as const, header: new CopilotLog(row.data, row.timestamp, true) };
     // An explicit directory may contain Claude logs. Stop at their first valid row.
-    if (!harness) return { harness: "claude-code" as const };
+    if (!harness && typeof (row.forkedFrom?.sessionId ?? row.sessionId) === "string")
+      return { harness: "claude-code" as const };
   }
 }
 
@@ -1217,7 +1218,7 @@ export async function* find(
   const projectAt = async (folder: string) => (await placeAt(folder))?.();
   const projectOf = (row: Row, session: string) => {
     const set = projects[session] ?? projects[row.sessionId];
-    if (set !== undefined) return projectName(set) || undefined;
+    if (typeof set === "string") return projectName(set) || undefined;
     return typeof row.cwd === "string" ? projectAt(row.cwd) : undefined;
   };
 
@@ -1238,6 +1239,7 @@ export async function* find(
     async function context(row: Row): Promise<Source | undefined> {
       const session = row.forkedFrom?.sessionId ?? row.sessionId;
       if (!acceptsContext || !session) return {};
+      if (typeof session !== "string") return;
       let project = await projectOf(row, session);
       if (!project && history?.fallback && projects[session] === undefined) {
         const place = row.repository ? placeOf(row.repository) : row.place;
@@ -1323,6 +1325,7 @@ export async function* find(
               (block) =>
                 block?.type === "tool_use" &&
                 block.name === "AskUserQuestion" &&
+                typeof block.id === "string" &&
                 block.id === dialogId,
             )
           )
@@ -1373,6 +1376,7 @@ export async function* find(
             if (
               block?.type === "tool_use" &&
               block.name === "AskUserQuestion" &&
+              typeof block.id === "string" &&
               ids.has(placeKey(String(block.id)))
             ) {
               dialogs.set(block.id, { ...source, at: row.timestamp, model: row.message.model });
@@ -1410,7 +1414,7 @@ export async function* find(
         const at = Number.isFinite(time) ? new Date(time).toISOString() : "";
         if (acceptsContext && !acceptsContext(session, project, at)) return;
       }
-      await observe(row, async () => project);
+      await observe({ ...row, sentAtMs: previous ?? next }, async () => project);
     }
 
     prompts: for await (const item of rows(
@@ -1449,7 +1453,9 @@ export async function* find(
       if (placed && !reader && row.type === "assistant" && !row.isCompactSummary) {
         const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
         const asked = blocks.flatMap((block) =>
-          block?.type === "tool_use" && block.name === "AskUserQuestion"
+          block?.type === "tool_use" &&
+          block.name === "AskUserQuestion" &&
+          typeof block.id === "string"
             ? [placeKey(String(block.id))]
             : [],
         );
@@ -1563,12 +1569,21 @@ export async function* find(
         }
         if (
           historyStore &&
-          blocks.some((block) => block?.type === "tool_use" && block.name === "AskUserQuestion")
+          blocks.some(
+            (block) =>
+              block?.type === "tool_use" &&
+              block.name === "AskUserQuestion" &&
+              typeof block.id === "string",
+          )
         )
           dialogs.clear();
         if (!dialogs.size) dialogPlaces.clear();
         for (const block of blocks)
-          if (block?.type === "tool_use" && block.name === "AskUserQuestion") {
+          if (
+            block?.type === "tool_use" &&
+            block.name === "AskUserQuestion" &&
+            typeof block.id === "string"
+          ) {
             dialogs.set(block.id, { ...source, at: row.timestamp, model: row.message.model });
             if (begin !== undefined) dialogPlaces.set(block.id, [begin, end]);
           }
@@ -1669,7 +1684,10 @@ export async function* find(
       };
 
       const answered =
-        Array.isArray(content) && content.find((part) => part?.type === "tool_result");
+        Array.isArray(content) &&
+        content.find(
+          (part) => part?.type === "tool_result" && typeof part.tool_use_id === "string",
+        );
       if (answered) {
         const result = row.toolUseResult;
         let dialog = dialogs.get(answered.tool_use_id);

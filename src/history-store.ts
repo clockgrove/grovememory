@@ -207,11 +207,31 @@ function sweep(db: DatabaseSync) {
     DELETE FROM projects WHERE NOT EXISTS (SELECT 1 FROM items WHERE p=projects.n)`);
 }
 
+// Keep one removal boundary per session even after its last entry goes away.
+// The digest identifies an undated name when only the file time changes.
+function retireTitle(db: DatabaseSync) {
+  const save = db.prepare("INSERT OR REPLACE INTO limits(scope,until) VALUES(?,?)");
+  const clear = db.prepare("UPDATE sessions SET title=NULL WHERE n=?");
+  return (session: Record<string, unknown>) => {
+    save.run(
+      "title/" + session.harness + "/" + session.key,
+      JSON.stringify([session.titled, hash(String(session.title))]),
+    );
+    clear.run(Number(session.n));
+  };
+}
+
 export function forgetIds(record: string, ids: Iterable<string>) {
   if (!existsSync(historyFile(record))) return;
   using turn = openForCommand(record);
   const { db } = turn;
   const mark = db.prepare("INSERT OR IGNORE INTO removed VALUES(?)");
+  // Logs need not say which message supplied a title. Retire the current
+  // name even if the last entry goes away and a later scan recreates the session.
+  const titled = db.prepare(
+    "SELECT s.n,s.key,s.harness,s.titled,s.title FROM sessions s JOIN items i ON i.s=s.n WHERE i.id=? AND s.title IS NOT NULL",
+  );
+  const retire = retireTitle(db);
   const drop = db.prepare("DELETE FROM items WHERE id=?");
   const discard = db.prepare("DELETE FROM pending WHERE id=?");
   const alias = db.prepare("SELECT current FROM aliases WHERE legacy=?");
@@ -219,6 +239,8 @@ export function forgetIds(record: string, ids: Iterable<string>) {
     mark.run(original);
     const id = String(alias.get(original)?.current ?? original);
     mark.run(id);
+    const session = titled.get(id);
+    if (session) retire(session);
     drop.run(id);
     discard.run(id);
   }
@@ -255,8 +277,14 @@ export function forgetHistory(
   // A reply that came from what is erased goes too, wherever the message that kept it is.
   const clear =
     "UPDATE items SET answering=NULL, answeringAt=NULL, answeringStart=NULL, model=NULL, answeringProjects=NULL, answeringSessionKey=NULL WHERE ";
-  if (what === "before") db.prepare(clear + "coalesce(answeringStart, answeringAt) < ?").run(until);
-  else if (what === "session") db.prepare(clear + `answeringSessionKey IN (${family})`).run(key);
+  if (what === "before") {
+    db.prepare(clear + "coalesce(answeringStart, answeringAt) < ?").run(until);
+    const retire = retireTitle(db);
+    const early = db.prepare(
+      "SELECT n,key,harness,titled,title FROM sessions WHERE title IS NOT NULL AND titled < ?",
+    );
+    for (const session of early.iterate(until)) retire(session);
+  } else if (what === "session") db.prepare(clear + `answeringSessionKey IN (${family})`).run(key);
   else db.prepare(clear + "? IN (SELECT value FROM json_each(answeringProjects))").run(key);
   if (what === "session") db.prepare("DELETE FROM flags WHERE key=?").run(key);
   sweep(db);
@@ -406,6 +434,7 @@ class Writer {
       wait: q("INSERT OR IGNORE INTO waiting VALUES(?,?,?)"),
       project: q("SELECT n FROM projects WHERE key=?"),
       addProject: q("INSERT INTO projects(key,project) VALUES(?,?)"),
+      retired: q("SELECT until FROM limits WHERE scope=?"),
       titled: q("SELECT n,titled FROM sessions WHERE key=? AND harness=?"),
       rename: q("UPDATE sessions SET title=?,titled=? WHERE n=?"),
       mark: q(
@@ -463,7 +492,7 @@ class Writer {
   rules() {
     return {
       limits: this.db
-        .prepare("SELECT scope,until FROM limits ORDER BY scope")
+        .prepare("SELECT scope,until FROM limits WHERE scope NOT LIKE 'title/%' ORDER BY scope")
         .all()
         .map((row): [string, string] => [String(row.scope), String(row.until)]),
       helpers: this.db
@@ -597,8 +626,16 @@ class Writer {
       this.#drop(op.id);
     } else if (op.t === "mark") q.mark!.run(op.s, op.harness);
     else if (op.t === "title") {
-      const session = q.titled!.get(op.s, op.harness);
       const ord = `${op.ord}/${log.key}`;
+      const cutoff = q.retired!.get("all");
+      if (cutoff && op.ord < String(cutoff.until)) return;
+      const retired = q.retired!.get("title/" + op.harness + "/" + op.s);
+      if (retired) {
+        const [last, digest] = JSON.parse(String(retired.until));
+        // An index rewrite can give an unchanged, undated title a newer file time.
+        if (ord <= last || (op.undated && hash(op.title) === digest)) return;
+      }
+      const session = q.titled!.get(op.s, op.harness);
       if (!session) q.wait!.run(op.s, op.harness, log.n);
       else if (ord >= String(session.titled ?? "")) q.rename!.run(op.title, ord, Number(session.n));
     } else if (op.t === "result") this.#orphan(op, log);

@@ -50,7 +50,7 @@ export function copilotPart(path: string, sink: Sink) {
       harness: "copilot",
       ...(typeof helper === "string" && helper && { helper }),
     };
-    const call = data.toolCallId;
+    const call = typeof data.toolCallId === "string" ? data.toolCallId : undefined;
     const runId = `copilot-run-${session}-${call}`;
     if (type === "tool.execution_start") {
       if (call && typeof data.toolName === "string" && data.toolName)

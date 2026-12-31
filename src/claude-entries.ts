@@ -61,7 +61,7 @@ export async function visitClaude(
   files: string[],
   options: Options & Pick<LogOptions, "allows">,
   sink: Sink & {
-    title(session: string, title: string): void | Promise<void>;
+    title(session: string, title: string, time?: number): void | Promise<void>;
     mark(session: string): void | Promise<void>;
     unattended(session: string): boolean;
     skippedCall?(id: string): Promise<void>;
@@ -80,7 +80,11 @@ export async function visitClaude(
       const session = row.forkedFrom?.sessionId ?? row.sessionId;
       if (typeof session !== "string" || !session) return;
       if (row.type === "custom-title" && typeof row.customTitle === "string") {
-        await sink.title(session, row.customTitle.trim().toWellFormed());
+        await sink.title(
+          session,
+          row.customTitle.trim().toWellFormed(),
+          new Date(row.sentAtMs ?? row.timestamp).getTime(),
+        );
         return;
       }
       // What a person types from their phone or the desktop app has the source "sdk" too.
