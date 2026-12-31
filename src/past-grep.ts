@@ -29,7 +29,6 @@ interface Hit extends Position {
 interface Matches {
   count: number;
   hits: Hit[];
-  omitted: boolean;
 }
 
 function firstMatch(regex: RegExp, row: Record<string, unknown>): Position | undefined {
@@ -60,17 +59,14 @@ function scan({
   const regex = new RegExp(pattern, flags);
   using db = new DatabaseSync(file, { readOnly: true, timeout: 3000 });
   db.exec("PRAGMA temp_store=MEMORY");
-  const result: Matches = { count: 0, hits: [], omitted: false };
+  const result: Matches = { count: 0, hits: [] };
   // Unary + keeps the row partition from displacing the time index.
   const rows = db.prepare(`SELECT rowid,id,at,name,body,result FROM entries
     WHERE ${where} AND ${timed ? "+" : ""}rowid BETWEEN ? AND ?`);
   for (const row of rows.iterate(...values, low, high)) {
+    if (hidden.has(String(row.id))) continue;
     const position = firstMatch(regex, row);
     if (!position) continue;
-    if (hidden.has(String(row.id))) {
-      result.omitted = true;
-      continue;
-    }
     // Keep keys and positions for the newest hits. Ordering the full rows in SQLite would
     // sort every tool body and result in memory before testing the expression.
     result.count++;
@@ -136,7 +132,6 @@ export async function grep(
     return {
       hits: hits.slice(-take),
       count: results.reduce((n, p) => n + p.count, 0),
-      omitted: results.some((p) => p.omitted),
     };
   } finally {
     clearTimeout(timer);

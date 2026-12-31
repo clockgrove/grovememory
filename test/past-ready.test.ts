@@ -27,11 +27,16 @@ const grant = said(
   { permission: { all: false, sensitive: false }, text: "blue permit" },
   { session: "kiln" },
 );
-const blue = said("blue", 2, { text: "blue glaze" }, { session: "kiln" });
+const blue = [
+  ...said("blue", 2, { text: "blue glaze" }, { session: "kiln" }),
+  readingOf("claude-u2", ["blue glaze"])[0]!,
+];
 const replacement = said("red", 3, { text: "Use red.", ...does("replaces", "blue", "yes") });
 const marks = (text: string) =>
-  text.split("\n").filter((line) => line.startsWith("No longer holds:"));
-const replaced = 'No longer holds: "blue glaze" Replaced at Apr 3, 2031, 9:00 AM by "Use red."';
+  text.match(
+    /^No longer holds:\n> .*?(?:\n(?:Ended|Expired) at .*|\nReplaced at .* by\n> .*)?$/gm,
+  ) ?? [];
+const replaced = "No longer holds:\n> blue glaze\nReplaced at Apr 3, 2031, 9:00 AM by\n> Use red.";
 
 async function setup(t: TestContext) {
   const { env, logs, settings } = await home(t);
@@ -102,7 +107,6 @@ test("ready 2 ordinary readings add no mark inputs while replacements still show
     memory,
     ...blue,
     ...replacement,
-    readingOf("claude-u2", ["blue glaze"])[0]!,
     readingOf("m-red", ["Use red."])[0]!,
     ...said("green", 4),
     readingOf("m-green", ["green"])[0]!,
@@ -149,7 +153,8 @@ test("ready 4 the next call sees each write even without its completion callback
     },
   );
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2030-01-01") });
-  assert.match(await call(), /blue permit/);
+  assert.doesNotMatch(await call(), /blue permit/);
+  assert.match(await call("past_typed", "kiln"), /blue permit/);
   await add(stopped, grant[1]!);
   assert.doesNotMatch(await call(), /blue permit/);
   await add(stopped, ...replacement);
@@ -159,13 +164,13 @@ test("ready 4 the next call sees each write even without its completion callback
   const correction = tap("blue", "outdated", 4);
   await add(stopped, correction);
   assert.deepEqual(marks(await call()), [
-    'No longer holds: "blue glaze" Ended at Apr 4, 2031, 9:00 AM.',
+    "No longer holds:\n> blue glaze\nEnded at Apr 4, 2031, 9:00 AM.",
   ]);
   await add(stopped, retract(correction.id));
   assert.deepEqual(marks(await call()), []);
   await add(stopped, ...said("stop", 5, does("ends", "blue", "yes")));
   assert.deepEqual(marks(await call()), [
-    'No longer holds: "blue glaze" Ended at Apr 5, 2031, 9:00 AM.',
+    "No longer holds:\n> blue glaze\nEnded at Apr 5, 2031, 9:00 AM.",
   ]);
 });
 

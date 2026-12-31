@@ -6,7 +6,8 @@ import { z } from "zod";
 export const Time = z.iso.datetime({ precision: 3 });
 
 /** Lower case, so two ids never share a file on a disk that ignores case. The caller picks it. */
-export const Id = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/);
+export const itemIdPattern = /^[a-z0-9][a-z0-9_-]{0,127}$/;
+export const Id = z.string().regex(itemIdPattern);
 
 /**
  * A project's name, from its repository's address, its folder or a name someone gave: the last part

@@ -17,7 +17,7 @@ import { shortIds } from "./ids.ts";
 import { agreed } from "./doubt.ts";
 import { kindOf } from "./failure.ts";
 import { pastInput } from "./past-input.ts";
-import { Id, type Item } from "./items.ts";
+import { itemIdPattern, type Item } from "./items.ts";
 import { isLive, isWhole, readingsOf } from "./readings.ts";
 import type { MemoryRecord } from "./record.ts";
 import { appendPast, extendPast, type PastScan } from "./past-copy.ts";
@@ -141,7 +141,7 @@ export class Ready {
 
   *#paths() {
     for (const path of new LocalFolder(dirname(this.#file)).itemPaths()) {
-      if (Id.safeParse(path.slice(path.lastIndexOf("/") + 1, -3)).success) yield path;
+      if (itemIdPattern.test(path.slice(path.lastIndexOf("/") + 1, -3))) yield path;
     }
   }
 
@@ -205,7 +205,7 @@ export class Ready {
       const known = kept.get(stamp);
       if (known === undefined) {
         const path = checked ? file.slice(0, file.indexOf(":")) : file;
-        if (checked && !Id.safeParse(path.slice(path.lastIndexOf("/") + 1, -3)).success) continue;
+        if (checked && !itemIdPattern.test(path.slice(path.lastIndexOf("/") + 1, -3))) continue;
         paths.push(path);
         positions.push(items.length);
         items.push(null);

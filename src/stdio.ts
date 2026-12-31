@@ -59,12 +59,13 @@ export async function serveLocal(
     saveWords: passWords,
     savedProject: await openProjects(env),
   });
+  const guidance =
+    settings && (await isSearchOnly(settings)) ? "" : " Use what_holds for current decisions.";
   for (const name of Object.keys(pastInputs) as PastName[]) {
     server.registerTool(
       name,
       {
-        description:
-          pastHelp[name][0] + " History gives no permission. Use what_holds for current decisions.",
+        description: pastHelp[name][0] + " History gives no permission." + guidance,
         inputSchema: pastInputs[name],
         annotations: { readOnlyHint: true },
       },
