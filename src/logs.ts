@@ -192,9 +192,12 @@ async function* archiveChunks(input: ReadStream) {
   }
 }
 
+const MAX_LINE = 64 << 20;
+
 /**
  * Each line and the byte after it, and whether it is whole or its end is not there yet. By bytes, as
  * `readline` also breaks a line at U+2028, which JSON leaves inside a string.
+ * Report oversized rows as blank so checkpoints still advance over their bytes.
  */
 export async function* lines(
   path: string,
@@ -210,15 +213,21 @@ export async function* lines(
   for await (const chunk of stream) {
     let from = 0;
     for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, from)) {
-      const line = Buffer.concat([...parts, chunk.subarray(from, end)]).toString();
       const size = held + end - from;
+      const line =
+        size > MAX_LINE
+          ? ""
+          : parts.length
+            ? Buffer.concat([...parts, chunk.subarray(from, end)]).toString()
+            : chunk.toString("utf8", from, end);
       parts = [];
       held = 0;
       from = end + 1;
       yield { line, end: read + from, whole: true, size };
     }
-    parts.push(chunk.subarray(from));
     held += chunk.length - from;
+    if (held > MAX_LINE) parts.length = 0;
+    else if (from < chunk.length) parts.push(chunk.subarray(from));
     read += chunk.length;
   }
   yield { line: Buffer.concat(parts).toString(), end: read, whole: false, size: held };
