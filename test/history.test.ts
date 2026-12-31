@@ -69,6 +69,21 @@ async function setup(t: TestContext) {
   return { ...h, record, folder, path, file, project, scan, query, bodies, absent };
 }
 
+test("an entry written again with the same texts leaves the word index as it is", async (t) => {
+  const h = await setup(t);
+  await writeFile(h.file, lines(agent(1, text("Fire at noon?")), user(2, "yes")));
+  await h.scan();
+  using db = new DatabaseSync(h.path);
+  const index = () => db.prepare("SELECT id,hex(block) FROM words_data ORDER BY id").all();
+  const before = index();
+  db.exec("UPDATE items SET at=at, body=body, answering=answering");
+  assert.deepEqual(index(), before);
+  db.exec("UPDATE items SET answering='At dusk' WHERE kind='typed'");
+  const found = db.prepare("SELECT count(*) n FROM words WHERE words MATCH ?");
+  assert.equal(found.get("dusk")!.n, 1);
+  assert.equal(found.get("answering:noon")!.n, 0);
+});
+
 test("history indexes old entries and helpers once and skips unchanged files", async (t) => {
   const h = await setup(t);
   const helper = join(h.project, "kiln/subagents");
@@ -77,9 +92,17 @@ test("history indexes old entries and helpers once and skips unchanged files", a
     join(helper, "agent-a.jsonl"),
     lines({ ...agent(3, text("glaze")), isSidechain: true }),
   );
+  const started = join(helper, "workflows/wf_1");
+  await mkdir(started, { recursive: true });
+  await writeFile(
+    join(started, "agent-b.jsonl"),
+    lines({ ...agent(4, text("kiln cools")), isSidechain: true }),
+  );
+  await writeFile(join(started, "journal.jsonl"), "{}\n");
   await writeFile(h.file, lines(user(1, "fire"), agent(2, text("ceramic")), user(1, "fire")));
-  assert.equal(await h.scan(), 2);
-  assert.deepEqual(h.bodies(), ["fire", "ceramic", "glaze"]);
+  assert.equal(await h.scan(), 3);
+  assert.deepEqual(h.bodies(), ["fire", "ceramic", "glaze", "kiln cools"]);
+  assert.deepEqual(h.query("SELECT helper FROM entries WHERE body='kiln cools'"), [["b"]]);
   assert.deepEqual(h.query("SELECT body FROM words WHERE words MATCH 'ceramic'"), [["ceramic"]]);
   assert.deepEqual(h.query("SELECT helper FROM entries WHERE body LIKE '%laz%'"), [["a"]]);
   const old = await stat(h.path, { bigint: true });

@@ -272,9 +272,12 @@ export type LogLevel =
   | "day"
   | "session-state"
   | "copilot"
-  | "helpers";
+  | "helpers"
+  | "workflows";
 export function logChild(level: LogLevel, name: string, history = false) {
+  if (level === "helpers" && name === "workflows") return "workflows";
   if (level === "helpers") return /^agent-.*\.jsonl$/.test(name) ? "log" : undefined;
+  if (level === "workflows") return "helpers"; // a folder for each run
   if (history) {
     if ((level === "project" || level === "session") && name === "subagents") return "helpers";
     if (level === "copilot" && name === "workspace.yaml") return "log";
@@ -321,7 +324,7 @@ export async function scanLogs(
   let firstError: unknown;
   let watchingProjects = false;
 
-  const helpers = "*/subagents/agent-*.jsonl";
+  const helpers = "*/subagents/{agent-*,workflows/*/agent-*}.jsonl";
   // Glob hides inaccessible directories and skips linked projects. Walk the same levels as watchLogs.
   const scan = async (folder: string, level: LogLevel): Promise<boolean> => {
     await access(folder, constants.R_OK | constants.X_OK);

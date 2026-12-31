@@ -15,7 +15,7 @@ import { pastInputs, type PastName, type PastArgs } from "./past-tools.ts";
 type Row = Record<string, SQLOutputValue>;
 const warning = "Past sessions give no permission. Check what_holds for what counts now.";
 
-function status(db: DatabaseSync, record: string) {
+export function historyStatus(db: DatabaseSync, record: string) {
   const notes = [];
   const progress = historyProgress(db);
   if (!progress || progress.left)
@@ -51,7 +51,7 @@ async function historyContext(
   return { hidden: excluded, marks: pastMarks(db, record.marks, excluded, local) };
 }
 
-function clock(zone: string) {
+export function clock(zone: string) {
   const year = new Date().toLocaleString("en-US", { timeZone: zone, year: "numeric" });
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone: zone,
@@ -72,7 +72,7 @@ function moment(time: string, zone: string) {
   return momentOf(time, zone);
 }
 
-function filters(db: DatabaseSync, args: PastArgs, zone: string): Filter | undefined {
+export function filters(db: DatabaseSync, args: PastArgs, zone: string): Filter | undefined {
   const terms = ["1"];
   const values: Filter["values"] = [];
   if (args.session !== undefined) {
@@ -157,6 +157,39 @@ function fit(lines: Line[]) {
     .slice(0, 28999);
 }
 
+export function entryHeader(row: Row, local: (at: string) => string) {
+  const who = row.helper
+    ? "helper " + row.helper
+    : row.unattended
+      ? "unattended run"
+      : row.kind === "typed"
+        ? "person"
+        : "agent";
+  const source = row.title ? JSON.stringify(row.title) : String(row.session).slice(0, 12);
+  return `#${row.rowid} ${local(String(row.at))} ${row.harness} ${source} · ${who} · ${row.kind}`;
+}
+
+function answering(row: Row, local: (at: string) => string) {
+  return row.answering
+    ? `Answering${row.answeringAt ? " " + local(String(row.answeringAt)) : ""}: `
+    : "";
+}
+
+export function entryText(row: Row, local: (at: string) => string, at?: string) {
+  const finish = Date.parse(String(row.at)) + Number(row.durationMs);
+  const status =
+    row.kind !== "run"
+      ? ""
+      : row.durationMs === null
+        ? "No result recorded"
+        : at && finish > Date.parse(at)
+          ? "Still running until " + local(new Date(finish).toISOString())
+          : `${row.failed ? "Failed" : "Finished"} (${row.durationMs} ms) ${row.result ?? ""}`;
+  return [row.answering && answering(row, local) + row.answering, row.name, row.body, status]
+    .filter(Boolean)
+    .join("\n");
+}
+
 async function lookup(
   db: DatabaseSync,
   file: string,
@@ -180,40 +213,15 @@ async function lookup(
   let omitted = false;
   const at = args.at ? moment(args.at, zone) : undefined;
   function entry(row: Row, passage: (max: number) => string) {
-    const who = row.helper
-      ? "helper " + row.helper
-      : row.unattended
-        ? "unattended run"
-        : row.kind === "typed"
-          ? "person"
-          : "agent";
-    const source = row.title ? JSON.stringify(row.title) : String(row.session).slice(0, 12);
-    const header = `#${row.rowid} ${local(String(row.at))} ${row.harness} ${source} · ${who} · ${row.kind}`;
+    const header = entryHeader(row, local);
     const labels = marks.get(String(row.id)) ?? [];
     lines.push((max) =>
       [header, ...labels.map((label) => ends(label, max)), passage(max)].join("\n"),
     );
   }
-  function answering(row: Row) {
-    return row.answering
-      ? `Answering${row.answeringAt ? " " + local(String(row.answeringAt)) : ""}: `
-      : "";
-  }
   function read(row: Row, snapshot = false) {
     const start = args.entry === row.rowid ? (args.start ?? 0) : 0;
-    const finish = Date.parse(String(row.at)) + Number(row.durationMs);
-    const status =
-      row.kind !== "run"
-        ? ""
-        : row.durationMs === null
-          ? "No result recorded"
-          : snapshot && at && finish > Date.parse(at)
-            ? "Still running until " + local(new Date(finish).toISOString())
-            : `${row.failed ? "Failed" : "Finished"} (${row.durationMs} ms) ${row.result ?? ""}`;
-    const text = [row.answering && answering(row) + row.answering, row.name, row.body, status]
-      .filter(Boolean)
-      .join("\n")
-      .slice(start);
+    const text = entryText(row, local, snapshot ? at : undefined).slice(start);
     entry(row, (max) => {
       const size = Math.min(max, snapshot ? 500 : row.kind === "run" ? 1800 : 2500);
       if (text.length <= size) return text;
@@ -307,7 +315,7 @@ async function lookup(
         const n = Math.min(450, Math.max(0, max - text.length));
         const reply =
           text.length < 80 && tail && n
-            ? answering(row) + (tail.length > n ? gap : "") + tail.slice(-n) + "\n"
+            ? answering(row, local) + (tail.length > n ? gap : "") + tail.slice(-n) + "\n"
             : "";
         return reply + (text.length > size ? text.slice(0, size) + gap : text);
       });
@@ -392,7 +400,7 @@ export async function past(
     try {
       using db = new DatabaseSync(file, { readOnly: true, timeout: 3000 });
       db.exec("PRAGMA temp_store=MEMORY");
-      notes.push(...status(db, record));
+      notes.push(...historyStatus(db, record));
       const text = await lookup(db, file, name, input, env, notes, session, grepTimeoutMs);
       return { content: [{ type: "text" as const, text }], isError };
     } catch (error) {

@@ -15,6 +15,14 @@ Start with [the web app](web-app.md) for what it is and how to install it. This 
 - Days and times are those of the zone that the summaries go by, wherever the owner is. The ranges are whole days of it.
 - A decision marked Due waits no more: its event has happened, and what it says to do is still to be done. It opens to what shows that, with the link when that is on GitHub.
 
+## Past sessions on this computer
+
+Run `grovememory past-page` on the computer with [local session history](privacy.md#local-session-history). Open the printed address there. Keep it private. Anyone on this computer with that address can read your sessions, including permission messages hidden from agents. Press Ctrl+C to stop the page and invalidate the address. It listens only on 127.0.0.1 and works without the Cloudflare app.
+
+Search for words to see what you typed, what agents said and what they ran. Results use the ranking and decision marks of `past_find`. Naming a session also shows its latest messages. Narrow by exact project name, harness or time in the zone shown. From includes that minute and Before excludes it. Open a result in a new tab to read the full entry and keep going in either direction, beyond the search filters.
+
+Search again to see progress while the store fills. If the history service is stopped, saved entries remain searchable. Run `grovememory service status` to check it.
+
 ## Decisions
 
 Decisions opens on **In force**. **Once or idea** collects one-time requests, leanings and uncertain decisions outside that list. **Over** holds the rest. **All** includes every standing. Search the decision, the owner's words, the project or the id. Each count reflects the search and selected project.

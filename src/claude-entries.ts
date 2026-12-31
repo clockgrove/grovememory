@@ -1,4 +1,3 @@
-import { basename, dirname } from "node:path";
 import { type Entry } from "./entries.ts";
 import { find, type LogOptions, scanLogs } from "./logs.ts";
 import { finish, visit, type Sink, type Result, type Options } from "./history.ts";
@@ -73,10 +72,10 @@ export async function visitClaude(
   > = {},
 ) {
   const parts = files.map((path) => {
-    const helper =
-      basename(dirname(path)) === "subagents"
-        ? basename(path, ".jsonl").slice("agent-".length)
-        : undefined;
+    // An agent that a workflow started has its log in `subagents/workflows/<run>/`.
+    const helper = /[/\\]subagents[/\\](?:workflows[/\\][^/\\]+[/\\])?agent-([^/\\]+)\.jsonl$/.exec(
+      path,
+    )?.[1];
     async function observe(row: Row, project: () => Promise<string | undefined>) {
       const session = row.forkedFrom?.sessionId ?? row.sessionId;
       if (!session) return;

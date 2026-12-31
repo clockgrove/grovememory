@@ -85,6 +85,7 @@ test("install the packed command and run the memory without a checkout", async (
     "holding",
     "hook",
     "index-log",
+    "past-page",
     "redact-again",
     "reread",
     "service",
@@ -189,6 +190,25 @@ test("install the packed command and run the memory without a checkout", async (
   assert.match(await readFile(join(out, "worker.js"), "utf8"), /GroveIndexServer/);
   assert.ok((await readdir(out)).some((file) => file.endsWith("marked.js")));
   assert.ok(!(await readdir(join(installed, "dist"))).includes(".wrangler"));
+  // The readers of past sessions are threads that start from a file of the package.
+  const history = { ...env, GROVEMEMORY_DIR: join(root, "history") };
+  const service = spawn(bin, ["feed", "--search-only", logs], {
+    cwd,
+    env: history,
+    stdio: "inherit",
+  });
+  const stopped = once(service, "exit");
+  try {
+    const typed = () =>
+      spawnSync(bin, ["session", "past_typed"], { ...options, env: history }).stdout;
+    await t.waitFor(() => assert.match(typed(), /Check the nest at noon\./), {
+      timeout: 30000,
+      interval: 200,
+    });
+  } finally {
+    service.kill("SIGTERM");
+    await stopped;
+  }
   // Keep reading paused and the hosted redactor offline. The new message must wait for it.
   await writeFile(join(settings, "off"), "");
   const usage = join(root, "moved");
