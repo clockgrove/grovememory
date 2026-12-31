@@ -8,7 +8,9 @@ import { home } from "./helpers/setup.ts";
 test("only the printed loopback host, secret path and same site can read the page or assets", async (t) => {
   const { env } = await home(t);
   const { server, url } = await servePast(env);
-  t.after(() => server.close());
+  t.after(() => {
+    server.close();
+  });
   const address = server.address();
   assert.ok(address && typeof address === "object");
   assert.equal(address.address, "127.0.0.1");

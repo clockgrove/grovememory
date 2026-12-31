@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type IncomingMessage } from "node:http";
 import { timeZoneOf } from "./days.ts";
-import { readPageFiles } from "./page-files.ts";
-import { ownerHistory, type OwnerHistory } from "./past-owner.ts";
+import { readPageFile } from "./page-files.ts";
+import { ownerHistory, type OwnerEntry, type OwnerHistory } from "./past-owner.ts";
 
 function escape(value: string) {
   return value
@@ -44,7 +44,7 @@ function search(form: URLSearchParams, zone: string) {
 }
 
 function render({ notes, lists, session }: OwnerHistory, form: URLSearchParams, zone: string) {
-  const passage = (entry: NonNullable<OwnerHistory["session"]>["entries"][number]) =>
+  const passage = (entry: OwnerEntry) =>
     `<small>${escape(entry.header)}</small>${entry.marks.map((mark) => `<strong>${escape(mark)}</strong>`).join("")}<span class="passage">${escape(entry.text)}</span>`;
   const move = (label: string, n?: number) =>
     n ? `<button class="action" name="entry" value="${n}">${label}</button>` : "";
@@ -89,8 +89,11 @@ function allowed(req: IncomingMessage, host: string) {
 export async function servePast(env: NodeJS.ProcessEnv) {
   const path = "/" + randomBytes(32).toString("base64url") + "/";
   const zone = timeZoneOf(env);
-  const files = await readPageFiles();
-  const css = new TextDecoder().decode(files["style.css"]).replaceAll('url("/page/', 'url("');
+  const [sheet, font] = await Promise.all([
+    readPageFile("style.css"),
+    readPageFile("familjen.woff2"),
+  ]);
+  const css = new TextDecoder().decode(sheet).replaceAll('url("/page/', 'url("');
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Referrer-Policy", "same-origin");
@@ -102,8 +105,8 @@ export async function servePast(env: NodeJS.ProcessEnv) {
     if (req.method === "GET") {
       const asset = req.url.slice(path.length);
       if (asset === "style.css") return res.writeHead(200, { "Content-Type": "text/css" }).end(css);
-      if (asset === "familjen.woff2" || asset === "italic.woff2" || asset === "geist-mono.woff2")
-        return res.writeHead(200, { "Content-Type": "font/woff2" }).end(files[asset]);
+      if (asset === "familjen.woff2")
+        return res.writeHead(200, { "Content-Type": "font/woff2" }).end(font);
     }
     if (req.url !== path) return res.writeHead(404).end();
     try {

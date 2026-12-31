@@ -8,7 +8,7 @@ import { pastMarks } from "./past-marks.ts";
 import { pastInputs } from "./past-tools.ts";
 import { clock, entryHeader, entryText, filters, historyStatus } from "./past.ts";
 
-interface Entry {
+export interface OwnerEntry {
   number: number;
   header: string;
   marks: string[];
@@ -16,8 +16,8 @@ interface Entry {
 }
 export interface OwnerHistory {
   notes: string[];
-  lists?: { label: string; entries: Entry[] }[];
-  session?: { entries: Entry[]; earlier?: number; later?: number; selected: number };
+  lists?: { label: string; entries: OwnerEntry[] }[];
+  session?: { entries: OwnerEntry[]; earlier?: number; later?: number; selected: number };
 }
 
 /** A fresh snapshot for each view. Only the owner may see every permission. */
@@ -31,7 +31,7 @@ export async function ownerHistory(
     return {
       notes: [
         historyRunning(record)
-          ? "Session history is still being filled."
+          ? "No session history yet. The service is running."
           : "No session history yet. The history service is not running.",
       ],
     };
@@ -45,7 +45,7 @@ export async function ownerHistory(
   const items = await openRecord(env).items({ requireComplete: true, readOnly: true });
   const marks = pastMarks(db, items, undefined, local);
   type Row = Record<string, SQLOutputValue>;
-  function entry(row: Row, text: string): Entry {
+  function entry(row: Row, text: string): OwnerEntry {
     return {
       number: Number(row.rowid),
       header: entryHeader(row, local),
@@ -57,15 +57,15 @@ export async function ownerHistory(
     const selected = Number(form.get("entry"));
     const center = db.prepare("SELECT * FROM entries WHERE rowid=?").get(selected);
     if (!center) return { notes: [...notes, "This entry is no longer available."] };
-    function side(before: boolean, count: number) {
+    const side = (before: boolean, count: number) => {
       const order = before ? "DESC" : "ASC";
       const rows = db
         .prepare(`SELECT * FROM entries WHERE sessionKey=? AND harness=?
         AND (at,rowid) ${before ? "<" : ">"} (?,?) ORDER BY at ${order},rowid ${order} LIMIT ?`)
-        .all(center!.sessionKey!, center!.harness!, center!.at!, selected, count + 1);
+        .all(center.sessionKey!, center.harness!, center.at!, selected, count + 1);
       const more = rows.length > count ? Number(rows.pop()!.rowid) : undefined;
       return { rows, more };
-    }
+    };
     const previous = side(true, 5),
       next = side(false, 12);
     const entries = [...previous.rows.reverse(), center, ...next.rows].map((row) =>

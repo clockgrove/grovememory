@@ -30,7 +30,9 @@ async function fits(page: Page) {
 
 test("past-page searches, filters and reads marked private history on a phone without contacting the web app", async (t) => {
   const { logs, settings, env } = await home(t);
-  const record = env.GROVEMEMORY_DIR;
+  const record = join(env.HOME, "other-record");
+  await mkdir(settings, { recursive: true });
+  await writeFile(join(settings, "record-dir"), record + "\n");
   const requests: string[] = [];
   const app = createServer(async (req, res) => {
     requests.push(req.url ?? "");
@@ -39,12 +41,15 @@ test("past-page searches, filters and reads marked private history on a phone wi
   });
   app.listen(0, "127.0.0.1");
   await once(app, "listening");
-  t.after(() => app.close());
+  t.after(() => {
+    app.close();
+  });
   const address = app.address();
   assert.ok(address && typeof address === "object");
   const child = spawn(process.execPath, ["src/grovememory.ts", "past-page"], {
     env: {
       ...env,
+      GROVEMEMORY_DIR: undefined,
       NODE_OPTIONS: "",
       GROVEMEMORY_SERVER: "http://127.0.0.1:" + address.port,
       GROVEMEMORY_SERVER_KEY: "invented",
@@ -78,14 +83,13 @@ test("past-page searches, filters and reads marked private history on a phone wi
   const page = await context.newPage();
   await page.goto(url);
   assert.match(await page.innerText("main"), /history service is not running/);
-  await mkdir(settings, { recursive: true });
   await mkdir(join(logs, "pots"));
   const grant = 'glaze <img src="https://outside.invalid/"> ' + "z".repeat(600);
   const rows = [
     grant,
     [{ type: "text", text: "glaze report" }],
     [{ type: "tool_use", id: "tool", name: "Bash", input: { command: "glaze check" } }],
-    ...Array.from({ length: 15 }, (_, i) => "kiln note " + i),
+    ...Array.from({ length: 15 }, (_, i) => [{ type: "text", text: "kiln note " + i }]),
   ].map((content, i) => ({
     uuid: "u" + i,
     sessionId: "kiln",
@@ -99,7 +103,7 @@ test("past-page searches, filters and reads marked private history on a phone wi
     rows.map((row) => JSON.stringify(row) + "\n").join(""),
   );
   await scanHistory({ roots: [logs], settings, record, projects: { kiln: "pots" }, readers: 1 });
-  const memory = openRecord(env, testRedactor());
+  const memory = openRecord({ ...env, GROVEMEMORY_DIR: record }, testRedactor());
   const [source, decision] = said(
     "blue",
     1,
