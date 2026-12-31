@@ -226,6 +226,7 @@ test("marks 5 session adoption of a leaning cannot displace it", async (t) => {
 });
 
 test("marks 1 later taps preserve the time of displacement", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2030-01-01") });
   const { add, call } = await setup(t);
   await add(
     ...said("old", 1, { text: "Use green." }),
@@ -235,7 +236,7 @@ test("marks 1 later taps preserve the time of displacement", async (t) => {
     tap("old", "still true", 7),
   );
   const expected = [
-    'No longer holds: "Use blue." Replaced at 2031-04-05T04:00:00-05:00 by "Use green."',
+    'No longer holds: "Use blue." Replaced at Apr 5, 2031, 4:00 AM by "Use green."',
   ];
   assert.deepEqual(marks(await call()), expected);
   await add(tap("old", "outdated", 9));
