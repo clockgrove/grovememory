@@ -88,27 +88,6 @@ async function historyContext(
       ${watched ? "AND s.key IN watched" : ""}
       AND i.id NOT IN readings`);
   }
-  const titles = new Set<string>();
-  if (excluded.size) {
-    for (const row of db
-      .prepare(`SELECT DISTINCT sessionKey FROM entries
-      WHERE id IN (SELECT value FROM json_each(?))`)
-      .iterate(JSON.stringify([...excluded])))
-      titles.add(String(row.sessionKey));
-  }
-  const pendingTitle = pending
-    ? db.prepare("SELECT 1 FROM pendingMessages WHERE key=? LIMIT 1")
-    : undefined;
-  const checked = new Set<string>();
-  const privateTitles = {
-    has(key: string) {
-      if (pendingTitle && !checked.has(key)) {
-        checked.add(key);
-        if (pendingTitle.get(key)) titles.add(key);
-      }
-      return titles.has(key);
-    },
-  };
   const byId = pending
     ? db.prepare(
         "SELECT 1 FROM pendingMessages WHERE key=(SELECT sessionKey FROM entries WHERE id=?) AND id=?",
@@ -117,6 +96,22 @@ async function historyContext(
   const hidden = {
     has(id: string) {
       return excluded.has(id) || !!byId?.get(id, id);
+    },
+  };
+  // A harness can name a session after its first message, and after none that came later.
+  const first = db.prepare(
+    "SELECT id FROM entries WHERE sessionKey=? AND kind='typed' AND helper='' ORDER BY at,rowid LIMIT 1",
+  );
+  const titles = new Map<string, boolean>();
+  const privateTitles = {
+    has(key: string) {
+      let isHidden = titles.get(key);
+      if (isHidden === undefined) {
+        const id = first.get(key)?.id;
+        isHidden = id !== undefined && hidden.has(String(id));
+        titles.set(key, isHidden);
+      }
+      return isHidden;
     },
   };
   function allHidden() {
@@ -264,7 +259,7 @@ function fit(lines: Line[], high = 3000) {
     .slice(0, 28999);
 }
 
-export function entryHeader(row: Row, local: (at: string) => string) {
+export function entryHeader(row: Row, local: (at: string) => string, title = "") {
   const who = row.helper
     ? "helper " + row.helper
     : row.unattended
@@ -272,7 +267,7 @@ export function entryHeader(row: Row, local: (at: string) => string) {
       : row.kind === "typed"
         ? "person"
         : "agent";
-  const source = String(row.session).slice(0, 12);
+  const source = title ? JSON.stringify(ends(title, 120)) : String(row.session).slice(0, 12);
   return `#${row.rowid} ${local(String(row.at))} ${row.harness} ${source} · ${who} · ${row.kind}`.replace(
     /[\r\n\v\f\u0085\u2028\u2029]/g,
     " ",
@@ -336,13 +331,12 @@ async function lookup(
   const lines: Line[] = [];
   const at = args.at ? moment(args.at, zone) : undefined;
   function entry(row: Row, passage: (max: number) => string) {
-    const header = entryHeader(row, local);
-    const labels = marks.get(String(row.id)) ?? [];
     const title = row.title && !privateTitles.has(String(row.sessionKey)) ? String(row.title) : "";
+    const header = entryHeader(row, local, title);
+    const labels = marks.get(String(row.id)) ?? [];
     lines.push((max) =>
       [
         header,
-        ...(title ? [quote(ends(title, max))] : []),
         ...labels.map((label) => (label.length <= max ? label : label.slice(0, max) + gap)),
         passage(max),
       ].join("\n"),

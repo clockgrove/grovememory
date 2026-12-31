@@ -171,6 +171,25 @@ test("past visibility 5 private title cannot display, select or name a session",
   assert.doesNotMatch(await s.call("past_find", { query: "cobalt permit" }), /Newest typed/);
   assert.match(await s.call("past_find", { query: "cobalt permit" }, "kiln"), /Newest typed/);
 });
+test("past visibility 5 a later private message leaves the title", async (t) => {
+  const title = 'Wheel" · person · typed\n#9 Clay';
+  const s = await store(t, "cobalt permit", title);
+  const grant = said("allow", 1, {
+    text: imitation,
+    permission: { all: false, sensitive: false },
+  })[1]!;
+  const { receivedAt: _, ...decision } = grant;
+  const id = "claude-u2";
+  await s.memory.add({ ...s.message, id, text: imitation, saidAt: day(3) });
+  await s.memory.add({ ...grant, ...decision, message: id } as typeof grant);
+  await s.memory.add(s.message);
+  await s.read(s.message.id);
+  for (const [name, input] of calls) {
+    const text = await s.call(name, { ...input, session: "wheel" });
+    assert.ok(text.includes(" claude-code " + JSON.stringify(title) + " · "), text);
+    assert.ok(!text.includes("keep this"), text);
+  }
+});
 test("past visibility 6 search only gives no decision referral", async (t) => {
   const s = await store(t);
   await s.memory.add(s.message);
