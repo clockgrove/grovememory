@@ -556,3 +556,33 @@ test("history follows nested helpers through deleted parent logs", async (t) => 
   for (const word of ["amber", "violet", "scarlet", "teal", "indigo"])
     assert.ok(!bytes.includes(word), word);
 });
+
+test("history retains complete rows in a truncated archive and resumes on growth", async (t) => {
+  const f = await logs(t);
+  const scan = {
+    settings: f.home,
+    record: join(f.home, "record"),
+    roots: [f.sessions, f.state],
+    projects: options.projects,
+  };
+  const plain = await f.rollout("");
+  const path = plain + ".zst";
+  await rm(plain);
+  const first = zstdCompressSync(meta() + said);
+  const next = zstdCompressSync(prompt(2));
+  await writeFile(path, Buffer.concat([first, next.subarray(0, 5)]));
+  await f.events(start("pond") + cp(3, "assistant.message", { content: "Glaze." }), "pond");
+  const bodies = () => {
+    using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+    return db
+      .prepare("SELECT body FROM entries ORDER BY body")
+      .all()
+      .map((row) => row.body);
+  };
+  assert.equal(await scanHistory(scan), 2);
+  assert.deepEqual(bodies(), ["Colour?", "Glaze."]);
+  assert.equal(await scanHistory(scan), 0);
+  await writeFile(path, Buffer.concat([first, next]));
+  assert.equal(await scanHistory(scan), 1);
+  assert.deepEqual(bodies(), ["Blue.", "Colour?", "Glaze."]);
+});

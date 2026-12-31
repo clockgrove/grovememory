@@ -712,9 +712,20 @@ async function inheritedReply(
   }
 }
 
+// A rollout can end inside a Zstandard frame. Keep complete lines already
+// decoded, as for a partial JSON row. Growth invalidates the store checkpoint.
+async function* storeLines(path: string, start: number, highWaterMark?: number) {
+  try {
+    yield* lines(path, start, true, highWaterMark);
+  } catch (error) {
+    if (!path.endsWith(".zst") || (error as NodeJS.ErrnoException).code !== "Z_BUF_ERROR")
+      throw error;
+  }
+}
+
 /** Read only enough of a changed log to link helpers before importing any entries. */
 export async function historyHeader(path: string, harness: "codex" | "copilot") {
-  for await (const { line } of lines(path, 0, true, 8192)) {
+  for await (const { line } of storeLines(path, 0, 8192)) {
     let row: Row;
     try {
       row = JSON.parse(line);
@@ -730,7 +741,7 @@ export async function historyHeader(path: string, harness: "codex" | "copilot") 
 async function parentMetadata(files: string[], session: string) {
   for (const path of files) {
     if (!rollout(path) || !basename(path).includes(session)) continue;
-    for await (const { line } of lines(path, 0, true)) {
+    for await (const { line } of storeLines(path, 0)) {
       if (!line.trim()) continue;
       try {
         const row = JSON.parse(line);
@@ -761,7 +772,11 @@ async function* rows(
   let older = false;
   let complete = from;
   let pending: { row: Row; end: number; reader: CodexLog } | undefined;
-  for await (const { line, end, whole } of lines(path, start, history?.harness === "codex")) {
+  const source =
+    history?.harness === "codex" && history.files
+      ? storeLines(path, start)
+      : lines(path, start, history?.harness === "codex");
+  for await (const { line, end, whole } of source) {
     // A scan can stop between copied prompts and the marker that names their owner.
     if (!segment.length && complete > from) {
       reached(complete);
