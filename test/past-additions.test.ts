@@ -185,22 +185,27 @@ test("addition 4 changed, redacted, erased and unreadable items force strict rea
 });
 
 test("addition 1 a private permission arriving during CLI startup is included in the check", async (t) => {
-  const { ready, files, env, add, opened, reads, lookup } = await setup(t);
+  const { ready, files, env, record, add, opened, reads, lookup } = await setup(t);
   await add({ ...late, kind: "message", id: "earlier", session: "kiln", text: "Turn the wheel." });
   reads.mock.resetCalls();
-  const prepared = await ready.preparePast(new MemoryRecord(files, testRedactor()));
+  const { extendPast } = await import("../src/past-copy.ts");
+  const prepared = files.pastStamps();
   assert.ok(prepared);
   const [, decision] = readingOf(message, [permit]);
   assert.ok(decision?.kind === "decision");
   decision.permission = permission;
   // The writer may open the source while redacting the new decision.
-  assert.deepEqual(opened(), ["earlier"]);
+  assert.deepEqual(opened(), []);
   await add(decision);
   reads.mock.resetCalls();
-  const result = await past("past_typed", {}, env, "fern", undefined, prepared);
+  const result = await past("past_typed", {}, env, "fern", undefined, {
+    record,
+    result: Promise.resolve(prepared),
+    save: (batch) => extendPast(join(record, "holding.db"), batch),
+  });
   assert.equal(result.isError, false);
   assert.ok(!result.content[0]!.text.includes(permit));
-  assert.deepEqual(opened(), [decision.id]);
+  assert.deepEqual(opened(), [decision.id, "earlier"].sort());
   assert.equal(await lookup(), result.content[0]!.text);
   assert.deepEqual(opened(), []);
   ready.delete();

@@ -336,7 +336,7 @@ test("install the packed command and run the memory without a checkout", async (
   await writeFile(
     observe,
     `process.on("worker", worker => worker.once("message", result => {
-      if (result?.input) console.error("Received prepared past inputs");
+      if (result?.stamps) console.error("Received record stamps");
     }));`,
   );
   const search = spawnSync(bin, ["session", "past_typed"], {
@@ -344,7 +344,7 @@ test("install the packed command and run the memory without a checkout", async (
     env: { ...env, NODE_OPTIONS: `--import=${pathToFileURL(observe)}` },
   });
   assert.equal(search.status, 0, search.stderr);
-  assert.match(search.stderr, /^Received prepared past inputs$/m);
+  assert.match(search.stderr, /^Received record stamps$/m);
   // An explicit record takes precedence even when the saved setting cannot be read.
   await mkdir(join(settings, "record-dir"));
   assert.match(

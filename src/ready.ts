@@ -8,7 +8,7 @@
  * reader has it made again.
  */
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
@@ -20,6 +20,7 @@ import { pastInput } from "./past-input.ts";
 import { Id, type Item } from "./items.ts";
 import { isLive, isWhole, readingsOf } from "./readings.ts";
 import type { MemoryRecord } from "./record.ts";
+import { appendPast, extendPast, type PastScan } from "./past-copy.ts";
 import { LocalFolder, privateWrites } from "./storage.ts";
 
 /** Every file of this code that one is made of: itself and what it imports, and what those do. */
@@ -129,13 +130,6 @@ const current = (db: DatabaseSync) =>
   db.prepare("PRAGMA user_version").get()?.user_version === FORM &&
   db.prepare("PRAGMA application_id").get()?.application_id === PRODUCER;
 
-export interface PreparedPast {
-  input: ReturnType<typeof pastInput>;
-  directories: string;
-  copies: NonNullable<ReturnType<typeof snapshot>>[];
-  last: string;
-}
-
 export class Ready {
   readonly #file: string;
   #isAsked = false;
@@ -145,34 +139,9 @@ export class Ready {
     this.#file = join(folder, "holding.db");
   }
 
-  #days() {
-    return readdirSync(join(dirname(this.#file), "items"), { withFileTypes: true })
-      .filter((day) => day.isDirectory() && /^\d{4}-\d\d-\d\d$/.test(day.name))
-      .map((day) => day.name)
-      .sort();
-  }
-
-  // Between verification and use in this call, catch further publications.
-  // LocalFolder links, renames or unlinks a file for every record change.
-  #directories() {
-    const root = join(dirname(this.#file), "items");
-    return this.#days()
-      .map((day) => {
-        const dir = lstatSync(join(root, day), { bigint: true });
-        return day + ":" + dir.dev + ":" + dir.ino + ":" + dir.ctimeNs;
-      })
-      .join("\n");
-  }
-
-  // Same order as MemoryRecord.items. Ignore stray paths as the record does.
   *#paths() {
-    const root = dirname(this.#file);
-    for (const day of this.#days()) {
-      const path = `items/${day}`;
-      for (const name of readdirSync(join(root, path)).sort()) {
-        if (!name.endsWith(".md") || !Id.safeParse(name.slice(0, -3)).success) continue;
-        yield `${path}/${name}`;
-      }
+    for (const path of new LocalFolder(dirname(this.#file)).itemPaths()) {
+      if (Id.safeParse(path.slice(path.lastIndexOf("/") + 1, -3)).success) yield path;
     }
   }
 
@@ -189,23 +158,17 @@ export class Ready {
 
   #save(db: DatabaseSync, copy: ReturnType<typeof snapshot>) {
     db.exec("DELETE FROM past");
-    if (copy) this.#append(db, copy);
+    if (copy) appendPast(db, copy);
   }
 
-  #append(db: DatabaseSync, copy: NonNullable<ReturnType<typeof snapshot>>) {
-    db.prepare("INSERT INTO past VALUES (?,?,?)").run(copy.data, copy.stamps, copy.sum);
-  }
-
-  #batches(prepared?: PreparedPast) {
+  #batches() {
     using db = new DatabaseSync(this.#file, { readOnly: true, timeout: PATIENCE });
     if (!current(db)) return;
-    const kept = new Map<string, { stamp: string; item: Item | null }>();
+    const kept = new Map<string, Item | null>();
 
     const rows = db.prepare("SELECT * FROM past ORDER BY rowid").all();
     const last = rows.at(-1)?.digest;
     if (typeof last !== "string") return;
-    const copies = prepared?.last === last ? prepared.copies : [];
-    for (const { data, stamps, sum } of copies) rows.push({ data, stamps, digest: sum });
     for (const { data, stamps, digest: sum } of rows) {
       if (
         typeof data !== "string" ||
@@ -218,37 +181,37 @@ export class Ready {
       const files = stamps.split("\n");
       if (files.length !== items.length + 1) return;
       for (const [i, item] of items.entries()) {
-        const stamp = files[i]! + "\n";
-        kept.set(stamp.slice(0, stamp.indexOf(":")), { stamp, item });
+        kept.set(files[i]!, item);
       }
     }
-    return { kept, last, copies: [...copies] };
+    return { kept, last };
   }
 
-  /** Verify every file before handing the inputs to the CLI. */
-  async preparePast(record: MemoryRecord): Promise<PreparedPast | undefined> {
-    return this.#prepare(record);
-  }
-
-  async #prepare(record: MemoryRecord, prepared?: PreparedPast): Promise<PreparedPast | undefined> {
-    const batches = this.#batches(prepared);
+  async #prepare(record: MemoryRecord, prepared?: PastScan) {
+    const batches = this.#batches();
     if (!batches) return;
-    const { kept, last, copies } = batches;
+    const { kept, last } = batches;
     const paths: string[] = [];
     const positions: number[] = [];
     const items: (Item | null)[] = [];
-    const directories = this.#directories();
     const folder = new LocalFolder(dirname(this.#file));
-    for (const path of this.#paths()) {
-      const known = kept.get(path);
-      if (!known) {
+    const scan = await prepared?.result;
+    const directories = folder.directories();
+    const checked = scan?.directories === directories ? scan.stamps.split("\n") : undefined;
+    for (const file of checked ?? this.#paths()) {
+      if (!file) continue;
+      const stamp = checked ? file : folder.stamp(file)?.trimEnd();
+      if (!stamp) return;
+      const known = kept.get(stamp);
+      if (known === undefined) {
+        const path = checked ? file.slice(0, file.indexOf(":")) : file;
+        if (checked && !Id.safeParse(path.slice(path.lastIndexOf("/") + 1, -3)).success) continue;
         paths.push(path);
         positions.push(items.length);
         items.push(null);
       } else {
-        kept.delete(path);
-        if (folder.stamp(path) !== known.stamp) return;
-        items.push(known.item);
+        kept.delete(stamp);
+        items.push(known);
       }
     }
     if (kept.size) return;
@@ -259,43 +222,28 @@ export class Ready {
       if (!stamp || folder.stamp(paths[i]!) !== stamp) return;
       items[positions[i]!] = item;
     }
+    if (folder.directories() !== directories) return;
     const copy = snapshot(record, added);
-    if (copy) copies.push(copy);
-    return {
-      input: pastInput(items.filter((item) => item !== null)),
-      directories,
-      copies,
-      last,
-    };
+    if (copy) {
+      try {
+        const batch = { copy, last, producer: PRODUCER, form: FORM };
+        if (prepared && scan) prepared.save(batch);
+        else extendPast(this.#file, batch);
+      } catch {
+        // A read-only lookup can still use the additions.
+      }
+    }
+    return pastInput(items.filter((item) => item !== null));
   }
 
   /** Search never needs write access, even for a missing or obsolete copy. */
-  async past(record: MemoryRecord, prepared?: PreparedPast): Promise<ReturnType<typeof pastInput>> {
+  async past(record: MemoryRecord, prepared?: PastScan): Promise<ReturnType<typeof pastInput>> {
     try {
-      // The service may have added more while the CLI loaded. Keep the
-      // worker's unsaved batch if it still extends the same copy.
-      const current = prepared && this.#directories() === prepared.directories;
-      const candidate = current ? prepared : await this.#prepare(record, prepared);
-      if (candidate && (current || this.#directories() === candidate.directories)) {
-        const { copies, last, input } = candidate;
-        try {
-          if (copies.length)
-            this.#use((db) => {
-              db.exec("BEGIN IMMEDIATE");
-              // Erase and redo discard every batch before changing a file.
-              if (
-                db.prepare("SELECT digest FROM past ORDER BY rowid DESC LIMIT 1").get()?.digest !==
-                last
-              )
-                return;
-              for (const copy of copies) this.#append(db, copy);
-              db.exec("COMMIT");
-            });
-        } catch {
-          // A read-only lookup can still use the additions.
-        }
-        return input;
-      }
+      const input = await this.#prepare(
+        record,
+        prepared?.record === dirname(this.#file) ? prepared : undefined,
+      );
+      if (input) return input;
     } catch {
       // A damaged database cannot establish which messages are safe.
     }

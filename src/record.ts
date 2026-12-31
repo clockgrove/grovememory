@@ -584,13 +584,13 @@ export class MemoryRecord {
   async additions(paths: string[]) {
     await this.#refresh();
     const items: Item[] = [];
-    for (const path of paths) {
-      if (!this.#storage.stamp?.(path)) return undefined;
+    let complete = true;
+    await forEach(paths.entries(), 8, async ([i, path]) => {
       const item = await this.#read(path);
-      if (!item) return undefined;
-      items.push(item);
-    }
-    return items;
+      if (item) items[i] = item;
+      else complete = false;
+    });
+    return complete ? items : undefined;
   }
 
   /** Every retained item, by the day received. Skip unreadable items unless completeness is required. */

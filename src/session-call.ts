@@ -1,4 +1,4 @@
-import type { PreparedPast } from "./ready.ts";
+import type { PastScan } from "./past-copy.ts";
 import { isSearchOnly, decisionsOff } from "./search-only.ts";
 import { localRecord, recordPathError, setting } from "./local-settings.ts";
 import { stat } from "node:fs/promises";
@@ -40,7 +40,7 @@ export async function call(
   id: string,
   given: string[],
   home?: string,
-  prepared?: PreparedPast,
+  prepared?: PastScan,
 ) {
   const [name, json = "{}", ...extra] = given;
   function fail(message: string) {

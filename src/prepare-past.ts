@@ -1,6 +1,9 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { openRecord } from "./open.ts";
-import { Ready } from "./ready.ts";
+import { join } from "node:path";
+import { extendPast } from "./past-copy.ts";
+import { LocalFolder } from "./storage.ts";
 
-const record = openRecord({ ...process.env, GROVEMEMORY_DIR: workerData });
-parentPort?.postMessage(await new Ready(workerData).preparePast(record));
+parentPort?.postMessage(new LocalFolder(workerData).pastStamps());
+parentPort?.once("message", (batch) => {
+  if (batch) extendPast(join(workerData, "holding.db"), batch);
+});

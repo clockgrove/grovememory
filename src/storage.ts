@@ -108,6 +108,50 @@ export class LocalFolder implements Storage {
     return () => watcher.close();
   }
 
+  #days() {
+    return readdirSync(join(this.#root, "items"), { withFileTypes: true })
+      .filter((day) => day.isDirectory() && /^\d{4}-\d\d-\d\d$/.test(day.name))
+      .map((day) => day.name)
+      .sort();
+  }
+
+  // Between verification and use in this call, catch further publications.
+  // LocalFolder links, renames or unlinks a file for every record change.
+  directories() {
+    const root = join(this.#root, "items");
+    return this.#days()
+      .map((day) => {
+        const dir = lstatSync(join(root, day), { bigint: true });
+        return day + ":" + dir.dev + ":" + dir.ino + ":" + dir.ctimeNs;
+      })
+      .join("\n");
+  }
+
+  // Same order as MemoryRecord.items. Ignore stray paths as the record does.
+  *itemPaths() {
+    const root = this.#root;
+    for (const day of this.#days()) {
+      const path = `items/${day}`;
+      for (const name of readdirSync(join(root, path)).sort()) {
+        if (!name.endsWith(".md")) continue;
+        yield `${path}/${name}`;
+      }
+    }
+  }
+
+  pastStamps() {
+    const directories = this.directories();
+    const stamps = [];
+    for (const path of this.itemPaths()) {
+      // Neither stamp delimiter is allowed in an item id.
+      if (path.includes(":") || path.includes("\n")) continue;
+      const stamp = this.stamp(path);
+      if (!stamp) return;
+      stamps.push(stamp);
+    }
+    return { directories, stamps: stamps.join("") };
+  }
+
   stamp(path: string) {
     const file = lstatSync(`${this.#root}/${path}`, { throwIfNoEntry: false });
     if (file?.isFile()) return `${path}:${file.dev}:${file.ino}:${file.size}:${file.ctimeMs}\n`;
