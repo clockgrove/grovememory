@@ -104,7 +104,7 @@ function filters(db: DatabaseSync, args: PastArgs, zone: string): Filter | undef
     const key = "s" + hash(args.session);
     const part = args.session.toLowerCase();
     const keys = [];
-    for (const row of db.prepare("SELECT n,key,harness,session,title FROM sessions").iterate()) {
+    for (const row of db.prepare("SELECT key,harness,session,title FROM sessions").iterate()) {
       if (args.harness && args.harness !== row.harness) continue;
       if (
         row.key === key ||
@@ -113,10 +113,10 @@ function filters(db: DatabaseSync, args: PastArgs, zone: string): Filter | undef
           .toLowerCase()
           .includes(part)
       )
-        keys.push(row.n);
+        keys.push([row.key, row.harness]);
     }
     if (!keys.length) return;
-    terms.push("sessionNumber IN (SELECT value FROM json_each(?))");
+    terms.push("(sessionKey,harness) IN (SELECT value->>0,value->>1 FROM json_each(?))");
     values.push(JSON.stringify(keys));
   }
   if (args.project !== undefined) {
@@ -342,10 +342,15 @@ async function lookup(
       function side(before: boolean, count: number) {
         const direction = before ? "DESC" : "ASC";
         const test = center
-          ? `sessionNumber=? AND (at,rowid)${before ? "<" : ">"}(?,?)`
+          ? `sessionKey=? AND harness=? AND (at,rowid)${before ? "<" : ">"}(?,?)`
           : `at${before ? "<" : ">="}?`;
         const bind = center
-          ? [Number(center.sessionNumber), String(center.at), Number(center.rowid)]
+          ? [
+              String(center.sessionKey),
+              String(center.harness),
+              String(center.at),
+              Number(center.rowid),
+            ]
           : [at!];
         const rows = take(
           db

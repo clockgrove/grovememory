@@ -86,7 +86,7 @@ CREATE INDEX byProject ON items(p);
 CREATE INDEX byTime ON items(at);
 CREATE INDEX typed ON items(at) WHERE kind='typed';
 CREATE VIEW entries AS SELECT
-  i.n AS rowid, i.s AS sessionNumber, i.id, i.at, s.session, p.project, i.helper, s.key AS sessionKey, p.key AS projectKey,
+  i.n AS rowid, i.id, i.at, s.session, p.project, i.helper, s.key AS sessionKey, p.key AS projectKey,
   i.kind, i.name, i.body, i.result, i.completion, i.durationMs, i.failed, s.harness, s.title,
   (i.automated OR (coalesce(f.marked,0) AND NOT coalesce(f.human,0))) AS unattended,
   coalesce(f.human,0) AS human,

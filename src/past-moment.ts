@@ -34,19 +34,19 @@ export function snapshot(
 
   // Rank sessions on metadata alone, before reading any of their passages.
   const recent = db.prepare(`SELECT rowid,id,at FROM entries WHERE ${where}
-    AND sessionNumber=? AND at<=? ORDER BY at DESC,rowid DESC`);
+    AND sessionKey=? AND harness=? AND at<=? ORDER BY at DESC,rowid DESC`);
   const typed = db.prepare("SELECT 1 FROM items WHERE s=? AND kind='typed' AND at<=? LIMIT 1");
   const next = db.prepare(`SELECT at,id,rowid FROM entries WHERE ${where}
-    AND sessionNumber=? AND at>? ORDER BY at,rowid`);
+    AND sessionKey=? AND harness=? AND at>? ORDER BY at,rowid`);
   const candidates = [];
-  for (const { n } of db.prepare("SELECT n FROM sessions").iterate()) {
-    const number = Number(n);
+  for (const { n, key, harness } of db.prepare("SELECT n,key,harness FROM sessions").iterate()) {
+    const pair = [String(key), String(harness)];
     const rows = [];
-    for (const row of recent.iterate(...values, number, at)) {
+    for (const row of recent.iterate(...values, ...pair, at)) {
       if (visible(row)) rows.push(row);
       if (rows.length === 5) break;
     }
-    if (rows.length) candidates.push({ number, rows, human: !!typed.get(number, at) });
+    if (rows.length) candidates.push({ pair, rows, human: !!typed.get(Number(n), at) });
   }
   candidates.sort(
     (a, b) =>
@@ -54,8 +54,8 @@ export function snapshot(
       String(b.rows[0]!.at).localeCompare(String(a.rows[0]!.at)) ||
       Number(b.rows[0]!.rowid) - Number(a.rows[0]!.rowid),
   );
-  const sessions = candidates.slice(0, 8).map(({ number, rows }) => {
-    const following = next.get(...values, number, at);
+  const sessions = candidates.slice(0, 8).map(({ pair, rows }) => {
+    const following = next.get(...values, ...pair, at);
     const showNext = following && visible(following);
     return {
       earlier: rows[4]?.rowid,
