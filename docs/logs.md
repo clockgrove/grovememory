@@ -63,6 +63,15 @@ The log's own marks decide what is the person's:
 - **A program can type for the person,** as one does that restarts or moves their sessions and leaves each a note. The log can't tell that from their own typing at the terminal: both have the same marks. It does tell both from what is typed in the app. So `--without-terminal` leaves out what came in at the terminal, for an owner who types only in the app. Give it to `dream` and to the hook alike. One thing slips through: a prompt that reaches a session at work has no mark of where it was typed.
 - Nothing is left out or joined because the same words stand in several sessions. People do that themselves: they send one instruction to three sessions, or say "yes" in each, and mean another thing every time.
 
+### Past sessions as entries
+
+`claudeEntries` in `src/claude-entries.ts` reads Claude project folders or a quoted `projects/*`. It returns the private, unredacted entries defined in `src/entries.ts`, oldest first. Each has its own time, id, session, harness, project when known and the session's last custom title when present. Copies share ids. Compaction summaries and task notifications supply no entries.
+
+- `typed` uses the message reader's ids, answer context, paste handling and exclusions, including `withoutTerminal` and the owner's `not-mine` file. Each answered dialog question takes the place of the call.
+- `said` is one assistant text block. A row can hold several statements and calls.
+- `message` carries a peer's words, including those queued during a turn. Helper logs under `subagents` carry the helper id. SDK prompts or explicit noninteractive marks identify unattended sessions. Prompts in either are messages. Saving the person's words still skips helper files.
+- `run` keeps the tool name and input. Its call id stays the same when a result arrives. A completed call gives elapsed milliseconds and counts as failed when the result says so. GroveMemory shell calls and calls to the `grovememory` MCP server omit output. Other results keep up to 700 UTF-16 units from the start and 400 from the end without overlap or broken characters. A line reading `[cut from N characters]` separates the two ends of a cut result and gives its original length. The symbol `wholeResult` holds the entire text for checking secrets before cutting. Never store that field or write entries directly.
+
 ## Projects and GitHub
 
 The session's folder, files it works on, directories it enters, pull request links and explicit repository arguments supply project names. In `gh` commands, `gh api --paginate repos/robin/kiln/issues`, `gh pr list --repo robin/kiln` and `gh issue list -R robin/kiln` name a repository. Other programs' options such as `cp -R src/page dist/` do not. A path like `~/repos/kiln/src/glaze.ts` alone supplies no repository address and never goes to GitHub.
