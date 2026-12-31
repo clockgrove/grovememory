@@ -18,7 +18,8 @@ import { checkCodex, installRule, offerRule, trusted } from "./codex-rules.ts";
 import { agents, codex, type Agent } from "./agents.ts";
 import { environment, hook, read, save, settings, uninstallFlags } from "./installation.ts";
 import { writable } from "./sandbox.ts";
-import { packed, prepare, problem, usedDeployment } from "./parts.ts";
+import { packed, prepare, problem, reportReleases, serviceVersion } from "./parts.ts";
+import { VERSION } from "./version.ts";
 import { searchModels } from "./search.ts";
 import { expectedService, LingerError, service } from "./service.ts";
 
@@ -276,7 +277,8 @@ async function install(
     await mkdir(join(homedir(), ".grovememory"), { recursive: true, mode: 0o700 });
     for (const { folder } of installed) await mkdir(folder, { recursive: true, mode: 0o700 });
   }
-  if (check && packed && (await usedDeployment())) {
+  if (check && packed) await reportReleases("decisions");
+  if (check && packed && (await reportReleases("deploy"))) {
     const bad = await problem("deploy");
     if (bad) {
       ok = false;
@@ -441,6 +443,7 @@ async function install(
   }
   report("Feeder service", serviceReady);
   if (installLocal && !serviceReady) return stop(serviceFix);
+  if (installLocal && packed && !searchOnly) await save(serviceVersion, VERSION);
   if (needsSetup) console.log("Run grovememory setup to finish or repair the installation.");
   if (!searchOnly)
     console.log(

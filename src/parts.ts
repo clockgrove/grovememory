@@ -16,12 +16,35 @@ const description = {
   deploy: "Wrangler, Cloudflare, GroveIndex and their dependencies (about 1.3 GB on disk)",
 };
 
-export async function usedDeployment() {
-  const entries = await readdir(join(parts, "deploy")).catch((error) => {
+export const serviceVersion = join(parts, "decisions", ".service-version");
+
+export async function decisionIndex() {
+  const file = "dist/src/local-index.js";
+  const current = join(release("decisions"), file);
+  if (existsSync(current)) return current;
+  // A global update can precede setup, and a failed download leaves the service pinned.
+  const version = await read(serviceVersion).catch((error) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (version && /^[a-zA-Z0-9][a-zA-Z0-9.+-]*$/.test(version)) {
+    const previous = join(parts, "decisions", version, file);
+    if (existsSync(previous)) return previous;
+  }
+  throw new Error("Decisions packages are missing. Run grovememory setup.");
+}
+
+export async function reportReleases(part: Part) {
+  const folder = join(parts, part);
+  const entries = await readdir(folder, { withFileTypes: true }).catch((error) => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
-  return entries.some((name) => !name.startsWith("."));
+  const releases = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith("."));
+  for (const { name } of releases) {
+    if (name !== VERSION) console.log("Other " + part + " release: " + join(folder, name));
+  }
+  return releases.length > 0;
 }
 
 type Lock = {

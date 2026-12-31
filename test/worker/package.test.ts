@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
 import { home as setupHome } from "../helpers/setup.ts";
 import { VERSION } from "../../src/version.ts";
@@ -238,23 +239,27 @@ test("install the packed command and run the memory without a checkout", async (
       file.includes("providers_cuda"),
     ),
   );
-  execFileSync(
-    process.execPath,
-    [
-      "--input-type=module",
-      "-e",
-      `
+  const globalSearch = pathToFileURL(join(installed, "dist/src/search.js")).href;
+  const openInstalledIndex = () =>
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
     import { ScriptedEmbedder } from "@clockgrove/groveindex";
-    import { openSearch } from "./dist/src/search.js";
+    import { openSearch } from ${JSON.stringify(globalSearch)};
     const search = await openSearch(process.env,{embedder:new ScriptedEmbedder(64,{inputs:["text"]})});
     await search.close();
   `,
-    ],
-    { cwd: decision, env: online },
-  );
+      ],
+      { cwd: decision, env: online },
+    );
+  openInstalledIndex();
   const versionFile = join(installed, "dist/src/version.js");
   const saved = await readFile(versionFile, "utf8");
   await writeFile(versionFile, 'export const VERSION="next";');
+  openInstalledIndex();
   const failure = setup({
     ...online,
     npm_config_offline: "true",
@@ -268,8 +273,10 @@ test("install the packed command and run the memory without a checkout", async (
     execFileSync(process.execPath, [pinned, "--version"], { encoding: "utf8" }).trim(),
     VERSION,
   );
+  openInstalledIndex();
   const update = setup({ ...online, npm_config_offline: "true" });
   assert.equal(update.status, 0, update.stderr + update.stdout);
+  assert.equal(await readFile(join(h.dir, "parts/decisions/.service-version"), "utf8"), "next");
   assert.ok(
     (await readFile(h.unit, "utf8")).includes(
       servicePath(join(h.dir, "parts/decisions/next/dist/src/grovememory.js")),
@@ -281,6 +288,7 @@ test("install the packed command and run the memory without a checkout", async (
   );
   const broken = spawnSync(bin, ["setup", "--check"], { env: online, cwd, encoding: "utf8" });
   assert.equal(broken.status, 1);
+  assert.ok(broken.stdout.includes("Other decisions release: " + decision), broken.stdout);
   assert.match(broken.stdout, /groveindex.*wrong version/);
   assert.match(
     execFileSync(bin, ["uninstall"], { env: online, cwd, encoding: "utf8" }),
@@ -372,8 +380,11 @@ test("install the packed command and run the memory without a checkout", async (
   const deploy = join(home, "parts/deploy", VERSION);
   assert.ok(!(await readdir(join(deploy, "dist"))).includes(".wrangler"));
   await rm(join(deploy, "node_modules/wrangler/package.json"));
+  const previousDeploy = join(home, "parts/deploy/previous");
+  await mkdir(previousDeploy);
   const damaged = spawnSync(bin, ["setup", "--check"], options);
   assert.equal(damaged.status, 1);
+  assert.ok(damaged.stdout.includes("Other deploy release: " + previousDeploy), damaged.stdout);
   assert.match(damaged.stdout, /Deployment packages .*wrangler.*deploy --check/);
   // The readers of past sessions are threads that start from a file of the package.
   const history = { ...env, GROVEMEMORY_DIR: join(root, "history") };

@@ -1,8 +1,7 @@
-import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Hit } from "./hits.ts";
 import type { Item } from "./items.ts";
-import { packed, release } from "./parts.ts";
+import { decisionIndex, packed } from "./parts.ts";
 
 export interface MemorySearch {
   /**
@@ -30,10 +29,8 @@ export interface LocalSearch extends MemorySearch {
 }
 
 type Index = typeof import("./local-index.ts");
-function local(): Promise<Index> {
-  return packed
-    ? import(pathToFileURL(join(release("decisions"), "dist/src/local-index.js")).href)
-    : import("./local-index.ts");
+async function local(): Promise<Index> {
+  return packed ? import(pathToFileURL(await decisionIndex()).href) : import("./local-index.ts");
 }
 
 export const searchModels: Index["searchModels"] = async (install) =>
