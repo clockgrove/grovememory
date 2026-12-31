@@ -201,6 +201,7 @@ export async function scanHistory(
   const replaced = db.prepare("SELECT 1 FROM aliases WHERE legacy=?");
   const removed = db.prepare("SELECT 1 FROM removed WHERE id=?");
   const drop = db.prepare("DELETE FROM entries WHERE id=?");
+  const dropMessage = db.prepare("DELETE FROM entries WHERE id=? AND kind='message'");
   const logged = db.prepare("SELECT stamp FROM logs WHERE path=?");
   const checkpoint = db.prepare("INSERT OR REPLACE INTO logs VALUES(?,?)");
   const present = db.prepare(
@@ -312,6 +313,8 @@ export async function scanHistory(
           }
         }
         const excluded = denied.get(s, p, at) || !allows(session, Date.parse(at));
+        // Claude can report an SDK prompt as a message before identifying the person's words.
+        if (entry.kind === "typed" && !excluded) dropMessage.run(id);
         if (entry.kind === "run" && excluded) {
           // A late result can fall after the cutoff even when its call cannot.
           suppressCall(id);
@@ -341,7 +344,7 @@ export async function scanHistory(
             agent!,
             s,
             p,
-            entry.kind === "typed" && unattended.has(session) ? "message" : entry.kind,
+            entry.kind,
             name!,
             body.join("\n"),
             completion,

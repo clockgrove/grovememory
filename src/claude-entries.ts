@@ -22,12 +22,14 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
   const entries = new Map<string, Entry>();
   const titles = new Map<string, string>();
   const unattended = new Set<string>();
+  const typedIn = new Set<string>();
   const results = new Map<string, Result>();
   await visitClaude(files, options, {
     title: (session, title) => titles.set(session, title),
     mark: (session) => unattended.add(session),
     unattended: (session) => unattended.has(session),
     async entry(entry) {
+      if (entry.kind === "typed") typedIn.add(entry.session);
       if (entry.kind === "typed" || !entries.has(entry.id)) entries.set(entry.id, entry);
     },
     async result(id, result) {
@@ -45,10 +47,7 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
     }
     const title = titles.get(entry.session);
     if (title) entry.title = title;
-    if (unattended.has(entry.session)) {
-      entry.unattended = true;
-      if (entry.kind === "typed") entry = { ...entry, kind: "message" };
-    }
+    if (unattended.has(entry.session) && !typedIn.has(entry.session)) entry.unattended = true;
     history.push(entry);
   }
   return history.sort((a, b) => a.at.localeCompare(b.at));
@@ -77,8 +76,10 @@ export async function visitClaude(
         sink.title(session, row.customTitle.trim().toWellFormed());
         return;
       }
+      // What a person types from their phone or the desktop app has the source "sdk" too.
       if (
         !helper &&
+        row.origin?.kind !== "human" &&
         (row.promptSource === "sdk" || row.isNonInteractiveSession || row.isNonInteractive)
       )
         sink.mark(session);

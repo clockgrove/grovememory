@@ -86,6 +86,24 @@ test("history indexes old entries and helpers once and skips unchanged files", a
   assert.equal((await stat(h.path, { bigint: true })).mtimeNs, old.mtimeNs);
 });
 
+test("history keeps phone prompts typed even after a script joins the session", async (t) => {
+  const h = await setup(t);
+  await writeFile(
+    h.file,
+    lines(
+      { ...user(1, "shape"), promptSource: "sdk" },
+      { ...user(2, "load"), origin: undefined, promptSource: "sdk" },
+      { ...user(3, "glaze"), promptSource: "sdk" },
+    ),
+  );
+  await h.scan();
+  assert.deepEqual(h.query("SELECT kind,body FROM entries ORDER BY at"), [
+    ["typed", "shape"],
+    ["message", "load"],
+    ["typed", "glaze"],
+  ]);
+});
+
 test("history survives interrupted input, growth, truncation and deletion", async (t) => {
   const h = await setup(t);
   const tail = lines(user(3, [result("done")]));
