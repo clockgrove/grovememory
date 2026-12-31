@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
+import { watchLogs } from "../src/watch.ts";
 import assert from "node:assert/strict";
 import { type ChildProcess, fork } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, watch } from "node:fs";
+import { chmodSync, watch, writeFileSync } from "node:fs";
 import {
   appendFile,
   mkdir,
@@ -216,7 +218,20 @@ test("fill 1 any order and any number of readers give the same store", async (t)
   const copies = ["word two", "command\nword three"].map((body) => by[body]!);
   assert.equal(new Set(copies.map((entry) => entry.session)).size, 1);
   assert.equal(copies[1]!.result, "word four");
-  assert.ok(["word early", "word late"].includes(String(by["command\nword seven"]!.result)));
+  const lowest = (paths: string[]) =>
+    paths
+      .map((path) => ({
+        path,
+        key: createHash("sha256")
+          .update(join(h.projects, path + ".jsonl"))
+          .digest("hex"),
+      }))
+      .sort((a, b) => a.key.localeCompare(b.key))[0]!.path;
+  assert.equal(copies[0]!.session, lowest(["m/s1", "moved/s1", "b/s2", "z/s3"]).split("/")[1]);
+  assert.equal(
+    by["command\nword seven"]!.result,
+    lowest(["a/s5", "y/s6"]) === "a/s5" ? "word early" : "word late",
+  );
   assert.equal(by["command\nword open"]!.result, null);
   assert.deepEqual(
     serial.pending.map((held) => held.result),
@@ -508,4 +523,177 @@ test("a missing session, a vanished log and a denied open do not lose later rows
   }
   assert.equal(await fill.pass(), 1);
   assert.equal(count(scan.record), 2);
+});
+
+test("new and growing logs take the next reader before the oldest log", async (t) => {
+  const h = await home(t);
+  const oldest = await h.claude("p/old", typed("s1", "old", 1, "word oldest"));
+  const grow = await h.claude("p/growing", typed("s2", "grew", 2, "word before"));
+  const recent = await h.codex("newest", child("newest") + prompt(3, "word newest"));
+  for (const [i, path] of [oldest, grow, recent].entries()) await utimes(path, 1, i + 1);
+  const scan = h.scan("record", { readers: 1 });
+  let arrived = false;
+  const fill = new HistoryFill(scan, () => {
+    if (arrived) return;
+    arrived = true;
+    using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+    assert.equal(db.prepare("SELECT body FROM entries").get()?.body, "word newest");
+    const fresh = join(h.projects, "p/new.jsonl");
+    writeFileSync(fresh, typed("s3", "new", 4, "word new"));
+    writeFileSync(grow, typed("s2", "growth", 5, "word growth"), { flag: "a" });
+    fill.changed(fresh);
+    fill.changed(grow);
+  });
+  t.after(() => fill.close());
+  await fill.pass();
+  using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+  const entries = db
+    .prepare("SELECT body FROM entries ORDER BY rowid")
+    .all()
+    .map((row) => row.body);
+  assert.equal(entries.length, 5);
+  assert.equal(entries.at(-1), "word oldest");
+});
+
+test("history watches setup roots, helpers, archives and titles and ignores other files", async (t) => {
+  const h = await home(t);
+  const state = join(h.root, "session-state");
+  await mkdir(state);
+  await mkdir(h.sessions);
+  const expected = [
+    join(h.projects, "fresh/main.jsonl"),
+    join(h.projects, "fresh/main/subagents/agent-b.jsonl"),
+    join(h.sessions, "2020/01/01/rollout-1.jsonl.zst"),
+    join(h.root, "session_index.jsonl"),
+    join(state, "nest/events.jsonl"),
+    join(state, "nest/workspace.yaml"),
+  ];
+  const found = new Set<string>();
+  const heard = Promise.withResolvers<void>();
+  const close = watchLogs(
+    [join(h.projects, "*"), h.sessions, state],
+    (path) => {
+      if (!path) return;
+      found.add(path);
+      if (expected.every((one) => found.has(one))) heard.resolve();
+    },
+    heard.reject,
+    true,
+  );
+  t.after(close);
+  for (const path of expected) {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(join(dirname(path), "notes.txt"), "ignored");
+    await writeFile(path, "");
+  }
+  await heard.promise;
+  assert.deepEqual([...found].sort(), expected.sort());
+});
+
+test("each reader asks Git once per existing folder and asks again next pass", async (t) => {
+  const h = await home(t);
+  const path = join(h.root, "git");
+  const saved = process.env.PATH;
+  const calls = join(h.root, "calls");
+  await writeFile(
+    path,
+    `#!/bin/sh
+if [ "$3" = rev-parse ]; then echo "$2" >> "$COUNT_GIT"; fi
+PATH="$REAL_PATH" exec git "$@"
+`,
+    { mode: 0o700 },
+  );
+  process.env.PATH = h.root + ":" + saved;
+  process.env.REAL_PATH = saved;
+  process.env.COUNT_GIT = calls;
+  t.after(() => {
+    process.env.PATH = saved;
+    delete process.env.REAL_PATH;
+    delete process.env.COUNT_GIT;
+  });
+  const fill = new HistoryFill(h.scan("record", { readers: 1, projects: {} }));
+  t.after(() => fill.close());
+  for (const n of [1, 2]) {
+    for (const i of [0, 1, 2]) {
+      const cwd = i === 2 ? join(h.root, "gone") : h.root;
+      await h.claude(
+        "p/" + n + i,
+        line({ ...JSON.parse(typed("s1", "id" + n + i, n, "word git")), cwd }),
+      );
+    }
+    await fill.pass();
+    assert.deepEqual((await readFile(calls, "utf8")).trim().split("\n"), Array(n).fill(h.root));
+  }
+});
+
+test("a changed redaction list invalidates work before the next commit", async (t) => {
+  const h = await home(t);
+  await h.claude("a/first", typed("s1", "first", 1, "word first"));
+  await h.claude("b/next", typed("s2", "second", 2, "word lilac"));
+  let changed = false;
+  const scan = h.scan("record", { readers: 1, order: "path" });
+  const fill = new HistoryFill(scan, () => {
+    if (!changed) writeFileSync(join(h.settings, "remove.txt"), "lilac\n");
+    changed = true;
+  });
+  t.after(() => fill.close());
+  await fill.pass();
+  assert.equal(count(scan.record), 2);
+  await absent(scan.record, "lilac");
+});
+
+test("a same-log call enters the index complete and a resumed prompt finds its earlier reply", async (t) => {
+  const h = await home(t);
+  const scan = h.scan("record");
+  const path = await h.claude(
+    "p/log",
+    said("s1", "reply", 1, "word earlier") + said("s1", "later", 3, "word latest"),
+  );
+  await scanHistory(scan);
+  {
+    using db = new DatabaseSync(historyFile(scan.record));
+    db.exec(`CREATE TRIGGER incomplete BEFORE INSERT ON items WHEN new.kind='run' AND new.result IS NULL
+      BEGIN SELECT RAISE(ABORT,'unjoined call'); END;
+      CREATE TRIGGER twice BEFORE UPDATE OF result ON items BEGIN SELECT RAISE(ABORT,'second insertion'); END;`);
+    const resume = String(db.prepare("SELECT resume FROM logs").get()?.resume);
+    assert.ok(!resume.includes("word"));
+    assert.equal(JSON.parse(resume).state.replies.length, 2);
+  }
+  await appendFile(
+    path,
+    typed("s1", "question", 2, "word before") +
+      call("s1", "tool", 4, "word call") +
+      result("s1", "tool", 5, "word result"),
+  );
+  await scanHistory(scan);
+  const { entries } = dump(scan.record);
+  assert.equal(entries.find((e) => e.kind === "run")?.result, "word result");
+  assert.equal(entries.find((e) => e.kind === "typed")?.answering, "word earlier");
+});
+
+test("a table from an earlier store is rebuilt without losing removals, limits or links", async (t) => {
+  const h = await home(t);
+  const scan = h.scan("record");
+  await mkdir(historyFolder(scan.record));
+  {
+    using db = new DatabaseSync(historyFile(scan.record));
+    db.exec(`CREATE TABLE entries(id TEXT PRIMARY KEY);
+      CREATE TABLE removed(id TEXT PRIMARY KEY);
+      INSERT INTO removed VALUES('claude-gone');
+      CREATE TABLE helpers(child TEXT PRIMARY KEY,parent TEXT);
+      INSERT INTO helpers VALUES('twig','nest');
+      CREATE TABLE limits(scope TEXT PRIMARY KEY,until TEXT);
+      INSERT INTO limits VALUES('all','${at(2)}');`);
+  }
+  await h.claude(
+    "p/log",
+    typed("s1", "old", 1, "word old") +
+      typed("s1", "gone", 2, "word removed") +
+      typed("s1", "new", 3, "word new"),
+  );
+  await scanHistory(scan);
+  const store = dump(scan.record);
+  assert.equal(store.helpers[0]?.parent, "nest");
+  assert.equal(store.entries.length, 1);
+  assert.equal(store.entries[0]?.body, "word new");
 });
