@@ -36,6 +36,7 @@ export async function deleteHistory(record: string) {
   const path = historyFile(record);
   for (const suffix of ["-journal", ""]) await rm(path + suffix, { force: true });
   await rm(join(folder, "history.gate"), { force: true });
+  await rm(join(folder, "history.service"), { force: true });
   try {
     await rmdir(folder);
   } catch (error) {

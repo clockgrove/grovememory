@@ -20,6 +20,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { discoveryDelay } from "../src/history-worker.ts";
+import { deleteHistory } from "../src/erase-history.ts";
 import { switches } from "../src/connect.ts";
 import {
   forgetHistory,
@@ -448,16 +449,17 @@ test("fill 4 erasing and switching off during a fill hold, and the service finds
   const scan = h.scan("record", { readers: 2 });
   const worker = service(t, scan);
   const finished = done(worker);
+  const local = await switches(h.settings);
   const during = await writing(scan.record);
+  // Change the switches before waiting for three separate turns to erase.
+  await local.apply([{ id: "s7", revision: "a", on: false }], Date.parse(at(30)));
+  await local.apply([{ id: "s7", revision: "b", on: true }], Date.parse(at(90)));
+  await local.apply([{ id: "s11", revision: "a", on: false }], Date.parse(at(30)));
   // From another process, as the commands do it, while entries are being written.
   forgetHistory(scan.record, "session", "s3");
   forgetHistory(scan.record, "project", "p4");
   const ids = ["claude-s5a1", "claude-run-s5t1", "claude-s70a1"];
   forgetIds(scan.record, ids);
-  const local = await switches(h.settings);
-  await local.apply([{ id: "s7", revision: "a", on: false }], Date.parse(at(30)));
-  await local.apply([{ id: "s7", revision: "b", on: true }], Date.parse(at(90)));
-  await local.apply([{ id: "s11", revision: "a", on: false }], Date.parse(at(30)));
   await finished;
   const total = count(scan.record);
   assert.ok(during < total, `erased during the fill (${during} of ${total})`);
@@ -492,6 +494,8 @@ test("fill 4 erasing and switching off during a fill hold, and the service finds
   assert.equal(historyRunning(scan.record), false);
   const folder = historyFolder(scan.record);
   assert.deepEqual(await readdir(folder), ["history.gate", "history.service", "history.sqlite"]);
+  await deleteHistory(scan.record);
+  await assert.rejects(readdir(folder), { code: "ENOENT" });
 });
 
 test("fill 5 killed at any moment, the next start loses nothing and repeats nothing", async (t) => {
