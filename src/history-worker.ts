@@ -1,7 +1,9 @@
 import { fork } from "node:child_process";
+import { watchLogs } from "./watch.ts";
 import { constants, setPriority } from "node:os";
+
 import { isOff } from "./connect.ts";
-import { type Scan, scanHistory } from "./history-store.ts";
+import { HistoryFill, type Scan } from "./history-store.ts";
 import { privateWrites } from "./storage.ts";
 
 /** Give the OS a separate process to schedule behind both saving and deciding. */
@@ -21,28 +23,64 @@ export function collectHistory(scan: Scan, say: (line: string) => void) {
   };
 }
 
+export const discoveryDelay = (ms: number) => Math.max(30_000, Math.ceil(100 * ms));
+
 if (import.meta.main && process.send) {
   privateWrites();
   setPriority(0, constants.priority.PRIORITY_LOW);
   const stop = new AbortController();
-  let timer: NodeJS.Timeout | undefined;
+  let wake: (() => void) | undefined;
   function end() {
     stop.abort();
-    clearTimeout(timer);
+    wake?.();
     if (process.connected) process.disconnect();
   }
   process.on("disconnect", end);
   process.on("SIGTERM", end);
   process.once("message", async (scan: Scan) => {
-    async function pass() {
+    const fill = new HistoryFill(scan);
+    // The system says which log was written to, so a new line is read as it lands. Where it
+    // cannot watch, and for what a watch misses, every log is asked about as before.
+    let named = new Set<string>();
+    let due = 0;
+    const unwatch = watchLogs(
+      scan.roots,
+      (path) => {
+        if (!path) return;
+        named.add(path);
+        fill.changed(path);
+        wake?.();
+      },
+      () => {
+        // The scheduled scan also covers a missed event or a lost watch.
+      },
+      true,
+    );
+    while (!stop.signal.aborted) {
+      const full = performance.now() >= due;
+      const only = full ? undefined : named;
+      named = new Set();
       try {
-        if (!(await isOff(scan.settings))) await scanHistory(scan, stop.signal);
+        if (!(await isOff(scan.settings))) await fill.pass(stop.signal, only);
         if (process.connected) process.send?.("done");
       } catch {
-        if (process.connected) process.send?.("failed");
+        if (process.connected && !stop.signal.aborted) process.send?.("failed");
       }
-      if (!stop.signal.aborted) timer = setTimeout(pass, 30000);
+      if (full) due = performance.now() + discoveryDelay(fill.listMs);
+      if (stop.signal.aborted) break;
+      if (!named.size) {
+        const waited = Promise.withResolvers<void>();
+        const timer = setTimeout(
+          waited.resolve,
+          Math.min(2147483647, Math.max(0, due - performance.now())),
+        );
+        wake = waited.resolve;
+        await waited.promise;
+        wake = undefined;
+        clearTimeout(timer);
+      }
     }
-    await pass();
+    unwatch();
+    await fill.close();
   });
 }

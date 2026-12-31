@@ -1,6 +1,6 @@
 import { basename, dirname } from "node:path";
 import { type Entry } from "./entries.ts";
-import { type LogOptions, scanLogs } from "./logs.ts";
+import { find, type LogOptions, scanLogs } from "./logs.ts";
 import { finish, visit, type Sink, type Result, type Options } from "./history.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: Claude's private JSONL rows, as in logs.ts.
@@ -67,6 +67,10 @@ export async function visitClaude(
     unattended(session: string): boolean;
     skippedCall?(id: string): Promise<void>;
   },
+  /** For the store: where to read on from in the one log given, and who hears where it ended. */
+  from: Partial<
+    Pick<Parameters<typeof find>[0][number], "start" | "from" | "resume" | "ended">
+  > = {},
 ) {
   const parts = files.map((path) => {
     const helper =
@@ -159,6 +163,7 @@ export async function visitClaude(
       observe,
       historyStore: sink.historyStore,
       skippedCall: skippedCall && ((id: string) => skippedCall(`claude-run-${id}`)),
+      ...from,
     };
   });
   await visit(parts, options, "claude-code", sink);

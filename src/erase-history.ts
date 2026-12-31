@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { lstat, rmdir, rm } from "node:fs/promises";
 import { momentOf, timeZoneOf } from "./days.ts";
 import { forgetHistory, historyFile, historyFolder } from "./history-store.ts";
@@ -34,6 +35,7 @@ export async function deleteHistory(record: string) {
   if (!info.isDirectory()) throw new Error("Expected a session history folder.");
   const path = historyFile(record);
   for (const suffix of ["-journal", ""]) await rm(path + suffix, { force: true });
+  await rm(join(folder, "history.gate"), { force: true });
   try {
     await rmdir(folder);
   } catch (error) {

@@ -1,0 +1,508 @@
+import assert from "node:assert/strict";
+import { type ChildProcess, fork } from "node:child_process";
+import { once } from "node:events";
+import { chmodSync, watch } from "node:fs";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test, type TestContext } from "node:test";
+import { discoveryDelay } from "../src/history-worker.ts";
+import { switches } from "../src/connect.ts";
+import {
+  forgetHistory,
+  forgetIds,
+  readersFor,
+  HistoryFill,
+  historyFile,
+  historyFolder,
+  historyProgress,
+  type Scan,
+  scanHistory,
+} from "../src/history-store.ts";
+
+const at = (n: number) => new Date(Date.UTC(2020, 0, 1, 0, 0, n)).toISOString();
+const line = (row: object) => JSON.stringify(row) + "\n";
+const row = (session: string, id: string, n: number, type: string, content: unknown) =>
+  line({
+    uuid: id,
+    timestamp: at(n),
+    type,
+    sessionId: session,
+    origin: { kind: "human" },
+    message: { content },
+  });
+const typed = (session: string, id: string, n: number, text: string) =>
+  row(session, id, n, "user", text);
+const said = (session: string, id: string, n: number, text: string) =>
+  row(session, id, n, "assistant", [{ type: "text", text }]);
+const call = (session: string, id: string, n: number, command: string) =>
+  row(session, "c" + id, n, "assistant", [
+    { type: "tool_use", id, name: "Bash", input: { command } },
+  ]);
+const result = (session: string, id: string, n: number, content: string) =>
+  row(session, "r" + id, n, "user", [{ type: "tool_result", tool_use_id: id, content }]);
+const title = (session: string, customTitle: string) =>
+  line({ type: "custom-title", sessionId: session, customTitle });
+const cx = (n: number, type: string, payload: object) => line({ timestamp: at(n), type, payload });
+const child = (id: string, parent?: string) =>
+  cx(0, "session_meta", {
+    id,
+    timestamp: at(0),
+    source: parent ? { subagent: { thread_spawn: { parent_thread_id: parent } } } : "cli",
+  });
+const prompt = (n: number, message: string) =>
+  cx(n, "event_msg", { type: "user_message", message });
+
+async function home(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), "fill-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const projects = join(root, "projects");
+  const sessions = join(root, "sessions");
+  const settings = join(root, "settings");
+  await mkdir(settings);
+  await mkdir(projects);
+  async function write(path: string, body: string) {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, body);
+    return path;
+  }
+  const names = Object.fromEntries(Array.from({ length: 400 }, (_, n) => ["s" + n, "p" + (n % 5)]));
+  const scan = (record: string, more: Partial<Scan> = {}): Scan => ({
+    record: join(root, record),
+    settings,
+    roots: [projects, sessions],
+    projects: names,
+    ...more,
+  });
+  return {
+    root,
+    projects,
+    sessions,
+    settings,
+    scan,
+    claude: (name: string, body: string) => write(join(projects, name + ".jsonl"), body),
+    codex: (id: string, body: string) =>
+      write(join(sessions, "2020/01/01/rollout-date-" + id + ".jsonl"), body),
+  };
+}
+
+/** Everything a store holds that a reader or a later pass can see, in a fixed order. */
+function dump(record: string) {
+  using db = new DatabaseSync(historyFile(record));
+  const all = (sql: string) =>
+    db
+      .prepare(sql)
+      .all()
+      .map((found) => ({ ...found }));
+  assert.deepEqual(all("PRAGMA integrity_check"), [{ integrity_check: "ok" }]);
+  // The word index has every word of every entry, and no word of anything else.
+  db.exec("INSERT INTO words(words,rank) VALUES('integrity-check',1)");
+  const columns = all("PRAGMA table_xinfo(entries)")
+    .map((column) => String(column.name))
+    .filter((name) => name !== "rowid");
+  const entries = all(`SELECT ${columns.join(",")} FROM entries ORDER BY id`);
+  assert.equal(new Set(entries.map((entry) => entry.id)).size, entries.length, "each entry once");
+  return {
+    entries,
+    words: all(
+      "SELECT id FROM words JOIN entries ON entries.rowid=words.rowid WHERE words MATCH 'word' ORDER BY id",
+    ),
+    pending: all(
+      "SELECT id,at,sessionKey,projectKey,result,failed,answered FROM pending ORDER BY id",
+    ),
+    helpers: all("SELECT * FROM helpers ORDER BY child"),
+    removed: all("SELECT * FROM removed ORDER BY id"),
+    sessions: all("SELECT harness,key,session,title FROM sessions ORDER BY harness,key"),
+  };
+}
+type Dump = ReturnType<typeof dump>;
+/**
+ * Whether two stores hold the same. It names the first few differences and never hands two large
+ * values to an assertion: printing how they differ took 38 GB once.
+ */
+function same(actual: Dump, expected: Dump, label: string) {
+  const differences: string[] = [];
+  for (const part of Object.keys(expected) as (keyof Dump)[]) {
+    const key = (row: Record<string, unknown>) => String(row.id ?? row.child ?? row.key);
+    const want = new Map(expected[part].map((row) => [key(row), row]));
+    const have = new Map(actual[part].map((row) => [key(row), row]));
+    for (const [id, row] of want) {
+      const other = have.get(id);
+      if (!other) differences.push(`${part} ${id}: missing`);
+      else
+        for (const field of Object.keys(row))
+          if (row[field] !== other[field]) differences.push(`${part} ${id}: ${field} differs`);
+    }
+    for (const id of have.keys()) if (!want.has(id)) differences.push(`${part} ${id}: extra`);
+    if (expected[part].length !== actual[part].length)
+      differences.push(`${part}: ${actual[part].length} for ${expected[part].length}`);
+  }
+  assert.equal(
+    differences.length,
+    0,
+    `${label}: ${differences.length} differences, first ${differences.slice(0, 8).join("; ")}`,
+  );
+}
+const bodies = (record: string) => dump(record).entries.map((entry) => entry.body);
+async function absent(record: string, ...words: string[]) {
+  const folder = historyFolder(record);
+  for (const file of await readdir(folder)) {
+    const bytes = await readFile(join(folder, file));
+    for (const word of words) assert.ok(!bytes.includes(word), word + " in " + file);
+  }
+}
+
+/** Logs with all that makes the order matter. */
+async function tangle(h: Awaited<ReturnType<typeof home>>) {
+  // A session, and a fork that begins with a copy of it under the fork's own name.
+  const first =
+    typed("s1", "a1", 1, "word one") +
+    said("s1", "a2", 2, "word two") +
+    call("s1", "t1", 3, "word three") +
+    result("s1", "t1", 5, "word four");
+  await h.claude("m/s1", first);
+  await h.claude("moved/s1", first + typed("s1", "resumed", 7, "word resumed"));
+  const forked = JSON.parse(typed("fork", "a1", 1, "word one"));
+  await h.claude(
+    "fork/copy",
+    line({ ...forked, forkedFrom: { sessionId: "s1" } }) +
+      typed("fork", "branch", 8, "word branch"),
+  );
+  await h.claude("b/s2", first.replaceAll('"s1"', '"s2"') + typed("s2", "a5", 6, "word five"));
+  await h.claude("z/s3", first.replaceAll('"s1"', '"s3"'));
+  // A call in one log, its result in a log before it and in one after it, with different words.
+  await h.claude("k/s4", typed("s4", "a6", 1, "word six") + call("s4", "t2", 2, "word seven"));
+  await h.claude("a/s5", result("s5", "t2", 4, "word early") + typed("s5", "a7", 5, "word eight"));
+  await h.claude("y/s6", result("s6", "t2", 9, "word late") + call("s6", "t3", 10, "word open"));
+  // A result whose call no log has, and a title in a log before its session's.
+  await h.claude("c/s7", result("s7", "t9", 4, "word orphan") + title("s8", "Named early"));
+  await h.claude("q/s8", title("s8", "Named") + typed("s8", "a8", 1, "word nine"));
+  await h.claude("d/s9", title("s9", "No entries"));
+  // Four levels of helpers. The session at the top was off for a while; every child's log sorts
+  // before its parent's.
+  await h.codex("a-leaf", child("leaf", "bud") + prompt(1, "word leaf") + prompt(5, "hidden leaf"));
+  await h.codex("b-bud", child("bud", "twig") + prompt(2, "word bud") + prompt(6, "hidden bud"));
+  await h.codex(
+    "c-twig",
+    child("twig", "nest") + prompt(4, "hidden twig") + prompt(10, "word twig"),
+  );
+  await h.codex("d-nest", child("nest") + prompt(7, "hidden nest") + prompt(11, "word nest"));
+  const local = await switches(h.settings);
+  await local.apply([{ id: "nest", revision: "a", on: false }], Date.parse(at(3)));
+  await local.apply([{ id: "nest", revision: "b", on: true }], Date.parse(at(9)));
+}
+
+test("fill 1 any order and any number of readers give the same store", async (t) => {
+  const h = await home(t);
+  await tangle(h);
+  await scanHistory(h.scan("serial", { readers: 1, order: "path" }));
+  const serial = dump(h.scan("serial").record);
+  assert.equal(serial.entries.length, 15);
+  assert.ok(!JSON.stringify(serial).includes("hidden"));
+  await absent(h.scan("serial").record, "hidden");
+  const by = Object.fromEntries(serial.entries.map((entry) => [entry.body, entry]));
+  // The copy in the log with the lowest key is the one kept, and so is its result.
+  const copies = ["word two", "command\nword three"].map((body) => by[body]!);
+  assert.equal(new Set(copies.map((entry) => entry.session)).size, 1);
+  assert.equal(copies[1]!.result, "word four");
+  assert.ok(["word early", "word late"].includes(String(by["command\nword seven"]!.result)));
+  assert.equal(by["command\nword open"]!.result, null);
+  assert.deepEqual(
+    serial.pending.map((held) => held.result),
+    ["word orphan"],
+  );
+  assert.deepEqual(
+    serial.sessions.filter((session) => session.title).map((session) => session.title),
+    // Of two logs that name a session, the one whose last entry is the later one names it.
+    ["Named early"],
+  );
+  for (const [name, more] of Object.entries({
+    reverse: { readers: 1, order: "reverse" },
+    recent: { readers: 1, order: "recent" },
+    three: { readers: 3, order: "recent" },
+    many: { readers: 8, order: "reverse" },
+  } satisfies Record<string, Partial<Scan>>)) {
+    await scanHistory(h.scan(name, more));
+    same(dump(h.scan(name).record), serial, name);
+  }
+  // In two parts, in both orders, each with the logs of the other part still to come.
+  for (const [name, firstRoot] of [
+    ["helpers-first", h.sessions],
+    ["helpers-last", h.projects],
+  ] as const) {
+    await scanHistory(h.scan(name, { roots: [firstRoot] }));
+    await scanHistory(h.scan(name, { readers: 2 }));
+    same(dump(h.scan(name).record), serial, name);
+    assert.equal(await scanHistory(h.scan(name)), 0);
+  }
+});
+
+test("fill 2 one reader set serves pass after pass, and a title waits for its session", async (t) => {
+  const h = await home(t);
+  await h.claude("a/s1", title("s2", "Kept for later") + typed("s1", "a1", 1, "word one"));
+  const fill = new HistoryFill(h.scan("record", { readers: 2 }));
+  t.after(() => fill.close());
+  assert.equal(await fill.pass(), 1);
+  assert.equal(await fill.pass(), 0);
+  await absent(h.scan("record").record, "Kept for later");
+  const other = await h.claude("b/s2", typed("s2", "a2", 2, "word two"));
+  assert.equal(await fill.pass(undefined, [other]), 2);
+  assert.deepEqual(
+    dump(h.scan("record").record)
+      .sessions.map((session) => session.title)
+      .sort(),
+    ["Kept for later", null],
+  );
+  using db = new DatabaseSync(historyFile(h.scan("record").record), { readOnly: true });
+  assert.equal(historyProgress(db)?.left, 0);
+});
+
+test("fill 3 a log that grew is read on from where it ended", async (t) => {
+  const h = await home(t);
+  const filler = "x".repeat(90);
+  const log = await h.claude(
+    "a/s1",
+    typed("s1", "a1", 1, "word first") +
+      said("s1", "a2", 2, "said before " + filler) +
+      call("s1", "t1", 3, "word running"),
+  );
+  const fill = new HistoryFill(h.scan("record"));
+  t.after(() => fill.close());
+  await fill.pass();
+  // Words at the start are changed in place: a pass that read them again would store them.
+  const file = await open(log, "r+");
+  await file.write("word wrong", (await readFile(log, "utf8")).indexOf("word first"));
+  await file.close();
+  await appendFile(log, result("s1", "t1", 4, "word done") + typed("s1", "a3", 5, "word new"));
+  assert.equal(await fill.pass(undefined, [log]), 1);
+  const now = dump(h.scan("record").record).entries;
+  assert.deepEqual(
+    now
+      .sort((a, b) => String(a.at).localeCompare(String(b.at)))
+      .map((entry) => [entry.body, entry.result, entry.answering]),
+    [
+      ["word first", null, null],
+      ["said before " + filler, null, null],
+      ["command\nword running", "word done", null],
+      ["word new", null, "said before " + filler],
+    ],
+  );
+  // A log that was written again from its start is read from its start.
+  await writeFile(log, typed("s1", "a4", 6, "word again " + filler.repeat(6)));
+  await fill.pass();
+  assert.ok(bodies(h.scan("record").record).includes("word again " + filler.repeat(6)));
+});
+
+/** The service's own process, as the installed service starts it. */
+function service(t: TestContext, scan: Scan) {
+  const worker = fork("src/history-worker.ts", [], { execArgv: [] });
+  t.after(() => void worker.kill("SIGKILL"));
+  worker.send(scan);
+  return worker;
+}
+async function done(worker: ChildProcess) {
+  assert.equal((await once(worker, "message"))[0], "done");
+}
+const count = (record: string) => {
+  try {
+    using db = new DatabaseSync(historyFile(record), { readOnly: true, timeout: 5000 });
+    return Number(db.prepare("SELECT count(*) AS n FROM items").get()!.n);
+  } catch {
+    return 0;
+  }
+};
+async function writing(record: string, prior: number) {
+  const folder = historyFolder(record);
+  await mkdir(folder, { recursive: true });
+  const events = watch(folder);
+  try {
+    for (;;) {
+      if (count(record) > prior) {
+        using db = new DatabaseSync(historyFile(record), { readOnly: true, timeout: 5000 });
+        const progress = historyProgress(db)!;
+        assert.ok(progress.left > 0 && progress.left <= progress.logs);
+        assert.ok(progress.since);
+        return count(record);
+      }
+      await once(events, "change");
+    }
+  } finally {
+    events.close();
+  }
+}
+
+async function many(h: Awaited<ReturnType<typeof home>>, sessions: number, each: number) {
+  for (let s = 0; s < sessions; s++) {
+    let body = "";
+    for (let n = 0; n < each; n++)
+      body +=
+        typed("s" + s, `s${s}a${n}`, n * 3, `word typed ${s} ${n}`) +
+        call("s" + s, `s${s}t${n}`, n * 3 + 1, `word call ${s} ${n} ` + "yam ".repeat(70)) +
+        result("s" + s, `s${s}t${n}`, n * 3 + 2, `word result ${s} ${n} ` + "zest ".repeat(60));
+    await h.claude(`p${s % 7}/s${s}`, body);
+  }
+}
+
+test("fill 4 erasing and switching off during a fill hold, and the service finds what grows", async (t) => {
+  const h = await home(t);
+  await many(h, 72, 32);
+  const scan = h.scan("record", { readers: 2 });
+  const worker = service(t, scan);
+  const finished = done(worker);
+  const during = await writing(scan.record, 0);
+  // From another process, as the commands do it, while entries are being written.
+  forgetHistory(scan.record, "session", "s3");
+  forgetHistory(scan.record, "project", "p4");
+  const ids = ["claude-s5a1", "claude-run-s5t1", "claude-s70a1"];
+  forgetIds(scan.record, ids);
+  const local = await switches(h.settings);
+  await local.apply([{ id: "s7", revision: "a", on: false }], Date.parse(at(30)));
+  await local.apply([{ id: "s7", revision: "b", on: true }], Date.parse(at(90)));
+  await local.apply([{ id: "s11", revision: "a", on: false }], Date.parse(at(30)));
+  await finished;
+  const total = count(scan.record);
+  assert.ok(during < total, `erased during the fill (${during} of ${total})`);
+  // The same logs under the same rules, read with nothing happening meanwhile.
+  await scanHistory(h.scan("calm", { readers: 1, order: "path" }));
+  forgetHistory(h.scan("calm").record, "session", "s3");
+  forgetHistory(h.scan("calm").record, "project", "p4");
+  forgetIds(h.scan("calm").record, ids);
+  const calm = dump(h.scan("calm").record);
+  const live = dump(scan.record);
+  same(live, calm, "calm");
+  assert.ok(live.entries.length > 3000);
+  const left = (session: string) => live.entries.filter((entry) => entry.session === session);
+  assert.equal(left("s3").length, 0);
+  assert.equal(left("s5").length, 62);
+  assert.equal(live.entries.filter((entry) => entry.project === "p4").length, 0);
+  assert.equal(left("s7").length, 24);
+  // The oldest logs are read last: these two were not read when their switches changed.
+  assert.equal(left("s11").length, 20);
+  await absent(scan.record, "typed 3 ", "call 3 ", "result 3 ", "result 5 1 ", "typed 4 ");
+  await absent(scan.record, "call 7 10 ", "result 7 29 ", "call 11 10 ", "result 11 31 ");
+  // What is written to a log now is found without a pass over the others being due.
+  const log = join(h.projects, "p1/s1.jsonl");
+  const next = done(worker);
+  await appendFile(log, typed("s1", "late", 500, "word arrives"));
+  await next;
+  assert.ok(bodies(scan.record).includes("word arrives"));
+  worker.kill("SIGTERM");
+  assert.deepEqual(await once(worker, "exit"), [0, null]);
+  assert.deepEqual(await readdir(historyFolder(scan.record)), ["history.gate", "history.sqlite"]);
+});
+
+test("fill 5 killed at any moment, the next start loses nothing and repeats nothing", async (t) => {
+  const h = await home(t);
+  await many(h, 60, 24);
+  await tangle(h);
+  await scanHistory(h.scan("whole", { readers: 1, order: "path" }));
+  const whole = dump(h.scan("whole").record);
+  const scan = h.scan("record", { readers: 3 });
+  let prior = 0;
+  for (let i = 0; i < 3; i++) {
+    const worker = service(t, scan);
+    prior = await writing(scan.record, prior);
+    worker.kill("SIGKILL");
+    await once(worker, "exit");
+  }
+  const worker = service(t, scan);
+  await done(worker);
+  worker.kill("SIGTERM");
+  await once(worker, "exit");
+  same(dump(scan.record), whole, "after kills");
+});
+
+test("fill 6 a reader that can write nothing reads while the service runs and after it stops", async (t) => {
+  const h = await home(t);
+  await many(h, 60, 24);
+  const scan = h.scan("record", { readers: 2 });
+  const folder = historyFolder(scan.record);
+  const read = () => {
+    using db = new DatabaseSync(historyFile(scan.record), { readOnly: true, timeout: 5000 });
+    return Number(db.prepare("SELECT count(*) AS n FROM words WHERE words MATCH 'typed'").get()!.n);
+  };
+  const worker = service(t, scan);
+  const finished = done(worker);
+  await writing(scan.record, 0);
+  assert.ok(read() > 0);
+  await finished;
+  assert.equal(read(), 60 * 24);
+  worker.kill("SIGTERM");
+  await once(worker, "exit");
+  // As in a sandbox: the folder and the file can be read and not written.
+  chmodSync(historyFile(scan.record), 0o400);
+  chmodSync(folder, 0o500);
+  try {
+    assert.equal(read(), 60 * 24);
+    await assert.rejects(writeFile(join(folder, "probe"), ""), { code: "EACCES" });
+  } finally {
+    chmodSync(folder, 0o700);
+  }
+});
+
+test("fill 7 a log read on keeps no name given while its session was off", async (t) => {
+  const h = await home(t);
+  const log = await h.claude("a/s1", said("s1", "a1", 1, "word one"));
+  const scan = h.scan("record");
+  await scanHistory(scan);
+  const local = await switches(h.settings);
+  await local.apply([{ id: "s1", revision: "a", on: false }], Date.parse(at(2)));
+  await local.apply([{ id: "s1", revision: "b", on: true }], Date.parse(at(4)));
+  // The rename has no time of its own. The row before it was read by the pass before.
+  await appendFile(log, title("s1", "Hidden name") + said("s1", "a2", 5, "word two"));
+  assert.equal(await scanHistory(scan), 1);
+  const now = dump(scan.record);
+  assert.deepEqual(
+    now.entries.map((entry) => entry.body),
+    ["word one", "word two"],
+  );
+  assert.deepEqual(
+    now.sessions.map((session) => session.title),
+    [null],
+  );
+  await absent(scan.record, "Hidden name");
+  await appendFile(log, title("s1", "Shown name"));
+  await scanHistory(scan);
+  assert.deepEqual(
+    dump(scan.record).sessions.map((session) => session.title),
+    ["Shown name"],
+  );
+});
+
+test("reader and discovery budgets follow the available cores and listing time", () => {
+  assert.deepEqual([1, 2, 3, 4, 8, 12, 32].map(readersFor), [1, 1, 1, 2, 4, 6, 6]);
+  assert.equal(discoveryDelay(12), 30000);
+  assert.equal(discoveryDelay(1250), 125000);
+});
+
+test("a missing session, a vanished log and a denied open do not lose later rows", async (t) => {
+  const h = await home(t);
+  const log = await h.claude("a/bad", typed("s1", "first", 1, "word restored"));
+  const good = await h.claude(
+    "a/good",
+    line({ type: "user", uuid: "none", timestamp: at(1), message: { content: "no session" } }) +
+      typed("s2", "later", 2, "word later"),
+  );
+  const scan = h.scan("record");
+  const fill = new HistoryFill(scan);
+  t.after(() => fill.close());
+  chmodSync(log, 0);
+  try {
+    await fill.pass(undefined, [good, log, join(h.projects, "missing.jsonl")]);
+    assert.deepEqual(bodies(scan.record), ["word later"]);
+  } finally {
+    chmodSync(log, 0o600);
+  }
+  assert.equal(await fill.pass(), 1);
+  assert.equal(count(scan.record), 2);
+});
