@@ -45,7 +45,7 @@ All four accept `session` (part of a title in any case or the start of a session
 
 `past_grep` shows the newest 25 matches, oldest first, around each entry's first match. `past_typed` shows the newest 60 messages. Repeat either call with the suggested `to` to see earlier entries. When a page splits entries with the same timestamp, keep the suggested `#` and entry number after the timestamp.
 
-With `at` alone, `past_read` shows running calls first. A call without a recorded result counts if no message followed it in that session by the requested moment. Then come the eight most recently active sessions (or fewer if there are fewer), ordered with those with typed messages first, with their last four entries and the time of the next one if known. Follow the suggested entry numbers to read in either direction. Use `start` to continue inside a long entry.
+With `at` alone, `past_read` shows running calls first. A call without a recorded result counts if no message followed it by the requested moment and its session is one of the eight most recently active then. Those sessions come next (or fewer if there are fewer), ordered with those with typed messages first, with their last four entries and the time of the next one if known. Follow the suggested entry numbers to read in either direction. Use `start` to continue inside a long entry.
 
 Answers stay under 29,000 characters by shortening passages as needed. The answer warns while filling or when the history service cannot be seen running.
 
