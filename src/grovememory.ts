@@ -23,6 +23,7 @@ const commands = {
   holding: "  Prepare the hook's list of decisions",
   hook: "[--without-terminal] [<logs>...]   Handle an agent hook on stdin",
   "index-log": "[--from <time>] [--to <time>]   Read server index logs",
+  "past-page": "  Search past sessions in a local browser",
   "redact-again": "<logs>...   Redact the record again",
   reread: "[--apply] [--max-usd <dollars>] <id>...   Reconsider selected messages",
   service: "status|stop|start|remove   Manage the feeder service",
