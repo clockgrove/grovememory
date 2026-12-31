@@ -99,7 +99,7 @@ export function codexPart(path: string, sink: Sink) {
     }
     const item = event.payload;
     if (!item) return;
-    const call = item.call_id;
+    const call = typeof item.call_id === "string" ? item.call_id : undefined;
     const id = `codex-run-${session}-${call}`;
     switch (item.type) {
       case "function_call":

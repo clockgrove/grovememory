@@ -18,7 +18,7 @@ import { copilotPart, titleOf } from "./copilot-entries.ts";
 import type { Entry } from "./entries.ts";
 import { findFormats, type Found } from "./formats.ts";
 import { HistoryProjects, keptResult, memoryCall, type Result, visit } from "./history.ts";
-import { Known, lines, unavailableFolder, type Resume } from "./logs.ts";
+import { Known, lines, type Resume } from "./logs.ts";
 import { notMine } from "./not-mine.ts";
 import { openRedactor } from "./open.ts";
 import type { Redactor } from "./redact.ts";
@@ -57,7 +57,7 @@ export interface Rules {
 export interface Job {
   job: number;
   path: string;
-  kind: "claude-code" | "codex" | "copilot" | "codex-titles" | "copilot-title";
+  kind: "claude-code" | "codex" | "copilot" | "codex-titles" | "copilot-title" | "unreadable";
   /** For a title: the log beside it, and when the file changed. */
   events?: string;
   modified?: number;
@@ -136,8 +136,7 @@ export type FromReader =
   | { type: "ops"; job: number; version: number; stamp: string; ops: Op[] }
   | { type: "done"; stamp: string; job: number; version: number; at?: number; state?: ReaderState }
   | { type: "dropped"; job: number }
-  | { type: "failed"; job: number }
-  | { type: "unavailable"; job: number };
+  | { type: "failed"; job: number };
 
 /** How much text a reader holds before it hands it over. It bounds a reader's memory, not speed. */
 const BATCH = 4 << 20;
@@ -148,27 +147,51 @@ export function inputFields(
   values: string[],
   formats: Map<number, Found[]>,
   label?: string,
+  previous?: string,
 ) {
-  if (input && typeof input === "object") {
+  if (Array.isArray(input)) {
+    let before: string | undefined;
+    for (const value of input) {
+      inputFields(value, values, formats, label, before);
+      before = typeof value === "string" ? value : undefined;
+    }
+  } else if (input && typeof input === "object") {
+    const name = "name" in input && typeof input.name === "string" ? input.name : undefined;
     for (const [key, value] of Object.entries(input)) {
-      if (Array.isArray(input)) inputFields(value, values, formats);
-      else {
-        values.push(key);
-        inputFields(value, values, formats, key);
-      }
+      values.push(key);
+      inputFields(value, values, formats, key === "value" && name ? name : key);
     }
   } else if (input !== undefined) {
     const text = String(input);
-    if (label) {
-      // Keep standalone checks (including bare digests). A secret identified
-      // by its label covers the argument even if it contains punctuation.
-      const prefix = label + ": ";
-      if (
-        findFormats(prefix + text.trimStart()).some(
-          (hit) => hit.type === "secret" && hit.start === prefix.length,
-        )
-      )
+    // The command detector expects a space before the user/password option,
+    // even when the tool omits the command name. Map offsets back to the
+    // argument so a user:password pair keeps its username.
+    for (const context of [label, previous, text.startsWith("-") ? "" : undefined]) {
+      if (context === undefined) continue;
+      const prefix = context ? " " + context + " " : " ";
+      const hits = findFormats(prefix + text);
+      const first = prefix.length + text.length - text.trimStart().length;
+      if (context && hits.some((hit) => hit.type === "secret" && hit.start === first)) {
+        // A label covers the argument even if punctuation ends a prose match.
         formats.set(values.length, [{ type: "secret", start: 0, end: text.length }]);
+        break;
+      }
+      const colon = text.indexOf(":");
+      if (
+        colon >= 0 &&
+        hits.some((hit) => hit.type === "secret" && hit.start === prefix.length + colon + 1)
+      ) {
+        formats.set(
+          values.length,
+          hits
+            .filter((hit) => hit.start >= prefix.length)
+            .map(({ type, start, end }) => ({
+              type,
+              start: start - prefix.length,
+              end: end - prefix.length,
+            })),
+        );
+      }
     }
     values.push(text);
   }
@@ -252,6 +275,7 @@ export function serve(port: MessagePort) {
     const { stamp, allows, switched, scripted, redactor, limits, parents } = await loaded!;
     const { version } = under;
     const send = (message: FromReader) => port.postMessage(message);
+    if (job.kind === "unreadable") return send({ type: "done", stamp, job: job.job, version });
     const clean = async (value: string) =>
       (await redactor.redact([value], { readNames: false }))[0]!;
 
@@ -462,8 +486,10 @@ export function serve(port: MessagePort) {
     const sink: Parameters<typeof visitClaude>[2] = {
       historyStore: true,
       fallback,
-      title(session, value) {
-        titles.set(session, { value, ord: `${lastAt}/${String(titleCount++).padStart(9, "0")}` });
+      title(session, value, time) {
+        const at =
+          time !== undefined && Number.isFinite(time) ? new Date(time).toISOString() : lastAt;
+        titles.set(session, { value, ord: `${at}/${String(titleCount++).padStart(9, "0")}` });
       },
       async mark(session) {
         const s = keyOf("s", session);
@@ -615,19 +641,27 @@ export function serve(port: MessagePort) {
       resolve?.(message.needs);
     } else {
       const { job } = message;
-      queue = queue.then(() =>
-        read(job).catch((error) => {
-          if (error instanceof Dropped) port.postMessage({ type: "dropped", job: job.job });
-          else {
-            // Never send a parser exception (it can include the input) across the port.
-            const file = (error as NodeJS.ErrnoException).path;
-            const missing =
-              (file === job.path || (file && file === job.events)) &&
-              (unavailableFolder(error) || (error as NodeJS.ErrnoException).syscall === "open");
-            port.postMessage({ type: missing ? "unavailable" : "failed", job: job.job });
-          }
-        }),
-      );
+      queue = queue.then(async () => {
+        const version = rules!.version;
+        const settings = loaded!;
+        try {
+          await read(job);
+        } catch (error) {
+          if (error instanceof Dropped) return port.postMessage({ type: "dropped", job: job.job });
+          // A file failure belongs to this stamp. Settings failures still stop the pass.
+          const { path, code, syscall } = error as NodeJS.ErrnoException;
+          const ready = await settings.catch(() => undefined);
+          if (
+            ready &&
+            (path === job.path ||
+              (path && path === job.events) ||
+              syscall === "read" ||
+              code?.startsWith("ZSTD_error_"))
+          )
+            port.postMessage({ type: "done", stamp: ready.stamp, job: job.job, version });
+          else port.postMessage({ type: "failed", job: job.job });
+        }
+      });
     }
   });
 }

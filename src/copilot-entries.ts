@@ -44,8 +44,13 @@ export function copilotPart(path: string, sink: Sink) {
     const time = new Date(timestamp);
     if (!Number.isFinite(time.getTime())) return;
     const at = time.toISOString();
-    const source = { session, at, harness: "copilot", ...(helper && { helper }) };
-    const call = data.toolCallId;
+    const source = {
+      session,
+      at,
+      harness: "copilot",
+      ...(typeof helper === "string" && helper && { helper }),
+    };
+    const call = typeof data.toolCallId === "string" ? data.toolCallId : undefined;
     const runId = `copilot-run-${session}-${call}`;
     if (type === "tool.execution_start") {
       if (call && typeof data.toolName === "string" && data.toolName)
