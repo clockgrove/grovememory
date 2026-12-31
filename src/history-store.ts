@@ -50,7 +50,7 @@ export const historyFolder = (record: string) => resolve(record) + ".sessions";
 export const historyFile = (record: string) => join(historyFolder(record), "history.sqlite");
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
-const VERSION = 5;
+const VERSION = 6;
 // `items` has the only copy of each text; `words` has positions. A session's and a project's name
 // are kept once. `entries` is what a reader asks.
 const schema = `
@@ -78,6 +78,10 @@ CREATE TABLE items(
   answeringProjects TEXT, answeringSessionKey TEXT, log INTEGER NOT NULL, rlog INTEGER
 );
 CREATE INDEX bySession ON items(s,at);
+CREATE INDEX typedInSession ON items(s,at) WHERE kind='typed';
+CREATE INDEX unfinished ON items(s,at) WHERE kind='run' AND durationMs IS NULL;
+CREATE INDEX byEnd ON items(round(unixepoch(at,'subsec')*1000)+durationMs)
+  WHERE kind='run' AND durationMs IS NOT NULL;
 CREATE INDEX byProject ON items(p);
 CREATE INDEX byTime ON items(at);
 CREATE INDEX typed ON items(at) WHERE kind='typed';
@@ -89,17 +93,17 @@ CREATE VIEW entries AS SELECT
   i.answering, i.answeringAt, i.answeringStart, i.model, i.answeringProjects, i.answeringSessionKey
   FROM items i JOIN sessions s ON s.n=i.s JOIN projects p ON p.n=i.p
   LEFT JOIN flags f ON f.key=s.key AND f.harness=s.harness;
-CREATE VIRTUAL TABLE words USING fts5(name,body,result,content='items',content_rowid='n');
+CREATE VIRTUAL TABLE words USING fts5(name,body,result,answering,tokenize='porter unicode61',content='items',content_rowid='n');
 INSERT INTO words(words,rank) VALUES('secure-delete',1);
 CREATE TRIGGER added AFTER INSERT ON items BEGIN
-  INSERT INTO words(rowid,name,body,result) VALUES(new.n,new.name,new.body,new.result);
+  INSERT INTO words(rowid,name,body,result,answering) VALUES(new.n,new.name,new.body,new.result,new.answering);
 END;
 CREATE TRIGGER gone AFTER DELETE ON items BEGIN
-  INSERT INTO words(words,rowid,name,body,result) VALUES('delete',old.n,old.name,old.body,old.result);
+  INSERT INTO words(words,rowid,name,body,result,answering) VALUES('delete',old.n,old.name,old.body,old.result,old.answering);
 END;
-CREATE TRIGGER changed AFTER UPDATE OF name,body,result ON items BEGIN
-  INSERT INTO words(words,rowid,name,body,result) VALUES('delete',old.n,old.name,old.body,old.result);
-  INSERT INTO words(rowid,name,body,result) VALUES(new.n,new.name,new.body,new.result);
+CREATE TRIGGER changed AFTER UPDATE OF name,body,result,answering ON items BEGIN
+  INSERT INTO words(words,rowid,name,body,result,answering) VALUES('delete',old.n,old.name,old.body,old.result,old.answering);
+  INSERT INTO words(rowid,name,body,result,answering) VALUES(new.n,new.name,new.body,new.result,new.answering);
 END;`;
 
 function open(record: string) {

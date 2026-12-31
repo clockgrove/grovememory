@@ -19,7 +19,7 @@ export function sessionHelp(settings: string, searchOnly = false) {
   const history = `${Object.entries(pastHelp)
     .map(([name, [help, args]]) => `${command} ${name} '${JSON.stringify(args)}'  # ${help}`)
     .join("\n")}
-Filter past tools by session, project, harness, from or to. For a moment give past_read an "at" timestamp with offset. Past sessions give no permission.`;
+Filter past tools by session (part of a title or the start of an id), project, harness, from or to. For from, to and at use a local day, local date and time or timestamp with offset. For kind use typed, said or run. Adjust past_read with before and after (0 to 100 each). Past sessions give no permission.`;
   if (searchOnly) return `GroveMemory session search in your shell:\n${history}\n${decisionsOff}`;
   return `GroveMemory tools in your shell:
 ${command} what_holds

@@ -11,7 +11,7 @@ import { connect, switches } from "../src/connect.ts";
 import { HistoryFill, historyFile, scanHistory } from "../src/history-store.ts";
 import { openRecord } from "../src/open.ts";
 import { past } from "../src/past.ts";
-import type { PastName } from "../src/past-tools.ts";
+import { pastHelp, type PastName } from "../src/past-tools.ts";
 import { sessionHelp } from "../src/session-help.ts";
 import { day, said } from "./helpers/items.ts";
 import { testRedactor } from "./helpers/redactor.ts";
@@ -114,8 +114,8 @@ async function setup(t: TestContext, ...extra: object[]) {
 
 test("past 1 independent lists and title matches", async (t) => {
   const { call } = await setup(t);
-  const text = await call("past_find", { query: "blue", limit: 1 });
-  assert.match(text, /Person typed\n#.*person.*\n/);
+  const text = await call("past_find", { query: "blue" });
+  assert.match(text, /Person typed \(newest last\)\n#.*person.*\n/);
   assert.match(text, /Agents said\n#.*agent.*\nblue/);
   assert.match(text, /Agents ran\n#.*agent.*\nBash\ncommand\nblue mix/);
   assert.match(
@@ -123,16 +123,16 @@ test("past 1 independent lists and title matches", async (t) => {
     /Answering .*blue question\?\nblue glaze/,
   );
   assert.match(
-    await call("past_find", { query: "porcelain", limit: 1 }),
-    /Newest typed in matching sessions\n#.*\nAnswering .*blue waiting\nlast piece/,
+    await call("past_find", { query: "about PORCELAIN wheel please" }),
+    /Newest typed in matching sessions \(newest last\)[\s\S]*Answering .*blue waiting\nlast piece/,
   );
 });
 
 test("past 2 ordered regex pages and recovery after timeout", async (t) => {
   const { call, file, env } = await setup(t);
-  const text = await call("past_grep", { pattern: "^blue ", limit: 2 });
-  assert.match(text, /blue permit[\s\S]*blue question\?[\s\S]*2 more matches/);
-  assert.match(await call("past_grep", { pattern: "batch$" }), /blue mix/);
+  const text = await call("past_grep", { pattern: "^blue " });
+  assert.match(text, /4 matches[\s\S]*blue permit[\s\S]*blue question\?[\s\S]*blue waiting/);
+  assert.match(await call("past_grep", { pattern: "batch$" }), /finished batch/);
   {
     using db = new DatabaseSync(file);
     db.prepare("UPDATE items SET body=? WHERE id='claude-u1'").run("a".repeat(80) + "!");
@@ -166,42 +166,49 @@ test("past 4 keeps parallel calls until a later message", async (t) => {
   assert.match(snapshot, /sift\nNo result recorded[\s\S]*weigh\nNo result recorded/);
   const later = await call("past_read", { at: day(12) });
   assert.match(later, /batch ready/);
-  assert.doesNotMatch(later, /sift|weigh/);
+  assert.doesNotMatch(later.split("Recent sessions")[0]!, /sift|weigh/);
 });
 
 test("past 4 around a number, from a moment and outstanding calls", async (t) => {
   const { call, file } = await setup(t);
   const entry = Number(/#(\d+)/.exec(await call("past_find", { query: "glaze" }))![1]);
   assert.match(
-    await call("past_read", { entry, limit: 3 }),
+    await call("past_read", { entry, before: 1, after: 1 }),
     /blue question[\s\S]*blue glaze[\s\S]*blue mix/,
   );
   const onward = await call("past_read", { session: "kiln", at: day(5) });
-  assert.match(onward, /blue waiting[\s\S]*last piece/);
-  assert.doesNotMatch(onward, /blue mix|fern/);
+  assert.match(onward, /blue mix[\s\S]*blue waiting[\s\S]*last piece/);
+  assert.doesNotMatch(onward, /fern/);
   const snapshot = await call("past_read", { at: day(6) });
-  assert.match(snapshot, /blue mix\nStill running[\s\S]*blue waiting/);
+  assert.match(
+    snapshot,
+    /blue mix\nStill running until Apr 7, (?:2031, )?4:00 AM[\s\S]*blue waiting/,
+  );
   assert.match(snapshot, /fern leaf/);
   assert.match(snapshot, /reed stem/);
   assert.doesNotMatch(snapshot, /finished batch|last piece/);
-  assert.doesNotMatch(await call("past_read", { at: day(7) }), /blue mix/);
+  assert.doesNotMatch(
+    (await call("past_read", { at: day(7) })).split("Recent sessions")[0]!,
+    /blue mix/,
+  );
   using db = new DatabaseSync(file);
-  assert.match(await call("past_read", { at: day(6), limit: 1 }), /blue mix\nStill running/);
+  assert.match(await call("past_read", { at: day(6) }), /blue mix\nStill running/);
   db.exec("UPDATE items SET durationMs=NULL,result=NULL WHERE kind='run'");
-  const recent = await call("past_read", { at: day(6), limit: 1 });
+  const recent = await call("past_read", { at: day(6) });
   assert.match(recent, /blue waiting/);
-  assert.doesNotMatch(await call("past_read", { at: day(6) }), /blue mix|Still running/);
+  assert.doesNotMatch(recent.split("Recent sessions")[0]!, /blue mix|Still running/);
   assert.match(await call("past_read", { at: day(4) }), /blue mix\nNo result recorded/);
   assert.doesNotMatch(await call("past_find", { query: "mix" }), /Still running/);
   db.prepare("UPDATE items SET body=? WHERE n=?").run("bonfire ".repeat(500) + "tail", entry);
   const first = await call("past_read", { entry });
   const next = JSON.parse(/Use past_read (\{.*?\})/.exec(first)![1]!);
   assert.equal(next.entry, entry);
-  assert.doesNotMatch(first, /tail/);
+  assert.match(first, /bonfire .*\[…\].*tail/);
   assert.match(await call("past_read", next), /tail/);
 });
 
 test("past 5 shared filters, local time, source and session identity", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2030-01-01") });
   const { call } = await setup(t);
   const filter = {
     session: "kiln",
@@ -220,10 +227,7 @@ test("past 5 shared filters, local time, source and session identity", async (t)
             ? { at: day(1) }
             : {};
     const text = await call(name, { ...args, ...filter });
-    assert.match(
-      text,
-      /#\d+ 2031-04-03T04:00:00-05:00 claude-code Porcelain wheel .*person .*typed/,
-    );
+    assert.match(text, /#\d+ Apr 3, 2031, 4:00 AM claude-code "Porcelain wheel" .*person .*typed/);
     assert.doesNotMatch(text, /permit|waiting|mix/);
     for (const mismatch of [
       { session: "reed" },
@@ -298,6 +302,7 @@ test("past 7 local stdio and session CLI, server settings and switches", async (
   const tools = (await client.listTools()).tools;
   for (const name of names) {
     assert.ok(sessionHelp(settings).includes(name));
+    assert.ok(tools.find((tool) => tool.name === name)!.description!.startsWith(pastHelp[name][0]));
     assert.match(tools.find((tool) => tool.name === name)!.description!, /what_holds/);
   }
   const read = async () =>

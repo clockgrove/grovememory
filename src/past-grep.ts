@@ -16,7 +16,12 @@ interface Job extends Filter {
   high: number;
   take: number;
 }
-interface Hit {
+interface Position {
+  field: "body" | "name" | "result";
+  index: number;
+  length: number;
+}
+interface Hit extends Position {
   at: string;
   rowid: number;
   id: string;
@@ -25,6 +30,15 @@ interface Matches {
   count: number;
   hits: Hit[];
   omitted: boolean;
+}
+
+function firstMatch(regex: RegExp, row: Record<string, unknown>): Position | undefined {
+  for (const field of ["body", "name", "result"] as const) {
+    const value = row[field];
+    if (typeof value !== "string") continue;
+    const match = regex.exec(value);
+    if (match) return { field, index: match.index, length: match[0].length };
+  }
 }
 
 function oldest(a: Hit, b: Hit) {
@@ -51,24 +65,26 @@ function scan({
   const rows = db.prepare(`SELECT rowid,id,at,name,body,result FROM entries
     WHERE ${where} AND ${timed ? "+" : ""}rowid BETWEEN ? AND ?`);
   for (const row of rows.iterate(...values, low, high)) {
-    if (
-      ![row.body, row.name, row.result].some((text) => typeof text === "string" && regex.test(text))
-    )
-      continue;
+    const position = firstMatch(regex, row);
+    if (!position) continue;
     if (hidden.has(String(row.id))) {
       result.omitted = true;
       continue;
     }
-    // Keep only keys for the oldest hits. Ordering the full rows in SQLite would
+    // Keep keys and positions for the newest hits. Ordering the full rows in SQLite would
     // sort every tool body and result in memory before testing the expression.
     result.count++;
-    result.hits.push({ at: String(row.at), rowid: Number(row.rowid), id: String(row.id) });
+    result.hits.push({
+      ...position,
+      at: String(row.at),
+      rowid: Number(row.rowid),
+      id: String(row.id),
+    });
     if (result.hits.length >= Math.max(1024, 2 * take)) {
-      result.hits.sort(oldest);
-      result.hits.length = take;
+      result.hits = result.hits.sort(oldest).slice(-take);
     }
   }
-  result.hits = result.hits.sort(oldest).slice(0, take);
+  result.hits = result.hits.sort(oldest).slice(-take);
   return result;
 }
 
@@ -118,7 +134,7 @@ export async function grep(
     const hits = results.flatMap((part) => part.hits);
     hits.sort(oldest);
     return {
-      hits: hits.slice(0, take),
+      hits: hits.slice(-take),
       count: results.reduce((n, p) => n + p.count, 0),
       omitted: results.some((p) => p.omitted),
     };
