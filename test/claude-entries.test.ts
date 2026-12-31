@@ -11,7 +11,7 @@ import { notMine } from "../src/not-mine.ts";
 let folder: string;
 beforeEach(async (t) => {
   const root = await mkdtemp(join(tmpdir(), "entries-"));
-  t.after(() => rm(root, { recursive: true }));
+  (t as import("node:test").TestContext).after(() => rm(root, { recursive: true }));
   folder = join(root, "kiln");
 });
 
