@@ -1,4 +1,4 @@
-/** Fresh CLI processes over one fixed history. Optional argument is the number of decision pairs. */
+/** Fresh CLI processes over one fixed history. Optional argument is the number of messages (two have no decision). */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { past } from "../src/past.ts";
 import { Ready } from "../src/ready.ts";
 import { MemoryRecord } from "../src/record.ts";
 import { LocalFolder } from "../src/storage.ts";
-import { day, said } from "../test/helpers/items.ts";
+import { day, does } from "../test/helpers/items.ts";
 import { testRedactor } from "../test/helpers/redactor.ts";
 
 if (process.argv[2] === "lookup") {
@@ -42,23 +42,48 @@ try {
     }) + "\n",
   );
   const median = (values: number[]) => values.toSorted((a, b) => a - b)[2]!;
-  const cases = [0, Number(process.argv[2] ?? 5000)].map((pairs) => ({
-    pairs,
-    folder: pairs ? record : join(root, "empty"),
+  const cases = [0, Number(process.argv[2] ?? 3334)].map((messages) => ({
+    messages,
+    folder: messages ? record : join(root, "empty"),
     times: [] as number[],
     lookup: [] as number[],
     hook: [] as number[],
   }));
-  for (const { pairs, folder } of cases) {
+  for (const { messages, folder } of cases) {
     await mkdir(folder, { recursive: true });
     await scanHistory({ roots: [logs], settings, record: folder, projects: { kiln: "pots" } });
     const memory = new MemoryRecord(new LocalFolder(folder), testRedactor());
-    for (let i = 0; i < pairs; i++) {
-      for (const { receivedAt: _, ...item } of said("pot-" + i, 1, {
-        text: "Use glaze " + i,
+    for (let i = 0; i < messages; i++) {
+      const message = "pot-" + i;
+      const text = "Use glaze " + i;
+      const saidAt = day((i % 5) + 1);
+      await memory.add({ id: message, kind: "message", session: "kiln", saidAt, text });
+      const decision = {
+        words: text,
         applies: ["pots"],
-      }))
-        await memory.add(item);
+        holdsBack: false,
+        lasts: "standing" as const,
+        ...(i % 5 === 4 ? does("replaces", "pot-" + (i - 1) + "-d1", "yes") : { does: [] }),
+      };
+      const decided = i < messages - 2;
+      await memory.add({
+        id: message + "-r",
+        kind: "reading",
+        message,
+        saidAt,
+        text: "",
+        by: "reader",
+        decisions: decided ? [{ sentence: text, ...decision }] : [],
+      });
+      if (decided)
+        await memory.add({
+          id: message + "-d1",
+          kind: "decision",
+          message,
+          saidAt,
+          text,
+          ...decision,
+        });
     }
     await new Ready(folder).make(memory);
   }
@@ -88,9 +113,9 @@ try {
       hook.push(Number((performance.now() - then).toFixed(3)));
     }
   }
-  for (const { pairs, times, lookup, hook } of cases)
+  for (const { messages, times, lookup, hook } of cases)
     console.log(
-      pairs * 2,
+      messages * 2 + Math.max(0, messages - 2),
       "items, CLI ms",
       times,
       median(times),
