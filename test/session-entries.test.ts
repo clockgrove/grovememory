@@ -247,6 +247,32 @@ test("history 4 exec, helper and excluded rows never become typing", async (t) =
   }
 });
 
+test("history 1 Copilot workspace titles follow the session header in a relocated fork", async (t) => {
+  const f = await logs(t);
+  await f.events(start() + reply);
+  await f.write(join(f.state, "nest/workspace.yaml"), "name: Gate\n");
+  const backup = join(f.home, "backup");
+  await f.write(join(backup, "workspace.yaml"), "name: Fence\n");
+  await f.write(
+    join(backup, "events.jsonl"),
+    start("twig", 2) +
+      reply +
+      cp(3, "session.info", {
+        infoType: "fork",
+        message: 'Forked from "Gate" (nest) as "Fence" (twig).',
+      }) +
+      cp(4, "assistant.message", { content: "Done." }),
+  );
+  const entries = await copilotEntries([f.state, backup], options);
+  assert.deepEqual(
+    entries.map((e) => [e.session, e.title]),
+    [
+      ["nest", "Gate"],
+      ["twig", "Fence"],
+    ],
+  );
+});
+
 test("history 5 nested forks keep one owner and ignore injected rows", async (t) => {
   const f = await logs(t);
   const fork = (n: number, of: string, to: string) =>

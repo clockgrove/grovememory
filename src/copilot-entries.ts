@@ -25,17 +25,16 @@ export async function copilotEntries(folders: string[], options: Options = {}) {
     .filter((path) => basename(path) === "events.jsonl")
     .map((path) => {
       let titled = false;
-      async function observe(row: Row, project: () => Promise<string | undefined>) {
+      async function observe(
+        row: Row,
+        project: () => Promise<string | undefined>,
+        fileSession?: string,
+      ) {
         const { sessionId: session, event, helper } = row;
         const { timestamp, type, data, id } = event;
         if (!titled) {
-          const folder = dirname(path);
-          const title = await titleOf(folder);
-          if (title)
-            history.titles.set(
-              basename(dirname(folder)) === "session-state" ? basename(folder) : session,
-              title,
-            );
+          const title = await titleOf(dirname(path));
+          if (title && fileSession) history.titles.set(fileSession, title);
           titled = true;
         }
         const time = new Date(timestamp);

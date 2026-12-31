@@ -114,7 +114,11 @@ type Row = any;
 interface Part {
   history?: {
     harness: "codex" | "copilot";
-    observe: (row: Row, project: () => Promise<string | undefined>) => Promise<void>;
+    observe: (
+      row: Row,
+      project: () => Promise<string | undefined>,
+      fileSession?: string,
+    ) => Promise<void>;
   };
   /** Only history reads observe Claude rows, including those in a helper's own file. */
   observe?: (row: Row, project: () => Promise<string | undefined>) => Promise<void>;
@@ -957,7 +961,7 @@ export async function* find(
     )) {
       if (history) {
         const project = async () => projectOf(row, row.sessionId);
-        if (row.event) await history.observe(row, project);
+        if (row.event) await history.observe(row, project, reader?.session);
         if (reader instanceof CodexLog && (reader.helper || reader.unattended)) {
           if (row.type === "user")
             await history.observe(
