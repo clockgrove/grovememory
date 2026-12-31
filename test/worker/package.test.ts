@@ -12,7 +12,6 @@ import { test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { Ready } from "../../src/ready.ts";
 import { MemoryRecord } from "../../src/record.ts";
 import { LocalFolder } from "../../src/storage.ts";
 import { Usage } from "../../src/usage.ts";
@@ -330,6 +329,8 @@ test("install the packed command and run the memory without a checkout", async (
   }
   assert.match(run("session", "what_holds"), /\[hens\]/);
   // The same search can succeed serially if the packaged worker fails to load.
+  // The database identifies its producer by a digest of the installed code.
+  const { Ready } = await import(pathToFileURL(join(installed, "dist/src/ready.js")).href);
   await new Ready(join(home, "record")).make(record);
   const observe = join(root, "observe.mjs");
   await writeFile(
