@@ -7,7 +7,7 @@ import pkg from "../package.json" with { type: "json" };
 test("private npm projects match the checkout and pin every tarball by integrity", async () => {
   // pnpm can put its own package manager lock before the workspace lock.
   const workspace = parseAllDocuments(await readFile("pnpm-lock.yaml", "utf8"))
-    .find((doc) => doc.has("importers"));
+    .find((doc) => doc.hasIn(["importers", ".", "dependencies"]));
   assert.ok(workspace);
   const checkout = workspace.toJS().packages;
   const { devDependencies: dev } = pkg;
