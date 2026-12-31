@@ -14,6 +14,7 @@ export interface OwnerEntry {
   header: string;
   marks: string[];
   answer?: string;
+  answerMatched?: boolean;
   text: string;
   follow?: string;
 }
@@ -48,7 +49,10 @@ export async function ownerHistory(
   const items = await new Ready(record).past(openRecord(env));
   const marks = pastMarks(db, items.marks, undefined, local);
   type Row = Record<string, SQLOutputValue>;
-  function entry(row: Row, parts: Pick<OwnerEntry, "answer" | "text" | "follow">): OwnerEntry {
+  function entry(
+    row: Row,
+    parts: Pick<OwnerEntry, "answer" | "answerMatched" | "text" | "follow">,
+  ): OwnerEntry {
     const source = row.title || String(row.session).slice(0, 12);
     const who = row.helper
       ? "helper " + row.helper

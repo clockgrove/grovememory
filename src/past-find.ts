@@ -18,7 +18,7 @@ function joined({ answer, text, follow }: Parts) {
   return [answer, text, follow].filter(Boolean).join("\n");
 }
 interface Passage {
-  parts: Parts;
+  parts: Parts & { answerMatched?: boolean };
   row: Row;
   body: string;
   render: (max: number) => string;
@@ -120,7 +120,17 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
       };
     }
     const full = parts(Infinity);
-    return { row, parts: full, body: joined(full), render: (max: number) => joined(parts(max)) };
+    // The page has just three lines. Start at the matched word there, while
+    // keeping the wider context for tool output and deduplication.
+    const preview =
+      answerHit < 0
+        ? full
+        : {
+            ...full,
+            answerMatched: true,
+            answer: prefix + (answerHit ? "[…]" : "") + cut(answering.slice(answerHit), 450),
+          };
+    return { row, parts: preview, body: joined(full), render: (max: number) => joined(parts(max)) };
   }
 
   function list(label: string, hits: Iterable<Row>, limit: number, size: number, typed: boolean) {

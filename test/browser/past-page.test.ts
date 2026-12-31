@@ -188,6 +188,7 @@ test("the page puts newest replies first and dims only their context in both vie
   const older = "Label the glaze samples by firing date.";
   const latest = "Keep the blue glaze for the breakfast bowls.";
   const question =
+    "We fired two sets of bowls on the same shelf. The clay and firing schedule were identical. After cooling, we checked the rims for cracks and compared the colors in daylight.\n" +
     "The cobalt batch came out glossy.\nThe second batch has a satin finish.\nBoth survived the hot wash.\nWhich should we keep?";
   const rows = [older, question, latest].map((text, i) => ({
     uuid: "u" + i,
@@ -240,6 +241,26 @@ test("the page puts newest replies first and dims only their context in both vie
   const opened = context.waitForEvent("page");
   await page.locator(".hit").first().click();
   const session = await opened;
+  async function visible(view: Page, selector: string, words: string) {
+    for (const width of [1200, 390]) {
+      await view.setViewportSize({ width, height: 840 });
+      const shown = await view
+        .locator(selector)
+        .first()
+        .evaluate((answer, words) => {
+          const text = answer.firstChild;
+          const start = text.textContent.indexOf(words);
+          if (start < 0) return false;
+          const range = answer.ownerDocument.createRange();
+          range.setStart(text, start);
+          range.setEnd(text, start + words.length);
+          const bounds = answer.getBoundingClientRect();
+          const rect = range.getBoundingClientRect();
+          return rect.height > 0 && rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+        }, words);
+      assert.ok(shown, `${words} should be visible at ${width}px`);
+    }
+  }
   for (const view of [page, session]) {
     const hit = view.locator(view === page ? ".hit" : "#selected").first();
     assert.equal(
@@ -251,6 +272,11 @@ test("the page puts newest replies first and dims only their context in both vie
       `Answering ${local(day(2))}: ${question}`,
     );
     assert.equal(await hit.locator(".answer + .passage").textContent(), latest);
+    await visible(
+      view,
+      view === page ? ".hit .answer" : "#selected .answer",
+      "Which should we keep?",
+    );
     await fits(view);
     for (const colorScheme of ["light", "dark"] as const) {
       await view.emulateMedia({ colorScheme });
@@ -271,4 +297,7 @@ test("the page puts newest replies first and dims only their context in both vie
       assert.notEqual(colors[0], colors[1]);
     }
   }
+  await page.getByRole("searchbox").fill("cobalt");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await visible(page, '.hit[value="3"] .answer', "cobalt");
 });
