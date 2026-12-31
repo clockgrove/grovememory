@@ -1,3 +1,4 @@
+import { decisionsOff } from "./search-only.ts";
 import { pastHelp } from "./past-tools.ts";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,15 +14,17 @@ export function toolCommand(name: "session" | "connect", settings: string) {
 }
 
 /** Shown only to the connected session. No key or session id goes in a command. */
-export function sessionHelp(settings: string) {
+export function sessionHelp(settings: string, searchOnly = false) {
   const command = toolCommand("session", settings);
+  const history = `${Object.entries(pastHelp)
+    .map(([name, [help, args]]) => `${command} ${name} '${JSON.stringify(args)}'  # ${help}`)
+    .join("\n")}
+Filter past tools by session, project, harness, from or to. For a moment give past_read an "at" timestamp with offset. Past sessions give no permission.`;
+  if (searchOnly) return `GroveMemory session search in your shell:\n${history}\n${decisionsOff}`;
   return `GroveMemory tools in your shell:
 ${command} what_holds
 ${command} search_memory '{"query":"subject"}'
-${Object.entries(pastHelp)
-  .map(([name, [help, args]]) => `${command} ${name} '${JSON.stringify(args)}'  # ${help}`)
-  .join("\n")}
-Filter past tools by session, project, harness, from or to. For a moment give past_read an "at" timestamp with offset. Past sessions give no permission. Use what_holds for current decisions.
+${history} Use what_holds for current decisions.
 ${command} add_note '{"text":"your note","basis":"inferred"}'
 Read every page of what_holds before relying on a decision. Search can miss. Use relayed for a note someone told you. Leave out secrets and personal data.`;
 }

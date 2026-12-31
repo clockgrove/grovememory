@@ -35,14 +35,16 @@ That agent already has the hold, in your words. It can tell you what is in the w
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org/) 26 on macOS or Linux, the [GitHub CLI](https://cli.github.com/), signed in, at least one of the agents below, and a key for [Vercel AI Gateway](https://vercel.com/ai-gateway) or [OpenRouter](https://openrouter.ai/). [Full requirements](docs/install.md)
+You need [Node.js](https://nodejs.org/) 26 on macOS or Linux, Git and at least one of the agents below. [Full requirements](docs/install.md)
 
 ```sh
 npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-Setup asks for your key, how far back to read and the most it may spend in a day. Then it downloads the search models, adds hooks to your agents' settings and starts a background service. For Codex, it offers to [allow session tools outside the sandbox](docs/hook.md) without asking each time. The default is no. `grovememory uninstall` removes the hooks, service and optional rule.
+Choose **search only** for free, local search of past sessions. You can also run `grovememory setup --search-only` without a terminal. Both modes add hooks and start a background service.
+
+For **search with decisions**, sign in with the [GitHub CLI](https://cli.github.com/) and have a funded Vercel AI Gateway or OpenRouter key ready. Setup asks for your key, how far back to read and the most it may spend in a day. Then it downloads the search models. You can turn decisions on later by running `grovememory setup` again. For Codex, it offers to [allow session tools outside the sandbox](docs/hook.md) without asking each time. The default is no. `grovememory uninstall` removes the hooks, service and optional rule.
 
 Quit and reopen any agent that was open during setup. Then connect the sessions that should share the memory:
 
@@ -53,7 +55,7 @@ Quit and reopen any agent that was open during setup. Then connect the sessions 
 | GitHub Copilot CLI | Ask it to run `grovememory connect on` |
 | Any other MCP client | Add `grovememory stdio` as an [MCP server](docs/tools.md#direct-mcp-access). The client can ask and search, but gets no news by itself, and nothing is learned from what you type there |
 
-Now ask any connected session: "What did I decide about publishing?"
+For search only, ask the session to find a phrase from an earlier conversation with `past_find`. With decisions on, ask any connected session: "What did I decide about publishing?"
 
 ## How it works
 
@@ -79,7 +81,7 @@ GroveMemory used a sixth of the full conversation's text. It isn't first in ever
 ## What to know first
 
 - **It reads every project.** Your agents' logs on this computer are read for all projects. Connecting a session decides who is told, not what is read.
-- **Hosted models see your messages**, after known secrets are removed. They are paid for with your gateway key, not with your agent's subscription. Search runs on your computer. A private detail can slip through. [What leaves your computer](docs/privacy.md)
+- **With decisions on, hosted models see your messages**, after known secrets are removed. They are paid for with your gateway key, not with your agent's subscription. Search runs on your computer. A private detail can slip through. [What leaves your computer](docs/privacy.md)
 - **It costs about $4 for every 1,000 messages you type.** You set a daily limit, and reading stops there. [Costs](docs/costs.md)
 - **It can be wrong.** A model can miss a decision or keep an old one, so check the source before something you can't undo. [Correct a decision](docs/corrections.md)
 

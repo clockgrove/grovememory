@@ -29,57 +29,67 @@ if (import.meta.main && process.send) {
   privateWrites();
   setPriority(0, constants.priority.PRIORITY_LOW);
   const stop = new AbortController();
-  let wake: (() => void) | undefined;
   function end() {
     stop.abort();
-    wake?.();
     if (process.connected) process.disconnect();
   }
   process.on("disconnect", end);
   process.on("SIGTERM", end);
   process.once("message", async (scan: Scan) => {
-    const fill = new HistoryFill({ ...scan, service: true });
-    // The system says which log was written to, so a new line is read as it lands. Where it
-    // cannot watch, and for what a watch misses, every log is asked about as before.
-    let named = new Set<string>();
-    let due = 0;
-    const unwatch = watchLogs(
-      scan.roots,
-      (path) => {
-        if (!path) return;
-        if (!fill.changed(path)) named.add(path);
-        wake?.();
-      },
-      () => {
-        // The scheduled scan also covers a missed event or a lost watch.
-      },
-      true,
-    );
-    while (!stop.signal.aborted) {
-      const full = performance.now() >= due;
-      const only = full ? undefined : named;
-      named = new Set();
-      try {
-        if (!(await isOff(scan.settings))) await fill.pass(stop.signal, only);
-        if (process.connected) process.send?.("done");
-      } catch {
-        if (process.connected && !stop.signal.aborted) process.send?.("failed");
-      }
-      if (full) due = performance.now() + discoveryDelay(fill.listMs);
-      if (stop.signal.aborted) break;
-      if (!named.size) {
-        const waited = Promise.withResolvers<void>();
-        const timer = setTimeout(
-          waited.resolve,
-          Math.min(2147483647, Math.max(0, due - performance.now())),
-        );
-        wake = waited.resolve;
-        await waited.promise;
-        wake = undefined;
-        clearTimeout(timer);
-      }
-    }
-    unwatch();
-    await fill.close();
+    await watchHistory(scan, stop.signal, (status) => {
+      if (process.connected) process.send?.(status);
+    });
   });
+}
+
+export async function watchHistory(
+  scan: Scan,
+  signal: AbortSignal,
+  report: (status: "done" | "failed") => void,
+) {
+  let wake: (() => void) | undefined;
+  signal.addEventListener("abort", () => wake?.(), { once: true });
+  const fill = new HistoryFill({ ...scan, service: true });
+  // The system says which log was written to, so a new line is read as it lands. Where it
+  // cannot watch, and for what a watch misses, every log is asked about as before.
+  let named = new Set<string>();
+  let due = 0;
+  const unwatch = watchLogs(
+    scan.roots,
+    (path) => {
+      if (!path) return;
+      if (!fill.changed(path)) named.add(path);
+      wake?.();
+    },
+    () => {
+      // The scheduled scan also covers a missed event or a lost watch.
+    },
+    true,
+  );
+  while (!signal.aborted) {
+    const full = performance.now() >= due;
+    const only = full ? undefined : named;
+    named = new Set();
+    try {
+      if (!(await isOff(scan.settings))) await fill.pass(signal, only);
+      report("done");
+    } catch {
+      if (!signal.aborted) report("failed");
+    }
+    if (full) due = performance.now() + discoveryDelay(fill.listMs);
+    if (signal.aborted) break;
+    if (!named.size) {
+      const waited = Promise.withResolvers<void>();
+      const timer = setTimeout(
+        waited.resolve,
+        Math.min(2147483647, Math.max(0, due - performance.now())),
+      );
+      wake = waited.resolve;
+      await waited.promise;
+      wake = undefined;
+      clearTimeout(timer);
+    }
+  }
+  unwatch();
+  await fill.close();
 }

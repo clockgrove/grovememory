@@ -11,6 +11,7 @@
  *
  * It runs for every event of every session, so all that is big is loaded only once it is needed.
  */
+import { isSearchOnly } from "./search-only.ts";
 import { afterTools, copilotEvents } from "./agents.ts";
 import { notMine } from "./not-mine.ts";
 import { bySaidAt } from "./order.ts";
@@ -716,6 +717,23 @@ if (import.meta.main) {
       options: { "without-terminal": { type: "boolean" } },
     });
     if (input.agent_id || !(await isConnected(settings, input, positionals))) process.exit();
+    if (await isSearchOnly(settings)) {
+      if (
+        input.hook_event_name === "SessionStart" &&
+        !(await isOff(settings)) &&
+        (await switches(settings)).allows(session)
+      ) {
+        const additionalContext = sessionHelp(settings, true);
+        console.log(
+          JSON.stringify(
+            event
+              ? { additionalContext }
+              : { hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext } },
+          ),
+        );
+      }
+      process.exit();
+    }
     /** Without what holds, a session still gets what is new. */
     const openHolding = async () => {
       if (!record) return undefined;
