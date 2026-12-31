@@ -258,7 +258,7 @@ test("install the packed command and run the memory without a checkout", async (
   assert.equal(update.status, 0, update.stderr + update.stdout);
   assert.ok(
     (await readFile(h.unit, "utf8")).includes(
-      join(h.dir, "parts/decisions/next/dist/src/grovememory.js"),
+      servicePath(join(h.dir, "parts/decisions/next/dist/src/grovememory.js")),
     ),
   );
   await writeFile(
