@@ -506,3 +506,53 @@ test("history applies parent switches and erasure to Codex and detached Copilot 
   for (const word of ["amber", "violet", "copper", "scarlet", "teal", "indigo"])
     assert.ok(!bytes.includes(word), word);
 });
+
+test("history follows nested helpers through deleted parent logs", async (t) => {
+  const f = await logs(t);
+  const scan = { settings: f.home, record: join(f.home, "record"), roots: [f.sessions, f.state] };
+  const local = await switches(f.home);
+  await local.apply([{ id: "nest", revision: "a", on: false }], Date.parse(at(3)));
+  await local.apply([{ id: "nest", revision: "b", on: true }], Date.parse(at(9)));
+  const child = (id: string, parent: string) =>
+    meta(id, { subagent: { thread_spawn: { parent_thread_id: parent } } });
+  const detached = (sessionId: string, parent: string) =>
+    cp(0, "session.start", { sessionId, detachedFromSpawningParentSessionId: parent });
+  const codex = child("bud", "twig") + prompt(1, "amber") + prompt(4, "hidden");
+  const copilot =
+    detached("leaf", "stem") +
+    cp(1, "user.message", { content: "violet" }) +
+    cp(5, "assistant.message", { content: "hidden" }) +
+    cp(10, "tool.execution_complete", { toolCallId: "c", result: { content: "scarlet" } });
+  await f.rollout(codex, "bud");
+  await f.events(copilot, "leaf");
+  const twig = await f.rollout(child("twig", "nest"), "twig");
+  const stem = await f.events(detached("stem", "nest"), "stem");
+  assert.equal(await scanHistory(scan), 4);
+  using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+  const bodies = () =>
+    db
+      .prepare("SELECT body FROM entries ORDER BY body")
+      .all()
+      .map((r) => r.body);
+  assert.deepEqual(bodies(), ["amber", "violet"]);
+  await rm(twig);
+  await rm(stem);
+  await f.rollout(codex + prompt(7, "hidden again"), "bud");
+  await f.events(
+    copilot +
+      cp(8, "tool.execution_complete", { toolCallId: "d", result: { content: "hidden result" } }),
+    "leaf",
+  );
+  assert.equal(await scanHistory(scan), 2);
+  assert.deepEqual(bodies(), ["amber", "violet"]);
+  assert.ok(!(await readFile(historyFile(scan.record))).includes("hidden"));
+  assert.equal(forgetHistory(scan.record, "session", "nest"), 2);
+  await f.rollout(codex + prompt(11, "teal"), "bud");
+  await f.events(copilot + cp(11, "user.message", { content: "indigo" }), "leaf");
+  assert.equal(await scanHistory(scan), 2);
+  assert.deepEqual(bodies(), []);
+  assert.deepEqual(db.prepare("SELECT result FROM pending").all(), []);
+  const bytes = await readFile(historyFile(scan.record));
+  for (const word of ["amber", "violet", "scarlet", "teal", "indigo"])
+    assert.ok(!bytes.includes(word), word);
+});

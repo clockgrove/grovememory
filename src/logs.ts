@@ -161,10 +161,11 @@ export async function* lines(
   path: string,
   start: number,
   archives = false,
+  highWaterMark = 1 << 20,
 ): AsyncGenerator<{ line: string; end: number; whole: boolean }> {
   let parts: Buffer[] = [];
   let read = start;
-  const input = createReadStream(path, { start, highWaterMark: 1 << 20 });
+  const input = createReadStream(path, { start, highWaterMark });
   const stream = archives && path.endsWith(".zst") ? archiveChunks(input) : input;
   for await (const chunk of stream) {
     let from = 0;
@@ -708,6 +709,21 @@ async function inheritedReply(
       if (part.end === end) break;
     }
     if (!original || prompted || original.lastReply) return original?.lastReply;
+  }
+}
+
+/** Read only enough of a changed log to link helpers before importing any entries. */
+export async function historyHeader(path: string, harness: "codex" | "copilot") {
+  for await (const { line } of lines(path, 0, true, 8192)) {
+    let row: Row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (harness === "codex" && row?.type === "session_meta") return new CodexLog(row.payload, true);
+    if (harness === "copilot" && row?.type === "session.start")
+      return new CopilotLog(row.data, row.timestamp, true);
   }
 }
 

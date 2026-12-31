@@ -9,7 +9,7 @@ import { copilotPart } from "./copilot-entries.ts";
 import { HistoryProjects, keptResult, memoryCall, scriptFailed, visit } from "./history.ts";
 import { switches } from "./connect.ts";
 import { findFormats, type Found } from "./formats.ts";
-import { type LogOptions, scanLogs } from "./logs.ts";
+import { historyHeader, type LogOptions, scanLogs } from "./logs.ts";
 import { notMine } from "./not-mine.ts";
 import { openRecord, openRedactor } from "./open.ts";
 import type { Redactor } from "./redact.ts";
@@ -108,7 +108,11 @@ export function forgetHistory(
     "INSERT INTO limits VALUES(?,?) ON CONFLICT(scope) DO UPDATE SET until=max(until,excluded.until)",
   ).run(key, until);
   const match = `(? OR at < ?) AND (?='all' OR sessionKey=? OR projectKey=?
-    OR sessionKey IN (SELECT child FROM helpers WHERE parent=?))`;
+    OR sessionKey IN (
+      WITH RECURSIVE descendants(id) AS (
+        SELECT child FROM helpers WHERE parent=?
+        UNION SELECT child FROM helpers JOIN descendants ON parent=descendants.id
+      ) SELECT id FROM descendants))`;
   const args = [Number(what === "project"), until, key, key, key, key];
   db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM entries WHERE " + match).run(...args);
   db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM pending WHERE " + match).run(...args);
@@ -210,7 +214,11 @@ export async function scanHistory(
     "SELECT 1 FROM entries WHERE id=? UNION ALL SELECT 1 FROM removed WHERE id=?",
   );
   const link = db.prepare("INSERT OR IGNORE INTO helpers VALUES(?,?)");
-  const denied = db.prepare("SELECT 1 FROM limits WHERE scope IN ('all',?,?,?) AND until>?");
+  const parents = db.prepare(`WITH RECURSIVE ancestors(id) AS (
+    SELECT parent FROM helpers WHERE child=?
+    UNION SELECT parent FROM helpers JOIN ancestors ON child=ancestors.id
+  ) SELECT id FROM ancestors`);
+  const denied = db.prepare("SELECT 1 FROM limits WHERE scope IN ('all',?,?) AND until>?");
   const add = db.prepare(
     "INSERT INTO entries(id,at,session,project,helper,sessionKey,projectKey,kind,name,body,completion) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
   );
@@ -253,19 +261,44 @@ export async function scanHistory(
         throw error;
       },
     );
-  let read = 0;
+  // A leaf may sort before its parent. Keep only hashes so the links survive
+  // log deletion and never retain a session name that redaction would remove.
+  const changed = [];
   for (const path of files) {
     signal?.throwIfAborted();
     const key = hash(path);
     const info = await stat(path, { bigint: true });
     const stamp = [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join("/");
     if (logged.get(key)?.stamp === stamp) continue;
-    read++;
+    changed.push({ path, key, stamp });
+    const harness = readers.get(path);
+    if (harness) {
+      const header = await historyHeader(path, harness);
+      if (header?.session && header.parentSession)
+        link.run("s" + hash(header.session), "s" + hash(header.parentSession));
+    }
+  }
+  let snapshot:
+    | {
+        version: string;
+        controls: Awaited<ReturnType<typeof switches>>;
+        switched: Map<string, string>;
+      }
+    | undefined;
+  for (const { path, key, stamp } of changed) {
+    signal?.throwIfAborted();
     erased ??= new Set(await openRecord({ GROVEMEMORY_DIR: record }).erased());
-    // Start a fresh settings snapshot under the write lock after each batch.
-    // An erase or redact-again between batches therefore wins over stale input.
     const version = await switchStamp();
-    const { allows } = await switches(settings);
+    if (snapshot?.version !== version) {
+      const controls = await switches(settings);
+      const switched = new Map<string, string>();
+      for (const id of controls.ids()) switched.set("s" + hash(id), id);
+      snapshot = { version, controls, switched };
+    }
+    const {
+      controls: { allows },
+      switched,
+    } = snapshot;
     let redactor: Redactor;
     let left = 0;
 
@@ -273,11 +306,6 @@ export async function scanHistory(
       if (db.isTransaction) return;
       db.exec("BEGIN IMMEDIATE");
       left = 128;
-      if (spawning && !spawning.linked) {
-        link.run("s" + hash(spawning.session), spawning.key);
-        spawning.linked = true;
-      }
-
       redactor = openRedactor({ GROVEMEMORY_CONFIG_DIR: settings });
     }
     async function commit() {
@@ -289,20 +317,30 @@ export async function scanHistory(
     const end = async () => {
       if (!--left) await commit();
     };
-    // Detached helpers keep their own ids for matching calls and for individual
-    // erasure. Copied Copilot events can belong to a different session.
-    let spawning: { session: string; parent: string; key: string; linked: boolean } | undefined;
-    function onHelper(session: string, parent: string) {
-      spawning = { session, parent, key: "s" + hash(parent), linked: false };
+    // Copied Copilot events can belong to another session. Follow the event's
+    // own lineage and stop at repeated ids in malformed logs.
+    let current: string | undefined;
+    let ancestors: string[] = [];
+    function lineage(session: string) {
+      if (current !== session) {
+        current = session;
+        ancestors = parents.all("s" + hash(session)).map((row) => String(row.id));
+      }
+      return ancestors;
     }
     function allowed(session: string, at: string) {
       const time = Date.parse(at);
-      return (
-        allows(session, time) && (spawning?.session !== session || allows(spawning.parent, time))
-      );
+      if (!allows(session, time)) return false;
+      for (const key of lineage(session)) {
+        const id = switched.get(key);
+        if (id && !allows(id, time)) return false;
+      }
+      return true;
     }
     function limited(session: string, s: string, p: string, at: string) {
-      return denied.get(s, p, spawning?.session === session ? spawning.key : null, at);
+      if (denied.get(s, p, at)) return true;
+      for (const key of lineage(session)) if (denied.get(key, p, at)) return true;
+      return false;
     }
     const unattended = new Set<string>();
     const fallback = new HistoryProjects();
@@ -428,6 +466,10 @@ export async function scanHistory(
     const harness = readers.get(path);
     if (harness) {
       const part = harness === "codex" ? codexPart(path, sink) : copilotPart(path, sink);
+      // A new or truncated log may have gained its header since the first pass.
+      function onHelper(session: string, parent: string) {
+        link.run("s" + hash(session), "s" + hash(parent));
+      }
       await visit(
         [{ ...part, history: { ...part.history, onHelper, files } }],
         filters,
@@ -439,5 +481,5 @@ export async function scanHistory(
     checkpoint.run(key, stamp);
     await commit();
   }
-  return read;
+  return changed.length;
 }

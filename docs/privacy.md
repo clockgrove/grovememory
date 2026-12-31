@@ -12,7 +12,7 @@ Erasing a message by id also removes its history entry, including when this comp
 
 | Command | Effect on local history |
 | --- | --- |
-| `grovememory erase --history session <id>` | Remove the session and ignore further entries for that id. This includes helpers whose logs identify it as their parent. |
+| `grovememory erase --history session <id>` | Remove the session and ignore further entries for that id. This includes nested helpers linked to the session, even if an intermediate log was deleted after the service read it. |
 | `grovememory erase --history project <name>` | Remove the project's existing history. New work can still appear. |
 | `grovememory erase --history before YYYY-MM-DD` | Remove entries earlier than midnight at the start of the day in the configured time zone. |
 | `grovememory erase --history exclude <name>` | Remove the project and leave it out from then on. |
