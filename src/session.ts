@@ -13,7 +13,7 @@ import type { PreparedPast } from "./ready.ts";
 const settings = process.env.GROVEMEMORY_CONFIG_DIR;
 
 // The CLI loads the tool implementations afresh. Prepare search inputs
-// concurrently, then check every stamp in the calling thread at lookup.
+// concurrently, including file checks. Ready checks for intervening writes at lookup.
 function prepare(record: string | undefined) {
   if (!record || !existsSync(join(record, "holding.db"))) return;
   privateWrites();

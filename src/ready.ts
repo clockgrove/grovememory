@@ -8,7 +8,7 @@
  * reader has it made again.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
@@ -131,7 +131,7 @@ const current = (db: DatabaseSync) =>
 
 export interface PreparedPast {
   input: ReturnType<typeof pastInput>;
-  stamps: string;
+  directories: string;
   copies: NonNullable<ReturnType<typeof snapshot>>[];
   last: string;
 }
@@ -145,15 +145,29 @@ export class Ready {
     this.#file = join(folder, "holding.db");
   }
 
-  // Same order as MemoryRecord.items. Ignore stray paths as the record does.
-  *#paths() {
-    const root = dirname(this.#file);
-
-    const days = readdirSync(join(root, "items"), { withFileTypes: true })
+  #days() {
+    return readdirSync(join(dirname(this.#file), "items"), { withFileTypes: true })
       .filter((day) => day.isDirectory() && /^\d{4}-\d\d-\d\d$/.test(day.name))
       .map((day) => day.name)
       .sort();
-    for (const day of days) {
+  }
+
+  // Between verification and use in this call, catch further publications.
+  // LocalFolder links, renames or unlinks a file for every record change.
+  #directories() {
+    const root = join(dirname(this.#file), "items");
+    return this.#days()
+      .map((day) => {
+        const dir = lstatSync(join(root, day), { bigint: true });
+        return day + ":" + dir.dev + ":" + dir.ino + ":" + dir.ctimeNs;
+      })
+      .join("\n");
+  }
+
+  // Same order as MemoryRecord.items. Ignore stray paths as the record does.
+  *#paths() {
+    const root = dirname(this.#file);
+    for (const day of this.#days()) {
       const path = `items/${day}`;
       for (const name of readdirSync(join(root, path)).sort()) {
         if (!name.endsWith(".md") || !Id.safeParse(name.slice(0, -3)).success) continue;
@@ -211,8 +225,7 @@ export class Ready {
     return { kept, last, copies: [...copies] };
   }
 
-  // Listing names is enough to prepare a candidate. It is never used until
-  // the caller has checked all stamps, including those of the new items.
+  /** Verify every file before handing the inputs to the CLI. */
   async preparePast(record: MemoryRecord): Promise<PreparedPast | undefined> {
     return this.#prepare(record);
   }
@@ -224,17 +237,17 @@ export class Ready {
     const paths: string[] = [];
     const positions: number[] = [];
     const items: (Item | null)[] = [];
-    const stamps: string[] = [];
+    const directories = this.#directories();
+    const folder = new LocalFolder(dirname(this.#file));
     for (const path of this.#paths()) {
       const known = kept.get(path);
       if (!known) {
         paths.push(path);
-        positions.push(stamps.length);
+        positions.push(items.length);
         items.push(null);
-        stamps.push("");
       } else {
         kept.delete(path);
-        stamps.push(known.stamp);
+        if (folder.stamp(path) !== known.stamp) return;
         items.push(known.item);
       }
     }
@@ -243,15 +256,14 @@ export class Ready {
     if (!added) return;
     for (const [i, item] of added.entries()) {
       const stamp = record.stampOf(item);
-      if (!stamp) return;
-      stamps[positions[i]!] = stamp;
+      if (!stamp || folder.stamp(paths[i]!) !== stamp) return;
       items[positions[i]!] = item;
     }
     const copy = snapshot(record, added);
     if (copy) copies.push(copy);
     return {
       input: pastInput(items.filter((item) => item !== null)),
-      stamps: stamps.join(""),
+      directories,
       copies,
       last,
     };
@@ -262,9 +274,9 @@ export class Ready {
     try {
       // The service may have added more while the CLI loaded. Keep the
       // worker's unsaved batch if it still extends the same copy.
-      const current = prepared && this.#matches(prepared.stamps);
+      const current = prepared && this.#directories() === prepared.directories;
       const candidate = current ? prepared : await this.#prepare(record, prepared);
-      if (candidate && (current || this.#matches(candidate.stamps))) {
+      if (candidate && (current || this.#directories() === candidate.directories)) {
         const { copies, last, input } = candidate;
         try {
           if (copies.length)
