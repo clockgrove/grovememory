@@ -69,13 +69,16 @@ export async function codexEntries(folders: string[], options: Options = {}) {
         if (row.type === "user") {
           const text = row.message.content[0].text;
           if (text.trim())
-            history.add({
-              ...source,
-              id: "codex-" + row.uuid,
-              project: await project(),
-              kind: "message",
-              text,
-            });
+            history.add(
+              {
+                ...source,
+                id: "codex-" + row.uuid,
+                project: await project(),
+                kind: "message",
+                text,
+              },
+              row,
+            );
           return;
         }
         const item = event.payload;
@@ -86,15 +89,18 @@ export async function codexEntries(folders: string[], options: Options = {}) {
           case "function_call":
           case "custom_tool_call":
             if (call && typeof item.name === "string" && item.name)
-              history.add({
-                ...source,
-                project: await project(),
-                id,
-                kind: "run",
-                name: item.name,
-                input: item.type === "function_call" ? argumentsOf(item.arguments) : item.input,
-                running: true,
-              });
+              history.add(
+                {
+                  ...source,
+                  project: await project(),
+                  id,
+                  kind: "run",
+                  name: item.name,
+                  input: item.type === "function_call" ? argumentsOf(item.arguments) : item.input,
+                  running: true,
+                },
+                row,
+              );
             return;
           case "function_call_output":
           case "custom_tool_call_output": {
@@ -116,17 +122,25 @@ export async function codexEntries(folders: string[], options: Options = {}) {
               item.id ??
               (event.ordinal != null ? `ordinal-${event.ordinal}` : `${at}-${row.offset}`);
             if (text.trim())
-              history.add({
-                ...source,
-                id: `codex-${kind}-${session}-${key}`,
-                project: await project(),
-                kind,
-                text,
-              });
+              history.add(
+                {
+                  ...source,
+                  id: `codex-${kind}-${session}-${key}`,
+                  project: await project(),
+                  kind,
+                  text,
+                },
+                row,
+              );
           }
         }
       }
-      return { path, start: 0, from: 0, history: { harness: "codex" as const, observe } };
+      return {
+        path,
+        start: 0,
+        from: 0,
+        history: { harness: "codex" as const, fallback: history, observe },
+      };
     });
   await Promise.all([...homes].map((home) => readTitles(home, history)));
   return history.read(parts, options, "codex");

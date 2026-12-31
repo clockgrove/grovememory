@@ -3,11 +3,24 @@ import { createHash } from "node:crypto";
 // biome-ignore lint/suspicious/noExplicitAny: only the fields used from a local JSONL row are checked.
 type Row = any;
 
+function repository(context: Row) {
+  if (typeof context?.repository !== "string") return;
+  const from = context.repository.trim();
+  if (
+    /^[\w.-]+\/[\w.-]+$/.test(from) &&
+    (!context.repositoryHost || context.repositoryHost === "github.com")
+  )
+    return "https://github.com/" + from;
+  return from;
+}
+
 /** The displayed prompt is content. transformedContent includes instructions added by Copilot. */
 export class CopilotLog {
   readonly session?: string;
   readonly initialCwd?: string;
+  readonly initialRepository?: string;
   changedCwd?: string;
+  changedRepository?: string;
   #newRun = false;
 
   readonly started: number;
@@ -23,6 +36,7 @@ export class CopilotLog {
     }
     this.session = start.sessionId;
     this.initialCwd = start.context?.cwd;
+    this.initialRepository = repository(start.context);
   }
 
   // Travel with the translated row so copied events get the same owner and cwd.
@@ -43,6 +57,7 @@ export class CopilotLog {
     return {
       ...(this.helper ? undefined : translated),
       event,
+      repository: this.changedCwd === undefined ? this.initialRepository : this.changedRepository,
       sessionId: this.session,
       cwd: this.changedCwd ?? this.initialCwd,
       helper: event.agentId ?? this.helper,
@@ -58,8 +73,16 @@ export class CopilotLog {
     }
     if (!data) return;
     if (type === "session.context_changed" || type === "session.resume") {
-      const cwd = type === "session.resume" ? data.context?.cwd : data.cwd;
-      if (typeof cwd === "string") this.changedCwd = cwd;
+      const context = type === "session.resume" ? data.context : data;
+      const cwd = context?.cwd;
+      if (typeof cwd === "string") {
+        const previous =
+          this.changedCwd === undefined ? this.initialRepository : this.changedRepository;
+        this.changedRepository =
+          repository(context) ??
+          (cwd === (this.changedCwd ?? this.initialCwd) ? previous : undefined);
+        this.changedCwd = cwd;
+      }
       return;
     }
     if (typeof data.content !== "string") return;

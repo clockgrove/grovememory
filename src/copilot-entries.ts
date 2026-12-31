@@ -45,15 +45,18 @@ export async function copilotEntries(folders: string[], options: Options = {}) {
         const runId = `copilot-run-${session}-${call}`;
         if (type === "tool.execution_start") {
           if (call && typeof data.toolName === "string" && data.toolName)
-            history.add({
-              ...source,
-              id: runId,
-              project: await project(),
-              kind: "run",
-              name: data.toolName,
-              input: data.arguments,
-              running: true,
-            });
+            history.add(
+              {
+                ...source,
+                id: runId,
+                project: await project(),
+                kind: "run",
+                name: data.toolName,
+                input: data.arguments,
+                running: true,
+              },
+              row,
+            );
           return;
         }
         if (type === "tool.execution_complete") {
@@ -71,20 +74,39 @@ export async function copilotEntries(folders: string[], options: Options = {}) {
           const peer =
             data.source === "agent" ||
             (typeof data.source === "string" && data.source.startsWith("agent-"));
-          if (!peer && !(helper || data.agentAuthored)) return;
           if (!peer && data.source !== undefined && data.source !== "user") return;
           if (data.isAutopilotContinuation || data.hasSubmittedTask === false) return;
+          if (!peer && !helper && !data.agentAuthored) {
+            if (
+              row.type === "user" ||
+              data.delivery !== "idle" ||
+              data.clientTurnId ||
+              (data.agentMode != null &&
+                data.agentMode !== "plan" &&
+                data.agentMode !== "autopilot")
+            )
+              return;
+            history.unattended.add(session);
+          }
         }
         const kind = type === "assistant.message" ? "said" : "message";
-        history.add({
-          ...source,
-          id: `copilot-${kind}-${id}`,
-          project: await project(),
-          kind,
-          text,
-        });
+        history.add(
+          {
+            ...source,
+            id: `copilot-${kind}-${id}`,
+            project: await project(),
+            kind,
+            text,
+          },
+          row,
+        );
       }
-      return { path, start: 0, from: 0, history: { harness: "copilot" as const, observe } };
+      return {
+        path,
+        start: 0,
+        from: 0,
+        history: { harness: "copilot" as const, fallback: history, observe },
+      };
     });
   return history.read(parts, options, "copilot");
 }
