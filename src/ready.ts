@@ -8,7 +8,7 @@
  * reader has it made again.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
@@ -16,10 +16,11 @@ import { type DecisionEntry, decisionIds, listedOnward } from "./answers.ts";
 import { shortIds } from "./ids.ts";
 import { agreed } from "./doubt.ts";
 import { kindOf } from "./failure.ts";
-import type { Item } from "./items.ts";
+import { pastInput } from "./past-input.ts";
+import { Id, type Item } from "./items.ts";
 import { isLive, isWhole, readingsOf } from "./readings.ts";
 import type { MemoryRecord } from "./record.ts";
-import { privateWrites } from "./storage.ts";
+import { LocalFolder, privateWrites } from "./storage.ts";
 
 /** Every file of this code that one is made of: itself and what it imports, and what those do. */
 function filesFrom(path: string, found = new Map<string, string>()) {
@@ -37,8 +38,9 @@ const PRODUCER = (() => {
   return hash.digest().readUInt32BE() >>> 1 || 1; // SQLite takes 31 bits, and a new file has 0
 })();
 // Raise when the tables change, including changes to the meaning of stored values.
-const FORM = 1;
+const FORM = 2;
 const TABLES = `
+  CREATE TABLE past (data TEXT, digest TEXT);
   CREATE TABLE made (version TEXT, renamed TEXT);
   CREATE TABLE entry (place TEXT, since TEXT, until TEXT, kept TEXT);
   CREATE INDEX of_place ON entry (place);
@@ -97,6 +99,31 @@ const isAlive = (pid: number) => {
   }
 };
 
+// Bind the whole search input to the exact files read, including those that
+// contributed no search data. A new, replaced or unreadable item forces a strict read.
+function digest(data: string, stamps: Iterable<string | undefined>) {
+  const hash = createHash("sha256").update(data);
+  for (const stamp of stamps) {
+    if (!stamp) return undefined;
+    hash.update(stamp);
+  }
+  return hash.digest("hex");
+}
+
+function snapshot(record: MemoryRecord, items: Item[], input?: ReturnType<typeof pastInput>) {
+  if (!items.length || record.skippedItems().length) return;
+  const data = JSON.stringify(input ?? pastInput(items));
+  const sum = digest(
+    data,
+    items.values().map((item) => record.stampOf(item)),
+  );
+  return sum && { data, sum };
+}
+
+const current = (db: DatabaseSync) =>
+  db.prepare("PRAGMA user_version").get()?.user_version === FORM &&
+  db.prepare("PRAGMA application_id").get()?.application_id === PRODUCER;
+
 export class Ready {
   readonly #file: string;
   #isAsked = false;
@@ -106,19 +133,76 @@ export class Ready {
     this.#file = join(folder, "holding.db");
   }
 
+  // Same order as MemoryRecord.items. Ignore stray paths as the record does.
+  *#stamps() {
+    const root = dirname(this.#file);
+    const folder = new LocalFolder(root);
+    const days = readdirSync(join(root, "items"), { withFileTypes: true })
+      .filter((day) => day.isDirectory() && /^\d{4}-\d\d-\d\d$/.test(day.name))
+      .map((day) => day.name)
+      .sort();
+    for (const day of days) {
+      const path = `items/${day}`;
+      for (const name of readdirSync(join(root, path)).sort()) {
+        if (!name.endsWith(".md") || !Id.safeParse(name.slice(0, -3)).success) continue;
+        yield folder.stamp(`${path}/${name}`);
+      }
+    }
+  }
+
+  #save(db: DatabaseSync, copy: ReturnType<typeof snapshot>) {
+    db.exec("DELETE FROM past");
+    if (copy) db.prepare("INSERT INTO past VALUES (?,?)").run(copy.data, copy.sum);
+  }
+
+  /** Search never needs write access, even for a missing or obsolete copy. */
+  async past(record: MemoryRecord): Promise<ReturnType<typeof pastInput>> {
+    try {
+      using db = new DatabaseSync(this.#file, { readOnly: true, timeout: PATIENCE });
+      if (current(db)) {
+        const row = db.prepare("SELECT data, digest FROM past").get();
+        if (
+          row &&
+          typeof row.data === "string" &&
+          typeof row.digest === "string" &&
+          digest(row.data, this.#stamps()) === row.digest
+        )
+          return JSON.parse(row.data);
+      }
+    } catch {
+      // A damaged database cannot establish which messages are safe.
+    }
+    const items = await record.items({ requireComplete: true, readOnly: true });
+    const input = pastInput(items);
+    if (items.length) {
+      try {
+        const copy = snapshot(record, items, input);
+        if (copy) {
+          this.#use((db) => {
+            db.exec("BEGIN IMMEDIATE");
+            // An erase or redo may have finished during the strict read.
+            if (digest(copy.data, this.#stamps()) !== copy.sum) return;
+            this.#save(db, copy);
+            db.exec("COMMIT");
+          });
+        }
+      } catch {
+        // A read-only record needs no repair to answer this call.
+      }
+    }
+    return input;
+  }
+
   #open() {
     privateWrites();
     const db = new DatabaseSync(this.#file, { timeout: PATIENCE });
     try {
-      const current = () =>
-        db.prepare("PRAGMA user_version").get()?.user_version === FORM &&
-        db.prepare("PRAGMA application_id").get()?.application_id === PRODUCER;
       // Without it, what is deleted here would stay in the file until something else took its place.
       db.exec("PRAGMA secure_delete = ON");
-      if (current()) return db;
+      if (current(db)) return db;
       db.exec("BEGIN IMMEDIATE");
-      if (!current()) {
-        for (const name of ["made", "entry", "message", "pending"])
+      if (!current(db)) {
+        for (const name of ["past", "made", "entry", "message", "pending"])
           db.exec(`DROP TABLE IF EXISTS ${name}`);
         db.exec(TABLES);
       }
@@ -166,8 +250,11 @@ export class Ready {
     let n: number | bigint | undefined;
     const add = () =>
       this.#tell((db) => {
+        db.exec("BEGIN IMMEDIATE");
+        if (again) db.exec("DELETE FROM past");
         const line = db.prepare("INSERT INTO pending (item, pid, touches) VALUES (?, ?, ?)");
         n = line.run(id, process.pid, JSON.stringify(touches)).lastInsertRowid;
+        db.exec("COMMIT");
       });
     add();
     return (isWritten: boolean) => {
@@ -221,6 +308,7 @@ export class Ready {
       const erased = new Set(await record.erased());
       const items = await record.items();
       const made = madeOf(items, now());
+      const copy = snapshot(record, items);
       const there = new Set(items.map(({ id }) => id));
       const isDone = ({ item }: Pending) => there.has(item) || erased.has(item);
       const done = [...left, ...pending.filter(isDone)];
@@ -239,6 +327,7 @@ export class Ready {
         for (const [id, matters] of made.messages) put.run(id, Number(matters));
         const drop = db.prepare("DELETE FROM pending WHERE n = ?");
         for (const { n } of done) drop.run(n);
+        this.#save(db, db.prepare("SELECT 1 FROM pending").get() ? undefined : copy);
         db.prepare("INSERT INTO made VALUES (?, ?)").run(crypto.randomUUID(), made.renamed);
         db.exec("COMMIT");
         return true;
