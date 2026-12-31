@@ -28,6 +28,7 @@ import {
   HistoryFill,
   historyFile,
   historyFolder,
+  historyRunning,
   historyProgress,
   type Scan,
   scanHistory,
@@ -485,9 +486,12 @@ test("fill 4 erasing and switching off during a fill hold, and the service finds
   await appendFile(log, typed("s1", "late", 500, "word arrives"));
   await next;
   assert.ok(bodies(scan.record).includes("word arrives"));
+  assert.equal(historyRunning(scan.record), true);
   worker.kill("SIGTERM");
   assert.deepEqual(await once(worker, "exit"), [0, null]);
-  assert.deepEqual(await readdir(historyFolder(scan.record)), ["history.gate", "history.sqlite"]);
+  assert.equal(historyRunning(scan.record), false);
+  const folder = historyFolder(scan.record);
+  assert.deepEqual(await readdir(folder), ["history.gate", "history.service", "history.sqlite"]);
 });
 
 test("fill 5 killed at any moment, the next start loses nothing and repeats nothing", async (t) => {
