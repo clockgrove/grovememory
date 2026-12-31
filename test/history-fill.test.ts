@@ -349,18 +349,31 @@ const count = (record: string) => {
     return 0;
   }
 };
-async function writing(record: string, prior: number) {
+async function writing(record: string, kill?: ChildProcess) {
   const folder = historyFolder(record);
   await mkdir(folder, { recursive: true });
   const events = watch(folder);
   try {
+    // The first batch after a crash may replay only rows already present. A new
+    // progress record, even with the same count, proves the service committed.
+    let previous: string | undefined;
+    if (kill && count(record)) {
+      using db = new DatabaseSync(historyFile(record), { readOnly: true, timeout: 5000 });
+      previous = historyProgress(db)?.at;
+    }
     for (;;) {
-      if (count(record) > prior) {
+      if (count(record)) {
         using db = new DatabaseSync(historyFile(record), { readOnly: true, timeout: 5000 });
+        // Hold a read transaction until the signal so a concurrent commit cannot
+        // finish the fill between checking progress and interrupting the service.
+        db.exec("BEGIN");
         const progress = historyProgress(db)!;
-        assert.ok(progress.left > 0 && progress.left <= progress.logs);
-        assert.ok(progress.since);
-        return count(record);
+        if (progress.at !== previous) {
+          assert.ok(progress.left > 0 && progress.left <= progress.logs);
+          assert.ok(progress.since);
+          kill?.kill("SIGKILL");
+          return Number(db.prepare("SELECT count(*) AS n FROM items").get()!.n);
+        }
       }
       await once(events, "change");
     }
@@ -388,7 +401,7 @@ test("fill 4 erasing and switching off during a fill hold, and the service finds
   const scan = h.scan("record", { readers: 2 });
   const worker = service(t, scan);
   const finished = done(worker);
-  const during = await writing(scan.record, 0);
+  const during = await writing(scan.record);
   // From another process, as the commands do it, while entries are being written.
   forgetHistory(scan.record, "session", "s3");
   forgetHistory(scan.record, "project", "p4");
@@ -438,12 +451,11 @@ test("fill 5 killed at any moment, the next start loses nothing and repeats noth
   await scanHistory(h.scan("whole", { readers: 1, order: "path" }));
   const whole = dump(h.scan("whole").record);
   const scan = h.scan("record", { readers: 3 });
-  let prior = 0;
   for (let i = 0; i < 3; i++) {
     const worker = service(t, scan);
-    prior = await writing(scan.record, prior);
-    worker.kill("SIGKILL");
-    await once(worker, "exit");
+    const exit = once(worker, "exit");
+    await writing(scan.record, worker);
+    assert.deepEqual(await exit, [null, "SIGKILL"]);
   }
   const worker = service(t, scan);
   await done(worker);
@@ -480,7 +492,7 @@ test("fill 6 a reader that can write nothing reads while the service runs and af
     );
   const worker = service(t, scan);
   const finished = done(worker);
-  await writing(scan.record, 0);
+  await writing(scan.record);
   assert.ok(read() > 0);
   await finished;
   assert.equal(read(), 60 * 24);
