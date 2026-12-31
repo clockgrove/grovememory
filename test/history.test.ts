@@ -92,9 +92,17 @@ test("history indexes old entries and helpers once and skips unchanged files", a
     join(helper, "agent-a.jsonl"),
     lines({ ...agent(3, text("glaze")), isSidechain: true }),
   );
+  const started = join(helper, "workflows/wf_1");
+  await mkdir(started, { recursive: true });
+  await writeFile(
+    join(started, "agent-b.jsonl"),
+    lines({ ...agent(4, text("kiln cools")), isSidechain: true }),
+  );
+  await writeFile(join(started, "journal.jsonl"), "{}\n");
   await writeFile(h.file, lines(user(1, "fire"), agent(2, text("ceramic")), user(1, "fire")));
-  assert.equal(await h.scan(), 2);
-  assert.deepEqual(h.bodies(), ["fire", "ceramic", "glaze"]);
+  assert.equal(await h.scan(), 3);
+  assert.deepEqual(h.bodies(), ["fire", "ceramic", "glaze", "kiln cools"]);
+  assert.deepEqual(h.query("SELECT helper FROM entries WHERE body='kiln cools'"), [["b"]]);
   assert.deepEqual(h.query("SELECT body FROM words WHERE words MATCH 'ceramic'"), [["ceramic"]]);
   assert.deepEqual(h.query("SELECT helper FROM entries WHERE body LIKE '%laz%'"), [["a"]]);
   const old = await stat(h.path, { bigint: true });
