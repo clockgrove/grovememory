@@ -32,6 +32,7 @@ export type Run = EntrySource & {
 export type Entry =
   | (EntrySource & {
       kind: "typed";
+      legacyIds?: string[];
       text: string;
       answering?: string;
       answeringAt?: string;

@@ -12,11 +12,41 @@ export class CopilotLog {
 
   readonly started: number;
 
-  constructor(start: Row, timestamp?: string) {
+  readonly helper?: string;
+
+  constructor(start: Row, timestamp?: string, history = false) {
     this.started = Date.parse(timestamp ?? "");
-    if (typeof start?.sessionId !== "string" || start.detachedFromSpawningParentSessionId) return;
+    if (typeof start?.sessionId !== "string") return;
+    if (start.detachedFromSpawningParentSessionId) {
+      if (!history) return;
+      this.helper = start.sessionId;
+    }
     this.session = start.sessionId;
     this.initialCwd = start.context?.cwd;
+  }
+
+  // Travel with the translated row so copied events get the same owner and cwd.
+  historyRow(event: Row, offset: number) {
+    const translated = this.row(event, offset);
+    if (
+      !this.session ||
+      event.checkpoint ||
+      !event.data ||
+      ![
+        "assistant.message",
+        "user.message",
+        "tool.execution_start",
+        "tool.execution_complete",
+      ].includes(event.type)
+    )
+      return translated;
+    return {
+      ...(this.helper ? undefined : translated),
+      event,
+      sessionId: this.session,
+      cwd: this.changedCwd ?? this.initialCwd,
+      helper: event.agentId ?? this.helper,
+    };
   }
 
   row({ type, id, agentId, checkpoint, timestamp, data }: Row, offset: number) {

@@ -1,7 +1,7 @@
 import { basename, dirname } from "node:path";
-import { type Entry, type Run, wholeResult } from "./entries.ts";
-import { find, type LogOptions, scanLogs } from "./logs.ts";
-import { toolInputs } from "./mcp.ts";
+import { type Entry } from "./entries.ts";
+import { find, scanLogs } from "./logs.ts";
+import { finish, typed, type Options } from "./history.ts";
 import { notMine } from "./not-mine.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: Claude's private JSONL rows, as in logs.ts.
@@ -23,41 +23,6 @@ interface Result {
   content: Row;
   answered: boolean;
 }
-
-const memoryTools = new Set(Object.keys(toolInputs()));
-
-function memoryCall(name: string, input: Row) {
-  if (name.startsWith("mcp__grovememory__")) return true;
-  if (name !== "Bash" || typeof input?.command !== "string") return false;
-  // Both forms printed by sessionHelp, including quoted paths and settings prefixes.
-  const command: string = input.command;
-  if (/(?:^|[\s/;&|('"`])grovememory(?:\.[jt]s)?['"]?\s+['"]?session\b/.test(command)) return true;
-  for (const match of command.matchAll(/(?:^|[\s/'"])session\.[jt]s['"]?\s+['"]?(\w+)/g))
-    if (memoryTools.has(match[1]!)) return true;
-  return false;
-}
-
-function finish(run: Run, result: Result): Run | undefined {
-  if (run.name === "AskUserQuestion" && result.answered) return;
-  const done = {
-    ...run,
-    running: false as const,
-    failed: result.failed,
-    durationMs: Date.parse(result.at) - Date.parse(run.at),
-  };
-  if (memoryCall(run.name, run.input)) return done;
-  const text = textOf(result.content);
-  if (text.length <= 1100) return { ...done, result: text };
-  const first = text.slice(0, 700).replace(/[\uD800-\uDBFF]$/, "");
-  const last = text.slice(-400).replace(/^[\uDC00-\uDFFF]/, "");
-  return {
-    ...done,
-    result: `${first}\n[cut from ${text.length} characters]\n${last}`,
-    [wholeResult]: text,
-  };
-}
-
-type Options = Pick<LogOptions, "projects" | "notMine" | "withoutTerminal" | "nowCalled">;
 
 /** Read Claude project folders, including helper logs. The returned texts are private and unredacted. */
 export async function claudeEntries(folders: string[], options: Options = {}): Promise<Entry[]> {
@@ -150,19 +115,7 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
   const filters = { ...options, notMine: options.notMine ?? (await notMine()) };
   for await (const { message } of find(parts, filters, () => {})) {
     if (message.agent !== "claude-code") continue;
-    const { id, saidAt: at, session, project, text, answering, answeringAt, model } = message;
-    entries.set(id, {
-      id,
-      at,
-      session,
-      project,
-      harness: "claude-code",
-      kind: "typed",
-      text,
-      answering,
-      answeringAt,
-      model,
-    });
+    entries.set(message.id, typed(message, "claude-code"));
   }
 
   // Titles, SDK marks and results can come after the row, even in another copy.
@@ -170,9 +123,8 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
   for (let entry of entries.values()) {
     const result = results.get(entry.id);
     if (entry.kind === "run" && result) {
-      const done = finish(entry, result);
-      if (!done) continue;
-      entry = done;
+      if (entry.name === "AskUserQuestion" && result.answered) continue;
+      entry = finish(entry, { ...result, text: textOf(result.content) });
     }
     const title = titles.get(entry.session);
     if (title) entry.title = title;
