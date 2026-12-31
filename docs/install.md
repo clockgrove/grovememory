@@ -9,7 +9,7 @@
 ## Additional requirements for decisions
 
 - **A model key** with credit for [Vercel AI Gateway](https://vercel.com/ai-gateway) or [OpenRouter](https://openrouter.ai/).
-- **About 1.3 GB on disk.** The search models are part of that and run on your computer.
+- **About 1.6 GB on disk.** Allow a few minutes for the first setup. This estimate includes the local search models and room to start indexing decisions.
 
 ## Install
 
@@ -18,7 +18,7 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-The global package includes everything for local session search. Search-only setup works offline.
+The global package includes everything for local session search. Search-only setup works offline. You can ignore npm’s notice about install scripts. GroveMemory works without them.
 
 Choose **search only** by typing `search`. For the same installation without a terminal run `grovememory setup --search-only`. It installs hooks and runs a service that indexes [past sessions](privacy.md#local-session-history) on this computer. The service makes no network requests. Search is free and needs no GitHub sign-in, model key, model download, start date or spending limit.
 
