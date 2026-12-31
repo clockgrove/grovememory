@@ -1,5 +1,5 @@
 import { basename, dirname, join } from "node:path";
-import { History, type Options } from "./history.ts";
+import { History, type Options, type Sink } from "./history.ts";
 import { lines, scanLogs, unavailableFolder } from "./logs.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: private rollout payloads.
@@ -54,94 +54,104 @@ export async function codexEntries(folders: string[], options: Options = {}) {
       const folder = dirname(path);
       const sessions = join(folder, "../../..");
       homes.add(basename(sessions) === "sessions" ? dirname(sessions) : folder);
-      async function observe(row: Row, project: () => Promise<string | undefined>) {
-        const { sessionId: session, event, helper, unattended } = row;
-        const time = new Date(event?.timestamp ?? row.timestamp);
-        if (!Number.isFinite(time.getTime())) return;
-        const at = time.toISOString();
-        const source = {
-          session,
-          at,
-          harness: "codex",
-          ...(helper && { helper }),
-          ...(unattended && { unattended }),
-        };
-        if (row.type === "user") {
-          const text = row.message.content[0].text;
-          if (text.trim())
-            history.add(
-              {
-                ...source,
-                id: "codex-" + row.uuid,
-                project: await project(),
-                kind: "message",
-                text,
-              },
-              row,
-            );
-          return;
-        }
-        const item = event.payload;
-        if (!item) return;
-        const call = item.call_id;
-        const id = `codex-run-${session}-${call}`;
-        switch (item.type) {
-          case "function_call":
-          case "custom_tool_call":
-            if (call && typeof item.name === "string" && item.name)
-              history.add(
-                {
-                  ...source,
-                  project: await project(),
-                  id,
-                  kind: "run",
-                  name: item.name,
-                  input: item.type === "function_call" ? argumentsOf(item.arguments) : item.input,
-                  running: true,
-                },
-                row,
-              );
-            return;
-          case "function_call_output":
-          case "custom_tool_call_output": {
-            const text = textOf(item.output);
-            if (call)
-              history.results.set(id, {
-                at,
-                text,
-                failed: item.is_error === true || item.status === "failed",
-              });
-            return;
-          }
-          case "message":
-          case "agent_message": {
-            if (item.type === "message" && item.role !== "assistant") return;
-            const kind = item.type === "message" ? "said" : "message";
-            const text = textOf(item.content);
-            const key =
-              item.id ??
-              (event.ordinal != null ? `ordinal-${event.ordinal}` : `${at}-${row.offset}`);
-            if (text.trim())
-              history.add(
-                {
-                  ...source,
-                  id: `codex-${kind}-${session}-${key}`,
-                  project: await project(),
-                  kind,
-                  text,
-                },
-                row,
-              );
-          }
-        }
-      }
-      return {
-        path,
-        start: 0,
-        from: 0,
-        history: { harness: "codex" as const, fallback: history, observe },
-      };
+      return codexPart(path, history);
     });
   await Promise.all([...homes].map((home) => readTitles(home, history)));
   return history.read(parts, options, "codex");
+}
+
+export function codexPart(path: string, sink: Sink) {
+  async function observe(row: Row, project: () => Promise<string | undefined>) {
+    const { sessionId: session, event, helper, unattended } = row;
+    const time = new Date(event?.timestamp ?? row.timestamp);
+    if (!Number.isFinite(time.getTime())) return;
+    const at = time.toISOString();
+    const source = {
+      session,
+      at,
+      harness: "codex",
+      ...(helper && { helper }),
+      ...(unattended && { unattended }),
+    };
+    if (row.type === "user") {
+      const text = row.message.content[0].text;
+      if (text.trim())
+        await sink.entry(
+          {
+            ...source,
+            id: "codex-" + row.uuid,
+            project: await project(),
+            kind: "message",
+            text,
+          },
+          row,
+        );
+      return;
+    }
+    const item = event.payload;
+    if (!item) return;
+    const call = item.call_id;
+    const id = `codex-run-${session}-${call}`;
+    switch (item.type) {
+      case "function_call":
+      case "custom_tool_call":
+        if (call && typeof item.name === "string" && item.name)
+          await sink.entry(
+            {
+              ...source,
+              project: await project(),
+              id,
+              kind: "run",
+              name: item.name,
+              input: item.type === "function_call" ? argumentsOf(item.arguments) : item.input,
+              running: true,
+            },
+            row,
+          );
+        return;
+      case "function_call_output":
+      case "custom_tool_call_output": {
+        const text = textOf(item.output);
+        if (call)
+          await sink.result(
+            id,
+            {
+              session,
+              project: sink.historyStore ? await project() : undefined,
+              at,
+              text,
+              failed: item.is_error === true || item.status === "failed",
+            },
+            row,
+          );
+        return;
+      }
+      case "message":
+      case "agent_message": {
+        if (item.type === "message" && item.role !== "assistant") return;
+        const kind = item.type === "message" ? "said" : "message";
+        const text = textOf(item.content);
+        const key =
+          item.id ?? (event.ordinal != null ? `ordinal-${event.ordinal}` : `${at}-${row.offset}`);
+        if (text.trim())
+          await sink.entry(
+            {
+              ...source,
+              id: `codex-${kind}-${session}-${key}`,
+              project: await project(),
+              kind,
+              text,
+            },
+            row,
+          );
+      }
+    }
+  }
+  return {
+    path,
+    historyStore: sink.historyStore,
+    start: 0,
+    from: 0,
+    history: { harness: "codex" as const, fallback: sink.fallback, observe },
+  };
 }

@@ -3,9 +3,11 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { codexEntries } from "../src/codex-entries.ts";
 import { copilotEntries } from "../src/copilot-entries.ts";
+import { forgetHistory, historyFile, scanHistory } from "../src/history-store.ts";
 import { messagesIn } from "../src/logs.ts";
 
 const remote = "https://github.com/kiln/Oven.git";
@@ -215,4 +217,38 @@ test("metadata4 Copilot keeps one script prompt and marks only its session unatt
     (await messagesIn([f.state], options)).map((m) => m.text),
     ["Paint it.", "Again."],
   );
+});
+
+test("history applies missing-folder project exclusions to helpers and idle prompts", async (t) => {
+  const f = await logs(t);
+  const scan = { settings: f.home, record: join(f.home, "record"), roots: [f.sessions, f.state] };
+  const git = { repository_url: remote };
+  const helper = { subagent: { thread_spawn: { parent_thread_id: "main" } } };
+  await f.codex("main", "cli", undefined, git);
+  await f.codex("child", helper);
+  await f.copilot("job", [
+    ["user.message", { delivery: "idle", content: "Bake it." }],
+    ["assistant.message", { content: "Ready." }],
+  ]);
+  assert.equal(await scanHistory(scan), 3);
+  assert.equal(await scanHistory(scan), 0);
+  {
+    using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+    assert.deepEqual(
+      db
+        .prepare("SELECT DISTINCT project FROM entries")
+        .all()
+        .map((r) => r.project),
+      ["oven"],
+    );
+    assert.equal(
+      db.prepare("SELECT body FROM entries WHERE session='job' AND kind='message'").get()?.body,
+      "Bake it.",
+    );
+  }
+  assert.equal(forgetHistory(scan.record, "exclude", "oven"), 6);
+  await f.codex("later", helper);
+  assert.equal(await scanHistory(scan), 1);
+  using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+  assert.equal(db.prepare("SELECT 1 FROM entries").get(), undefined);
 });

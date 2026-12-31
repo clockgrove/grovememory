@@ -13,7 +13,7 @@ interface Completion {
 }
 const memoryTools = new Set(Object.keys(toolInputs()));
 
-function memoryCall(name: string, input: Row, harness: string) {
+export function memoryCall(name: string, input: Row, harness: string) {
   if (name.startsWith("mcp__grovememory__")) return true;
   if (harness === "claude-code" && name !== "Bash") return false;
   if (memoryTools.has(name) || /^grove[-_]?memory[._-]/i.test(name)) return true;
@@ -31,25 +31,30 @@ function memoryCall(name: string, input: Row, harness: string) {
   return false;
 }
 
+export function scriptFailed(text: string) {
+  return text.startsWith("Script failed");
+}
+
 export function finish(run: Run, result: Completion): Run {
   const done = {
     ...run,
     running: false as const,
     failed:
       result.failed ||
-      (run.harness === "codex" && run.name === "exec" && result.text.startsWith("Script failed")),
+      (run.harness === "codex" && run.name === "exec" && scriptFailed(result.text)),
     durationMs: Date.parse(result.at) - Date.parse(run.at),
   };
   if (memoryCall(run.name, run.input, run.harness)) return done;
   const text = result.text;
-  if (text.length <= 1100) return { ...done, result: text };
+  const kept = keptResult(text);
+  return kept === text ? { ...done, result: text } : { ...done, result: kept, [wholeResult]: text };
+}
+
+export function keptResult(text: string) {
+  if (text.length <= 1100) return text;
   const first = text.slice(0, 700).replace(/[\uD800-\uDBFF]$/, "");
   const last = text.slice(-400).replace(/^[\uDC00-\uDFFF]/, "");
-  return {
-    ...done,
-    result: `${first}\n[cut from ${text.length} characters]\n${last}`,
-    [wholeResult]: text,
-  };
+  return `${first}\n[cut from ${text.length} characters]\n${last}`;
 }
 
 export type Options = Pick<LogOptions, "projects" | "notMine" | "withoutTerminal" | "nowCalled">;
@@ -71,6 +76,38 @@ export function typed(message: NewMessage, harness: string, legacyIds?: string[]
   };
 }
 
+export interface Result extends Completion {
+  session: string;
+  project?: string | undefined;
+  answered?: boolean;
+}
+
+export interface Sink {
+  historyStore?: boolean;
+  fallback?: HistoryProjects;
+  signal?: AbortSignal;
+  entry(entry: Entry, location?: Location): Promise<void> | void;
+  result(id: string, result: Result, location?: Location): Promise<void> | void;
+}
+
+export async function visit(
+  parts: Parameters<typeof find>[0],
+  options: Options & Pick<LogOptions, "allows">,
+  harness: string,
+  sink: Sink,
+) {
+  const filters = { ...options, notMine: options.notMine ?? (await notMine()) };
+  for await (const found of find(
+    parts,
+    filters,
+    () => {},
+    () => sink.signal?.throwIfAborted(),
+  )) {
+    const { message, legacyIds } = found;
+    if (message.agent === harness) await sink.entry(typed(message, harness, legacyIds), found);
+  }
+}
+
 type Place = () => Promise<string> | string;
 interface Location {
   cwd?: string;
@@ -87,13 +124,10 @@ async function gone(cwd: string) {
   }
 }
 
-export class History {
-  readonly entries = new Map<string, Location & { entry: Entry }>();
-  readonly results = new Map<string, Completion>();
-  readonly titles = new Map<string, string>();
+export class HistoryProjects {
+  private readonly missing = new Map<string, boolean>();
   readonly repositories = new Map<string, { cwd: string; place: Place }>();
   readonly parents = new Map<string, string>();
-  readonly unattended = new Set<string>();
 
   // A helper's log can sort before its parent's, or be all that remains.
   private repository(session: string, cwd: string) {
@@ -110,37 +144,44 @@ export class History {
     }
   }
 
-  add(entry: Entry, { cwd, place }: Location) {
+  async resolve(session: string, { cwd, place }: Location) {
+    if (typeof cwd !== "string" || !cwd) return;
+    const fallback = place ?? this.repository(session, cwd);
+    if (!fallback) return;
+    if (!this.missing.has(cwd)) this.missing.set(cwd, await gone(cwd));
+    if (this.missing.get(cwd)) return fallback();
+  }
+}
+
+export class History {
+  readonly fallback = new HistoryProjects();
+  readonly entries = new Map<string, Location & { entry: Entry }>();
+  readonly results = new Map<string, Completion>();
+  readonly titles = new Map<string, string>();
+  readonly unattended = new Set<string>();
+
+  result(id: string, result: Result) {
+    this.results.set(id, result);
+  }
+
+  entry(entry: Entry, { cwd, place }: Location = {}) {
     if (!this.entries.has(entry.id)) this.entries.set(entry.id, { entry, cwd, place });
   }
 
   async read(parts: Parameters<typeof find>[0], options: Options, harness: string) {
-    const filters = { ...options, notMine: options.notMine ?? (await notMine()) };
-    for await (const found of find(parts, filters, () => {})) {
-      const { message, legacyIds } = found;
-      if (message.agent === harness) this.add(typed(message, harness, legacyIds), found);
-    }
+    await visit(parts, options, harness, this);
     // A resumed rollout may still contain the legacy event replaced in another copy.
     for (const { entry } of this.entries.values()) {
       if (entry.kind === "typed" && entry.legacyIds)
         for (const id of entry.legacyIds) if (id !== entry.id) this.entries.delete(id);
     }
     const history: Entry[] = [];
-    const missing = new Map<string, boolean>();
     for (let { entry, cwd, place } of this.entries.values()) {
       const result = this.results.get(entry.id);
       if (entry.kind === "run" && result) entry = finish(entry, result);
-      if (
-        !entry.project &&
-        options.projects?.[entry.session] === undefined &&
-        typeof cwd === "string" &&
-        cwd
-      ) {
-        const fallback = place ?? this.repository(entry.session, cwd);
-        if (fallback) {
-          if (!missing.has(cwd)) missing.set(cwd, await gone(cwd));
-          if (missing.get(cwd)) entry.project = await fallback();
-        }
+      if (!entry.project && options.projects?.[entry.session] === undefined) {
+        const project = await this.fallback.resolve(entry.session, { cwd, place });
+        if (project) entry.project = project;
       }
       if (this.unattended.has(entry.session)) entry.unattended = true;
       const title = this.titles.get(entry.session);

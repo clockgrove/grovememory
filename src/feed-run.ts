@@ -38,6 +38,8 @@ export interface Options {
   usage?: Usage | undefined;
   /** The folder of the briefs, where what was erased goes too. */
   briefs?: string | undefined;
+  /** Record folder beside which this machine keeps session history. */
+  history?: string;
   /** Without it nothing goes to a server. */
   server?: Server | undefined;
   /** Calls back after anything was added to the record or changed in it, until it is ended. */

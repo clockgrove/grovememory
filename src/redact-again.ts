@@ -4,8 +4,9 @@
  * logs>...`. Prints how many items changed, and why any was left as it was. Run it again for those.
  */
 import { switches } from "./connect.ts";
+import { redactHistory } from "./history-store.ts";
 import { readLogs } from "./logs.ts";
-import { openRecord } from "./open.ts";
+import { folderIn, openRecord } from "./open.ts";
 import type { MemoryRecord } from "./record.ts";
 import { PLACEHOLDER } from "./redact.ts";
 
@@ -43,6 +44,7 @@ if (import.meta.main) {
     console.error("Name at least one folder of logs.");
     process.exit(1);
   }
+  await redactHistory(folderIn(process.env), folderIn(process.env, "GROVEMEMORY_CONFIG_DIR"));
   const result = await redactAgain(openRecord(), folders, process.env.GROVEMEMORY_CONFIG_DIR ?? "");
   console.log(JSON.stringify(result));
   if (Object.keys(result.failures).length) process.exitCode = 1;

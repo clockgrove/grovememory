@@ -70,6 +70,7 @@ export class CodexLog {
   #items = false;
 
   readonly helper?: string;
+  readonly parentSession?: string;
   readonly unattended?: boolean;
   get copied() {
     return this.#copied;
@@ -82,8 +83,11 @@ export class CodexLog {
       meta?.originator === "codex_cli_rs" ||
       meta?.originator === "codex-tui";
     if (history && typeof meta?.id === "string") {
-      if (meta.source?.subagent != null || meta.thread_source === "subagent") this.helper = meta.id;
-      else if (meta.source === "exec" || meta.originator === "codex_exec") this.unattended = true;
+      if (meta.source?.subagent != null || meta.thread_source === "subagent") {
+        this.helper = meta.id;
+        const parent = meta.source?.subagent?.thread_spawn?.parent_thread_id;
+        if (typeof parent === "string" && parent) this.parentSession = parent;
+      } else if (meta.source === "exec" || meta.originator === "codex_exec") this.unattended = true;
     }
     if (
       this.helper ||

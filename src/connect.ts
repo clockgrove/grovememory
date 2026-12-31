@@ -51,6 +51,7 @@ export async function switches(settings: string) {
   const saved = settings && (await textOf(join(settings, "switches")));
   let history = new Map<string, History>(saved ? JSON.parse(saved) : []);
   return {
+    ids: () => history.keys(),
     applied: (id: string) => history.get(id)?.applied ?? "",
     allows(id: string, at = Infinity) {
       const changes = history.get(id)?.changes;

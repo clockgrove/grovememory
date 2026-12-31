@@ -35,6 +35,10 @@ When Copilot is idle, the reader keeps messages with a `clientTurnId`. Ctrl+Q ca
 
 Messages typed while Copilot works can lack that ID. The reader keeps them when `delivery` is `queued` or `steering`. It skips marked subagent turns and automated messages, including those marked `agentAuthored`. A background `parentAgentTaskId` can appear on typed messages too. Use `--without-terminal` to leave out Copilot CLI prompts altogether.
 
+## Local session history
+
+The service scans Claude Code, Codex and Copilot CLI for [local session history](privacy.md#local-session-history) at low priority in a separate process. It starts at service startup and checks again 30 seconds after each pass. It includes subagent logs, respects session switch intervals and ignores the decision cutoff. When a Codex or detached Copilot helper names a spawning session, the helper’s switch or any known ancestor’s switch can turn off collection for that helper. File metadata lets it skip unchanged logs. Changed logs replay by entry id, so a later result completes the existing call. If the result arrives first, the store holds its redacted ends until the call arrives, even across restarts. Shortening or deleting a log leaves earlier entries in place. If a compressed rollout ends mid-frame, the service keeps the complete rows it could decode and reads it again when it changes. SQLite keeps the text once with an FTS5 word index and supports pattern matches on the text. Its rollback journal disappears after commit, so a read-only session can open the database while the service is stopped.
+
 ## Claude Code
 
 Setup uses a quoted `projects/*` to read each project folder and watch new ones, including remote-control logs. An empty projects directory is allowed. An individual folder argument still needs session logs.

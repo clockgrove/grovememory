@@ -1,8 +1,7 @@
 import { basename, dirname } from "node:path";
 import { type Entry } from "./entries.ts";
-import { find, scanLogs } from "./logs.ts";
-import { finish, typed, type Options } from "./history.ts";
-import { notMine } from "./not-mine.ts";
+import { type LogOptions, scanLogs } from "./logs.ts";
+import { finish, visit, type Sink, type Result, type Options } from "./history.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: Claude's private JSONL rows, as in logs.ts.
 type Row = any;
@@ -17,13 +16,6 @@ function textOf(content: Row): string {
     .join("\n");
 }
 
-interface Result {
-  at: string;
-  failed: boolean;
-  content: Row;
-  answered: boolean;
-}
-
 /** Read Claude project folders, including helper logs. The returned texts are private and unredacted. */
 export async function claudeEntries(folders: string[], options: Options = {}): Promise<Entry[]> {
   const { files } = await scanLogs(folders, undefined, true);
@@ -32,6 +24,46 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
   const unattended = new Set<string>();
   const typedIn = new Set<string>();
   const results = new Map<string, Result>();
+  await visitClaude(files, options, {
+    title: (session, title) => titles.set(session, title),
+    mark: (session) => unattended.add(session),
+    unattended: (session) => unattended.has(session),
+    async entry(entry) {
+      if (entry.kind === "typed") typedIn.add(entry.session);
+      if (entry.kind === "typed" || !entries.has(entry.id)) entries.set(entry.id, entry);
+    },
+    async result(id, result) {
+      results.set(id, result);
+    },
+  });
+
+  // Titles, SDK marks and results can come after the row, even in another copy.
+  const history: Entry[] = [];
+  for (let entry of entries.values()) {
+    const result = results.get(entry.id);
+    if (entry.kind === "run" && result) {
+      if (entry.name === "AskUserQuestion" && result.answered) continue;
+      entry = finish(entry, result);
+    }
+    const title = titles.get(entry.session);
+    if (title) entry.title = title;
+    if (unattended.has(entry.session) && !typedIn.has(entry.session)) entry.unattended = true;
+    history.push(entry);
+  }
+  return history.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** The store consumes each row before the reader advances, including both halves of a call. */
+export async function visitClaude(
+  files: string[],
+  options: Options & Pick<LogOptions, "allows">,
+  sink: Sink & {
+    title(session: string, title: string): void;
+    mark(session: string): void;
+    unattended(session: string): boolean;
+    skippedCall?(id: string): Promise<void>;
+  },
+) {
   const parts = files.map((path) => {
     const helper =
       basename(dirname(path)) === "subagents"
@@ -41,7 +73,7 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
       const session = row.forkedFrom?.sessionId ?? row.sessionId;
       if (!session) return;
       if (row.type === "custom-title" && typeof row.customTitle === "string") {
-        titles.set(session, row.customTitle.trim().toWellFormed());
+        sink.title(session, row.customTitle.trim().toWellFormed());
         return;
       }
       // What a person types from their phone or the desktop app has the source "sdk" too.
@@ -50,7 +82,7 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
         row.origin?.kind !== "human" &&
         (row.promptSource === "sdk" || row.isNonInteractiveSession || row.isNonInteractive)
       )
-        unattended.add(session);
+        sink.mark(session);
       const queued = row.type === "attachment" && row.attachment?.type === "queued_command";
       const marks = queued ? row.attachment : row;
       const content = queued ? marks.prompt : row.message?.content;
@@ -68,26 +100,24 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
         for (const [index, block] of content.entries()) {
           if (block.type === "text" && typeof block.text === "string" && block.text.trim()) {
             const id = `claude-said-${row.uuid}-${index}`;
-            if (!entries.has(id))
-              entries.set(id, {
-                ...source,
-                id,
-                project: await project(),
-                kind: "said",
-                text: block.text,
-              });
+            await sink.entry({
+              ...source,
+              id,
+              project: await project(),
+              kind: "said",
+              text: block.text,
+            });
           } else if (block.type === "tool_use" && block.id && block.name) {
             const id = `claude-run-${block.id}`;
-            if (!entries.has(id))
-              entries.set(id, {
-                ...source,
-                id,
-                project: await project(),
-                kind: "run",
-                name: block.name,
-                input: block.input,
-                running: true,
-              });
+            await sink.entry({
+              ...source,
+              id,
+              project: await project(),
+              kind: "run",
+              name: block.name,
+              input: block.input,
+              running: true,
+            });
           }
         }
         return;
@@ -96,44 +126,35 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
       if (Array.isArray(content)) {
         for (const block of content) {
           if (block?.type !== "tool_result" || !block.tool_use_id) continue;
-          results.set(`claude-run-${block.tool_use_id}`, {
+          await sink.result(`claude-run-${block.tool_use_id}`, {
+            session,
+            project: sink.historyStore ? await project() : undefined,
             at,
             failed: block.is_error === true,
-            content: block.content,
+            text: textOf(block.content),
             answered: !!row.toolUseResult?.answers && !!row.toolUseResult?.questions,
           });
         }
       }
       const origin = marks.origin?.kind;
-      if (origin !== "peer" && !(helper || row.promptSource === "sdk" || unattended.has(session)))
+      if (origin !== "peer" && !(helper || row.promptSource === "sdk" || sink.unattended(session)))
         return;
       if ((marks.isMeta && origin !== "peer") || origin === "task-notification") return;
       const text = textOf(content);
       const id = `claude-${row.uuid}`;
-      if (text.trim() && !entries.has(id))
-        entries.set(id, { ...source, id, project: await project(), kind: "message", text });
+      if (text.trim())
+        await sink.entry({ ...source, id, project: await project(), kind: "message", text });
     }
-    return { path, start: 0, from: 0, helper: !!helper, observe };
+    const { skippedCall } = sink;
+    return {
+      path,
+      start: 0,
+      from: 0,
+      helper: !!helper,
+      observe,
+      historyStore: sink.historyStore,
+      skippedCall: skippedCall && ((id: string) => skippedCall(`claude-run-${id}`)),
+    };
   });
-  const filters = { ...options, notMine: options.notMine ?? (await notMine()) };
-  for await (const { message } of find(parts, filters, () => {})) {
-    if (message.agent !== "claude-code") continue;
-    entries.set(message.id, typed(message, "claude-code"));
-    typedIn.add(message.session);
-  }
-
-  // Titles, SDK marks and results can come after the row, even in another copy.
-  const history: Entry[] = [];
-  for (let entry of entries.values()) {
-    const result = results.get(entry.id);
-    if (entry.kind === "run" && result) {
-      if (entry.name === "AskUserQuestion" && result.answered) continue;
-      entry = finish(entry, { ...result, text: textOf(result.content) });
-    }
-    const title = titles.get(entry.session);
-    if (title) entry.title = title;
-    if (unattended.has(entry.session) && !typedIn.has(entry.session)) entry.unattended = true;
-    history.push(entry);
-  }
-  return history.sort((a, b) => a.at.localeCompare(b.at));
+  await visit(parts, options, "claude-code", sink);
 }

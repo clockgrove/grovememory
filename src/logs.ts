@@ -14,7 +14,7 @@ import { inOrder } from "./order.ts";
 import { git } from "./git.ts";
 import { createZstdDecompress } from "node:zlib";
 import { createHash } from "node:crypto";
-import { constants, createReadStream, existsSync } from "node:fs";
+import { constants, createReadStream, existsSync, type ReadStream } from "node:fs";
 import { access, glob, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
@@ -116,7 +116,9 @@ type Row = any;
 interface Part {
   history?: {
     harness: "codex" | "copilot";
-    fallback: {
+    onHelper?: (session: string, parent: string) => void;
+    files?: string[];
+    fallback?: {
       repositories: Map<string, { cwd: string; place: Place }>;
       parents: Map<string, string>;
     };
@@ -127,12 +129,28 @@ interface Part {
     ) => Promise<void>;
   };
   /** Only history reads observe Claude rows, including those in a helper's own file. */
+  skippedCall?: (id: string) => Promise<void>;
   observe?: (row: Row, project: () => Promise<string | undefined>) => Promise<void>;
   helper?: boolean;
+  /** SQLite owns identity and statement text for this scan. */
+  historyStore?: boolean;
   path: string;
   from: number;
   /** Where to start reading, for what a message after `from` answers and the session's title. */
   start: number;
+}
+
+// Header and inherited-answer reads stop before EOF. Returning from a composed
+// stream's iterator can surface that intentional stop as an AbortError.
+async function* archiveChunks(input: ReadStream) {
+  const decoder = createZstdDecompress();
+  input.on("error", (error) => decoder.destroy(error));
+  try {
+    yield* input.pipe(decoder).iterator({ destroyOnReturn: false });
+  } finally {
+    input.destroy();
+    decoder.destroy();
+  }
 }
 
 /**
@@ -143,11 +161,12 @@ export async function* lines(
   path: string,
   start: number,
   archives = false,
+  highWaterMark = 1 << 20,
 ): AsyncGenerator<{ line: string; end: number; whole: boolean }> {
   let parts: Buffer[] = [];
   let read = start;
-  const input = createReadStream(path, { start, highWaterMark: 1 << 20 });
-  const stream = archives && path.endsWith(".zst") ? input.compose(createZstdDecompress()) : input;
+  const input = createReadStream(path, { start, highWaterMark });
+  const stream = archives && path.endsWith(".zst") ? archiveChunks(input) : input;
   for await (const chunk of stream) {
     let from = 0;
     for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, from)) {
@@ -244,6 +263,7 @@ export async function scanLogs(
   skippedRoot?: (folder: string) => void,
   includeHelpers = false,
   archives = false,
+  readers?: Map<string, "codex" | "copilot">,
 ) {
   let complete = true;
   const files = new Set<string>();
@@ -256,7 +276,7 @@ export async function scanLogs(
   const scan = async (folder: string, level: LogLevel): Promise<boolean> => {
     await access(folder, constants.R_OK | constants.X_OK);
     let any = false;
-    if (includeHelpers && level === "project") {
+    if (includeHelpers && (level === "project" || level === "root")) {
       for await (const path of glob(helpers, { cwd: folder })) {
         files.add(join(folder, path));
         any = true;
@@ -264,7 +284,7 @@ export async function scanLogs(
     }
     for (const entry of await readdir(folder, { withFileTypes: true })) {
       const child =
-        archives && level === "day" && entry.name.endsWith(".jsonl.zst")
+        archives && (level === "day" || level === "root") && entry.name.endsWith(".jsonl.zst")
           ? "log"
           : logChild(level, entry.name);
       if (!child) continue;
@@ -273,6 +293,8 @@ export async function scanLogs(
         const target = entry.isSymbolicLink() ? await stat(path) : entry;
         if (child === "log") {
           if (!target.isFile()) continue;
+          if (level === "day") readers?.set(path, "codex");
+          if (level === "copilot") readers?.set(path, "copilot");
           files.add(path);
           any = true;
         } else if (target.isDirectory()) {
@@ -325,7 +347,12 @@ export async function scanLogs(
       skipped.add(folder);
     }
   }
-  if (!watchingProjects && !files.size && skipped.size) {
+  if (
+    !watchingProjects &&
+    !files.size &&
+    skipped.size &&
+    !(includeHelpers && !Array.isArray(source) && !firstError)
+  ) {
     if (firstError && !skippedRoot) throw firstError;
     throw noLogs([...skipped].join(", "));
   }
@@ -455,6 +482,7 @@ function wordsOf(
   legacy = false,
   claude = true,
   matchesSaved?: (text: string) => boolean,
+  full = false,
 ): Words {
   const blocks: Row[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
   const whole = blocks
@@ -466,13 +494,14 @@ function wordsOf(
   const read = legacy
     ? originalPastes(typed)
     : // By parts, so that nothing in a paste can take away where it ends.
-      pastes(whole, PASTE, (part) => nameUploads(withoutReminders(part, claude)));
+      pastes(whole, full ? Infinity : PASTE, (part) => nameUploads(withoutReminders(part, claude)));
   const { pasted } = read;
   const any = pasted || typed.replace(UPLOAD, "").trim() !== "";
   const pictures = blocks.filter((block) => block.type === "image").length;
   const note = pictures
     ? `\n[${pictures === 1 ? "picture" : `${pictures} pictures`} attached]`
     : "";
+  if (full) return { typed, body: { text: read.shorter.trim() + note }, cut: false, any, pasted };
   const { cut, ...body } = messageText(read.shorter.trim(), note, matchesSaved);
   return { typed, body, cut: read.cut || cut, any, pasted };
 }
@@ -683,6 +712,51 @@ async function inheritedReply(
   }
 }
 
+// A rollout can end inside a Zstandard frame. Keep complete lines already
+// decoded, as for a partial JSON row. Growth invalidates the store checkpoint.
+async function* storeLines(path: string, start: number, highWaterMark?: number) {
+  try {
+    yield* lines(path, start, true, highWaterMark);
+  } catch (error) {
+    if (!path.endsWith(".zst") || (error as NodeJS.ErrnoException).code !== "Z_BUF_ERROR")
+      throw error;
+  }
+}
+
+/** Read only enough of a changed log to link helpers before importing any entries. */
+export async function historyHeader(path: string, harness?: "codex" | "copilot") {
+  for await (const { line } of storeLines(path, 0, 8192)) {
+    let row: Row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if ((!harness || harness === "codex") && row?.type === "session_meta")
+      return { harness: "codex" as const, header: new CodexLog(row.payload, true) };
+    if ((!harness || harness === "copilot") && row?.type === "session.start")
+      return { harness: "copilot" as const, header: new CopilotLog(row.data, row.timestamp, true) };
+    // An explicit directory may contain Claude logs. Stop at their first valid row.
+    if (!harness) return;
+  }
+}
+
+async function parentMetadata(files: string[], session: string) {
+  for (const path of files) {
+    if (!rollout(path) || !basename(path).includes(session)) continue;
+    for await (const { line } of storeLines(path, 0)) {
+      if (!line.trim()) continue;
+      try {
+        const row = JSON.parse(line);
+        if (row?.type === "session_meta" && row.payload?.id === session) return row.payload;
+      } catch {
+        /* Damaged header. */
+      }
+      break;
+    }
+  }
+}
+
 async function* rows(
   path: string,
   start: number,
@@ -701,7 +775,11 @@ async function* rows(
   let older = false;
   let complete = from;
   let pending: { row: Row; end: number; reader: CodexLog } | undefined;
-  for await (const { line, end, whole } of lines(path, start, history?.harness === "codex")) {
+  const source =
+    history?.harness === "codex" && history.files
+      ? storeLines(path, start)
+      : lines(path, start, history?.harness === "codex");
+  for await (const { line, end, whole } of source) {
     // A scan can stop between copied prompts and the marker that names their owner.
     if (!segment.length && complete > from) {
       reached(complete);
@@ -721,20 +799,40 @@ async function* rows(
     }
     if (row === null || typeof row !== "object" || (row.isSidechain && !helper)) continue;
     if (!reader && history) {
+      let header: CodexLog | CopilotLog;
       if (history.harness === "codex" && row.type === "session_meta") {
-        const log = new CodexLog(row.payload, true);
-        const from = row.payload?.git?.repository_url;
-        if (log.session && typeof log.cwd === "string" && typeof from === "string") {
-          const place = history.placeOf(from.trim());
-          if (place) history.fallback.repositories.set(log.session, { cwd: log.cwd, place });
+        header = new CodexLog(row.payload, true);
+        if (history.fallback) {
+          let log = header;
+          let meta = row.payload;
+          const seen = new Set<string>();
+          while (log.session && !seen.has(log.session)) {
+            seen.add(log.session);
+            const from = meta?.git?.repository_url;
+            if (typeof log.cwd === "string" && typeof from === "string") {
+              const place = history.placeOf(from.trim());
+              if (place) {
+                history.fallback.repositories.set(log.session, { cwd: log.cwd, place });
+                break;
+              }
+            }
+            const parent = log.parentSession;
+            if (!parent) break;
+            history.fallback.parents.set(log.session, parent);
+            // Streaming scans resolve a helper before its parent's turn, even if
+            // the parent is unchanged and will be skipped on this pass.
+            if (!history.files) break;
+            meta = await parentMetadata(history.files, parent);
+            if (!meta) break;
+            log = new CodexLog(meta, true);
+          }
         }
-        const parent = row.payload?.source?.subagent?.thread_spawn?.parent_thread_id;
-        if (log.helper && typeof parent === "string")
-          history.fallback.parents.set(log.helper, parent);
-        reader = log;
       } else if (history.harness === "copilot" && row.type === "session.start") {
-        reader = new CopilotLog(row.data, row.timestamp, true);
+        header = new CopilotLog(row.data, row.timestamp, true);
       } else continue;
+      reader = header;
+      if (header.session && header.parentSession)
+        history.onHelper?.(header.session, header.parentSession);
     }
     reader ??= readerFor(row);
     const offset = reader ? end - Buffer.byteLength(line) - Number(whole) : 0;
@@ -957,7 +1055,7 @@ export async function* find(
     return typeof row.cwd === "string" ? projectAt(row.cwd) : undefined;
   };
 
-  for (const { path, from, start, observe, helper, history } of parts) {
+  for (const { path, from, start, observe, helper, history, skippedCall, historyStore } of parts) {
     /** What the session said in this file, in order. */
     const said: { at: string; text: string; model?: string }[] = [];
     let beforeRun: number | undefined;
@@ -983,6 +1081,7 @@ export async function* find(
       helper,
       history && { ...history, placeOf },
     )) {
+      if (historyStore && reader && !history) break;
       if (history) {
         if (reader instanceof CopilotLog && row.repository) row.place = placeOf(row.repository);
         const project = async () => projectOf(row, row.sessionId);
@@ -1002,6 +1101,18 @@ export async function* find(
         }
       }
       if (observe && !reader) {
+        if (
+          allows &&
+          !allows(
+            row.forkedFrom?.sessionId ?? row.sessionId,
+            new Date(row.sentAtMs ?? row.timestamp).getTime(),
+          )
+        ) {
+          if (skippedCall && row.type === "assistant" && Array.isArray(row.message?.content))
+            for (const block of row.message.content)
+              if (block?.type === "tool_use" && block.id) await skippedCall(block.id);
+          continue;
+        }
         if (row.isCompactSummary) continue;
         await observe(row, async () => projectOf(row, row.forkedFrom?.sessionId ?? row.sessionId));
         if (helper) continue;
@@ -1043,6 +1154,7 @@ export async function* find(
         for (const block of blocks)
           if (block.type === "tool_use" && block.name === "AskUserQuestion")
             dialogs.set(block.id, { at: row.timestamp, model: row.message.model });
+        if (historyStore) continue;
         for (const block of blocks) {
           if (block.type !== "tool_use") continue;
           const { names, folders } = placesOf(block.input);
@@ -1093,7 +1205,7 @@ export async function* find(
           const original = wordsOf(content, true, !reader, matches);
           if (matches(original.body.text)) return original;
         }
-        return wordsOf(content, false, !reader, matches);
+        return wordsOf(content, false, !reader, matches, historyStore);
       };
       const pointer: string = reader ? row.pointer : `Claude Code session ${session}, row ${uuid}`;
       /** Undefined for a copy, in a resumed or forked session, of a message already found. */
@@ -1106,7 +1218,7 @@ export async function* find(
         if (end <= from || (withoutCopied && row.forkedFrom)) return undefined;
         if (saidAt < since) return void count("older, left out");
         if (seen.has(message.id)) return void count("copies");
-        seen.add(message.id);
+        if (!historyStore) seen.add(message.id);
         if (notMine?.(typed)) return void count("written by a script");
         if (terminal && withoutTerminal) return void count("terminal, left out");
         const project = await projectOf(row, session);
@@ -1138,6 +1250,7 @@ export async function* find(
       if (answered) {
         const result = row.toolUseResult;
         const dialog = dialogs.get(answered.tool_use_id);
+        if (historyStore) dialogs.delete(answered.tool_use_id);
         if (!dialog) {
           if (result?.answers) count(UNSEEN); // it was asked before the part that is read
           continue;
@@ -1160,7 +1273,7 @@ export async function* find(
           const original = [...answers, notes ?? []].flat().join("\n").toWellFormed();
           const { shorter: text, cut } = useOriginal?.(id, original)
             ? { shorter: original, cut: false }
-            : pastes(answer.toWellFormed());
+            : pastes(answer.toWellFormed(), historyStore ? Infinity : PASTE);
           const found = await once(
             {
               id,

@@ -161,6 +161,8 @@ export interface Round {
   /** Where the events and the summaries are. */
   usage?: Storage | undefined;
   briefs?: string | undefined;
+  /** Record folder beside which this machine keeps session history. */
+  history?: string;
   /** Opens the search index, which loses what is erased here. */
   search?: (() => Promise<LocalSearch>) | undefined;
   settings: string;
@@ -444,8 +446,8 @@ export class Sync {
   }
 
   /** This record is a copy from before these items were erased, and the server has their marks. */
-  async #eraseHere({ record, usage, briefs, search, fail }: Round, erased: string[]) {
-    await eraseItems(record, erased, { usage, briefs });
+  async #eraseHere({ record, usage, briefs, history, search, fail }: Round, erased: string[]) {
+    await eraseItems(record, erased, { usage, briefs, history });
     for (const id of erased) this.#refused.delete(id);
     try {
       await (await search?.())?.erase(await record.items());

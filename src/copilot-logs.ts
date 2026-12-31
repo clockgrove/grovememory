@@ -26,6 +26,7 @@ export class CopilotLog {
   readonly started: number;
 
   readonly helper?: string;
+  readonly parentSession?: string;
 
   constructor(start: Row, timestamp?: string, history = false) {
     this.started = Date.parse(timestamp ?? "");
@@ -33,6 +34,8 @@ export class CopilotLog {
     if (start.detachedFromSpawningParentSessionId) {
       if (!history) return;
       this.helper = start.sessionId;
+      if (typeof start.detachedFromSpawningParentSessionId === "string")
+        this.parentSession = start.detachedFromSpawningParentSessionId;
     }
     this.session = start.sessionId;
     this.initialCwd = start.context?.cwd;

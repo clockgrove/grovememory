@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+import { switches } from "../src/connect.ts";
+import { forgetHistory, forgetIds, historyFile, scanHistory } from "../src/history-store.ts";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -7,7 +10,7 @@ import { zstdCompressSync } from "node:zlib";
 import { codexEntries } from "../src/codex-entries.ts";
 import { copilotEntries } from "../src/copilot-entries.ts";
 import { wholeResult } from "../src/entries.ts";
-import { messagesIn } from "../src/logs.ts";
+import { lines, messagesIn } from "../src/logs.ts";
 
 const at = (n: number) => new Date(Date.UTC(2032, 0, 1, 0, 0, n)).toISOString();
 const line = (obj: object) => JSON.stringify(obj) + "\n";
@@ -174,6 +177,19 @@ test("history 2 archives preserve ids, byte offsets and inherited answers", asyn
     (await messagesIn([f.sessions])).map((m) => m.session),
     ["leaf"],
   );
+});
+
+test("archive reads can stop at a header and report file and decompression errors", async (t) => {
+  const f = await logs(t);
+  const path = join(f.home, "prefix.jsonl.zst");
+  const first = async () => {
+    for await (const row of lines(path, 0, true)) return row.line;
+  };
+  await assert.rejects(first, { code: "ENOENT" });
+  await writeFile(path, "invalid archive");
+  await assert.rejects(first, { code: "ZSTD_error_prefix_unknown" });
+  await writeFile(path, zstdCompressSync(meta() + "tail".repeat(100_000)));
+  assert.equal(await first(), meta().trimEnd());
 });
 
 test("history 3 typed ids join saved events, paired prompts and numbered items", async (t) => {
@@ -361,4 +377,238 @@ test("history 1 GroveMemory output stays private and only exec reports script fa
   }
   assert.ok(read?.kind === "run" && !read.running && !read.failed);
   assert.equal(read.result, content);
+});
+
+test("history detects readers in explicit log directories", async (t) => {
+  const f = await logs(t);
+  const rollout = await f.rollout(meta() + prompt(1));
+  await writeFile(rollout + ".zst", zstdCompressSync(meta("dove") + prompt(2, "Green.")));
+  const events = await f.events(start("roost") + reply, "roost");
+  const scan = {
+    settings: f.home,
+    record: join(f.home, "record"),
+    roots: [dirname(rollout), dirname(events)],
+  };
+  assert.equal(await scanHistory(scan), 3);
+  assert.equal(await scanHistory(scan), 0);
+  using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+  assert.deepEqual(
+    db
+      .prepare("SELECT session, body FROM entries ORDER BY session")
+      .all()
+      .map((row) => [row.session, row.body]),
+    [
+      ["dove", "Green."],
+      ["nest", "Blue."],
+      ["roost", "Colour?"],
+    ],
+  );
+});
+
+test("history streams compressed rollouts and Copilot helpers through the local store", async (t) => {
+  const f = await logs(t);
+  const scan = {
+    settings: f.home,
+    record: join(f.home, "record"),
+    roots: [f.sessions, f.state],
+    projects: options.projects,
+  };
+  const local = await switches(f.home);
+  await local.apply([{ id: "nest", revision: "a", on: false }], Date.parse(at(3)));
+  await local.apply([{ id: "nest", revision: "b", on: true }], Date.parse(at(5)));
+  await writeFile(join(f.home, "remove.txt"), "saffron\n");
+  const path = await f.rollout(
+    meta() +
+      said +
+      prompt(2) +
+      response(3, "function_call", { call_id: "b", name: "exec", arguments: "hidden" }) +
+      response(5, "function_call_output", { call_id: "b", output: "hidden" }) +
+      response(6, "function_call", { call_id: "a", name: "exec", arguments: "paint" }) +
+      response(7, "function_call_output", { call_id: "a", output: "Script failed saffron" }),
+  );
+  await writeFile(path + ".zst", zstdCompressSync(await readFile(path)));
+  await rm(path);
+  await f.events(
+    start() +
+      user +
+      cp(3, "assistant.message", { content: "hidden" }) +
+      cp(6, "assistant.message", { content: "Ready." }, "bird"),
+  );
+  assert.equal(await scanHistory(scan), 2);
+  assert.equal(await scanHistory(scan), 0);
+  using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+  assert.deepEqual(
+    db
+      .prepare("SELECT body FROM entries ORDER BY body")
+      .all()
+      .map((row) => row.body),
+    ["Blue.", "Blue.", "Colour?", "Ready.", "paint"],
+  );
+  assert.equal(db.prepare("SELECT helper FROM entries WHERE body='Ready.'").get()?.helper, "bird");
+  assert.match(
+    String(db.prepare("SELECT result FROM entries WHERE kind='run'").get()?.result),
+    /Script failed/,
+  );
+  assert.equal(db.prepare("SELECT failed FROM entries WHERE kind='run'").get()?.failed, 1);
+  const bytes = await readFile(historyFile(scan.record));
+  for (const word of ["hidden", "saffron"]) assert.ok(!bytes.includes(word), word);
+});
+
+test("history replaces legacy Codex prompts and follows their erasure across replay", async (t) => {
+  const f = await logs(t);
+  const scan = { settings: f.home, record: join(f.home, "record"), roots: [f.sessions] };
+  await f.rollout(meta() + prompt(1), "older");
+  const [old] = await messagesIn([f.sessions]);
+  await scanHistory(scan);
+  await f.rollout(meta() + item(1, "plum") + prompt(1));
+  await scanHistory(scan);
+  using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+  const ids = () =>
+    db
+      .prepare("SELECT id FROM entries")
+      .all()
+      .map((row) => row.id);
+  assert.deepEqual(ids(), ["codex-plum"]);
+  forgetIds(scan.record, [old!.id]);
+  await f.rollout(meta() + prompt(1), "older");
+  await scanHistory(scan);
+  assert.deepEqual(ids(), []);
+});
+
+test("history applies parent switches and erasure to Codex and detached Copilot helpers", async (t) => {
+  const f = await logs(t);
+  const scan = { settings: f.home, record: join(f.home, "record"), roots: [f.sessions, f.state] };
+  const local = await switches(f.home);
+  await local.apply([{ id: "nest", revision: "a", on: false }], Date.parse(at(3)));
+  await local.apply([{ id: "nest", revision: "b", on: true }], Date.parse(at(9)));
+  const codex =
+    meta("child", { subagent: { thread_spawn: { parent_thread_id: "nest" } } }) +
+    response(1, "function_call", { call_id: "a", name: "read", arguments: "amber" }) +
+    prompt(3, "hidden prompt") +
+    response(4, "message", {
+      role: "assistant",
+      content: [{ type: "output_text", text: "hidden statement" }],
+    }) +
+    response(5, "function_call_output", { call_id: "a", output: "hidden result" }) +
+    response(6, "function_call", { call_id: "b", name: "read", arguments: "hidden command" }) +
+    response(9, "function_call_output", { call_id: "b", output: "hidden late" }) +
+    response(10, "function_call_output", { call_id: "c", output: "copper" });
+  const copilot =
+    cp(0, "session.start", { sessionId: "leaf", detachedFromSpawningParentSessionId: "nest" }) +
+    cp(1, "tool.execution_start", { toolCallId: "a", toolName: "read", arguments: "violet" }) +
+    cp(3, "user.message", { content: "hidden prompt" }) +
+    cp(4, "assistant.message", { content: "hidden statement" }) +
+    cp(5, "tool.execution_complete", { toolCallId: "a", result: { content: "hidden result" } }) +
+    cp(6, "tool.execution_start", { toolCallId: "b", toolName: "hidden command" }) +
+    cp(9, "tool.execution_complete", { toolCallId: "b", result: { content: "hidden late" } }) +
+    cp(10, "tool.execution_complete", { toolCallId: "c", result: { content: "scarlet" } });
+  await f.rollout(codex, "child");
+  await f.events(copilot, "leaf");
+  await scanHistory(scan);
+  using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+  const bodies = () =>
+    db
+      .prepare("SELECT body FROM entries ORDER BY body")
+      .all()
+      .map((r) => r.body);
+  const pending = () =>
+    db
+      .prepare("SELECT result FROM pending ORDER BY result")
+      .all()
+      .map((r) => r.result);
+  assert.deepEqual(bodies(), ["amber", "violet"]);
+  assert.deepEqual(pending(), ["copper", "scarlet"]);
+  assert.ok(!(await readFile(historyFile(scan.record))).includes("hidden"));
+  assert.equal(forgetHistory(scan.record, "session", "nest"), 2);
+  await f.rollout(codex + prompt(11, "teal"), "child");
+  await f.events(
+    copilot + cp(11, "tool.execution_complete", { toolCallId: "d", result: { content: "indigo" } }),
+    "leaf",
+  );
+  assert.equal(await scanHistory(scan), 2);
+  assert.deepEqual(bodies(), []);
+  assert.deepEqual(pending(), []);
+  const bytes = await readFile(historyFile(scan.record));
+  for (const word of ["amber", "violet", "copper", "scarlet", "teal", "indigo"])
+    assert.ok(!bytes.includes(word), word);
+});
+
+test("history follows nested helpers through deleted parent logs", async (t) => {
+  const f = await logs(t);
+  const scan = { settings: f.home, record: join(f.home, "record"), roots: [f.sessions, f.state] };
+  const local = await switches(f.home);
+  await local.apply([{ id: "nest", revision: "a", on: false }], Date.parse(at(3)));
+  await local.apply([{ id: "nest", revision: "b", on: true }], Date.parse(at(9)));
+  const child = (id: string, parent: string) =>
+    meta(id, { subagent: { thread_spawn: { parent_thread_id: parent } } });
+  const detached = (sessionId: string, parent: string) =>
+    cp(0, "session.start", { sessionId, detachedFromSpawningParentSessionId: parent });
+  const codex = child("bud", "twig") + prompt(1, "amber") + prompt(4, "hidden");
+  const copilot =
+    detached("leaf", "stem") +
+    cp(1, "user.message", { content: "violet" }) +
+    cp(5, "assistant.message", { content: "hidden" }) +
+    cp(10, "tool.execution_complete", { toolCallId: "c", result: { content: "scarlet" } });
+  await f.rollout(codex, "bud");
+  await f.events(copilot, "leaf");
+  const twig = await f.rollout(child("twig", "nest"), "twig");
+  const stem = await f.events(detached("stem", "nest"), "stem");
+  assert.equal(await scanHistory(scan), 4);
+  using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+  const bodies = () =>
+    db
+      .prepare("SELECT body FROM entries ORDER BY body")
+      .all()
+      .map((r) => r.body);
+  assert.deepEqual(bodies(), ["amber", "violet"]);
+  await rm(twig);
+  await rm(stem);
+  await f.rollout(codex + prompt(7, "hidden again"), "bud");
+  await f.events(
+    copilot +
+      cp(8, "tool.execution_complete", { toolCallId: "d", result: { content: "hidden result" } }),
+    "leaf",
+  );
+  assert.equal(await scanHistory(scan), 2);
+  assert.deepEqual(bodies(), ["amber", "violet"]);
+  assert.ok(!(await readFile(historyFile(scan.record))).includes("hidden"));
+  assert.equal(forgetHistory(scan.record, "session", "nest"), 2);
+  await f.rollout(codex + prompt(11, "teal"), "bud");
+  await f.events(copilot + cp(11, "user.message", { content: "indigo" }), "leaf");
+  assert.equal(await scanHistory(scan), 2);
+  assert.deepEqual(bodies(), []);
+  assert.deepEqual(db.prepare("SELECT result FROM pending").all(), []);
+  const bytes = await readFile(historyFile(scan.record));
+  for (const word of ["amber", "violet", "scarlet", "teal", "indigo"])
+    assert.ok(!bytes.includes(word), word);
+});
+
+test("history retains complete rows in a truncated archive and resumes on growth", async (t) => {
+  const f = await logs(t);
+  const scan = {
+    settings: f.home,
+    record: join(f.home, "record"),
+    roots: [f.sessions, f.state],
+    projects: options.projects,
+  };
+  const plain = await f.rollout("");
+  const path = plain + ".zst";
+  await rm(plain);
+  const first = zstdCompressSync(meta() + said);
+  const next = zstdCompressSync(prompt(2));
+  await writeFile(path, Buffer.concat([first, next.subarray(0, 5)]));
+  await f.events(start("pond") + cp(3, "assistant.message", { content: "Glaze." }), "pond");
+  const bodies = () => {
+    using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+    return db
+      .prepare("SELECT body FROM entries ORDER BY body")
+      .all()
+      .map((row) => row.body);
+  };
+  assert.equal(await scanHistory(scan), 2);
+  assert.deepEqual(bodies(), ["Colour?", "Glaze."]);
+  assert.equal(await scanHistory(scan), 0);
+  await writeFile(path, Buffer.concat([first, next]));
+  assert.equal(await scanHistory(scan), 1);
+  assert.deepEqual(bodies(), ["Blue.", "Colour?", "Glaze."]);
 });
