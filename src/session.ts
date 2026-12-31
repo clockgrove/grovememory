@@ -1,7 +1,8 @@
 /** One tool call from a connected session. Never take the session id from an argument. */
 import { isSearchOnly, decisionsOff } from "./search-only.ts";
 import { shellAgent, shellSession as session } from "./agents.ts";
-import { readFile, stat } from "node:fs/promises";
+import { localRecord, recordPathError, setting } from "./local-settings.ts";
+import { stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -18,15 +19,6 @@ import { readSecret } from "./models.ts";
 import { sessionHelp, toolCommand } from "./session-help.ts";
 
 const { GROVEMEMORY_CONFIG_DIR: settings, GROVEMEMORY_SERVER: override } = process.env;
-
-async function setting(folder: string, name: string) {
-  try {
-    return (await readFile(join(folder, name), "utf8")).trim();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return "";
-  }
-}
 
 function connectionFailure(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -81,11 +73,8 @@ async function call(folder: string, id: string, given: string[], home?: string) 
   }
 
   if (isPast(name)) {
-    const record =
-      process.env.GROVEMEMORY_DIR ??
-      ((await setting(folder, "record-dir")) || (home && join(home, "record")));
-    if (!record || !isAbsolute(record))
-      return fail("Set the local record-dir to an absolute path.");
+    const { record } = await localRecord(folder, home);
+    if (!record) return fail(recordPathError);
     const result = await past(name, checked.data, { ...process.env, GROVEMEMORY_DIR: record }, id);
     const text = result.content[0]!.text;
     if (result.isError) return fail(text);
@@ -136,12 +125,10 @@ async function call(folder: string, id: string, given: string[], home?: string) 
         }),
       );
     } else {
-      const saved =
-        process.env.GROVEMEMORY_DIR === undefined ? await setting(folder, "record-dir") : "";
-      const record = process.env.GROVEMEMORY_DIR ?? (saved || (home ? join(home, "record") : ""));
+      const { record, fromSettings } = await localRecord(folder, home);
       if (
-        !isAbsolute(record) ||
-        (saved &&
+        !record ||
+        (fromSettings &&
           !(await stat(record).then(
             (info) => info.isDirectory(),
             () => false,
