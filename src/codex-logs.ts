@@ -69,19 +69,31 @@ export class CodexLog {
   #reply: { at: string; text: string; model: string | undefined } | undefined;
   #items = false;
 
-  constructor(meta: Row) {
+  readonly helper?: string;
+  readonly unattended?: boolean;
+  get copied() {
+    return this.#copied;
+  }
+
+  constructor(meta: Row, history = false) {
     this.#began = Math.floor(Date.parse(meta?.timestamp) / 1000);
     this.terminal =
       meta?.source === "cli" ||
       meta?.originator === "codex_cli_rs" ||
       meta?.originator === "codex-tui";
+    if (history && typeof meta?.id === "string") {
+      if (meta.source?.subagent != null || meta.thread_source === "subagent") this.helper = meta.id;
+      else if (meta.source === "exec" || meta.originator === "codex_exec") this.unattended = true;
+    }
     if (
-      (meta?.source === "cli" || meta?.source === "vscode") &&
-      typeof meta.id === "string" &&
-      meta.originator !== "codex_exec" &&
-      (meta.thread_source == null ||
-        meta.thread_source === "user" ||
-        meta.thread_source === "tui_side_chat")
+      this.helper ||
+      this.unattended ||
+      ((meta?.source === "cli" || meta?.source === "vscode") &&
+        typeof meta.id === "string" &&
+        meta.originator !== "codex_exec" &&
+        (meta.thread_source == null ||
+          meta.thread_source === "user" ||
+          meta.thread_source === "tui_side_chat"))
     ) {
       this.session = meta.id;
       const base = meta.history_base;
@@ -143,7 +155,7 @@ export class CodexLog {
       this.#review = review
         ? { text: review.text, turn: this.#turn + 1, copied: false, legacyIds: [] }
         : undefined;
-    if (!review && this.#automated && !this.#copied) return;
+    if (!review && this.#automated && !this.#copied && !this.helper && !this.unattended) return;
     if (!review && this.#copied) {
       if (allowed()) {
         this.#reply = undefined;

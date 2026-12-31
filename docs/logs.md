@@ -65,6 +65,10 @@ The log's own marks decide what is the person's:
 
 ### Past sessions as entries
 
+`codexEntries` in `src/codex-entries.ts` reads Codex `sessions` folders or directories of rollouts. It reads both plain and Zstandard-compressed rollouts. Saving typed messages still reads only plain logs. The last name for a thread in `session_index.jsonl` supplies its title. A typed entry's `legacyIds` lists any older record ids for that prompt. Assistant statements come from response items, so the completed event for the same statement adds no copy. An exec session has `unattended` set. A helper carries its thread id in `helper`. Both give prompts as messages.
+
+`copilotEntries` in `src/copilot-entries.ts` reads Copilot `session-state` or individual session folders. The name in `workspace.yaml` supplies the title. Subagent turns carry their agent id in `helper`, or their own session id for a detached session. Their prompts and messages from other agents have kind `message`. Copied events belong to the session named by their fork marker.
+
 `claudeEntries` in `src/claude-entries.ts` reads Claude project folders or a quoted `projects/*`. It returns the private, unredacted entries defined in `src/entries.ts`, oldest first. Each has its own time, id, session, harness, project when known and the session's last custom title when present. Copies share ids. Compaction summaries and task notifications supply no entries.
 
 - `typed` uses the message reader's ids, answer context, paste handling and exclusions, including `withoutTerminal` and the owner's `not-mine` file. Each answered dialog question takes the place of the call.
