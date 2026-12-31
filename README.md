@@ -43,12 +43,17 @@ You fixed something in Codex three weeks ago. Today, in Claude Code, you ask:
 How did we get the image upload working again?
 ```
 
-The agent searches your past sessions and finds your messages, the explanation and the command that fixed it:
+The agent searches your past sessions and finds what you wrote, the explanation and the command that fixed it:
 
 ```text
-#412 Mar 11, 4:20 PM codex "Upload fails" · agent · run
+#2 Mar 11, 4:20 PM codex "Upload fails" · agent · said
+> The media tables were still in the old form. The migration fixed it.
+#1 Mar 11, 4:20 PM codex "Upload fails" · agent · run
+> exec_command
+> cmd
 > npm run migrate -- --only media
-> Finished (4100 ms) 3 tables changed
+Finished (4000 ms)
+> 3 tables changed
 ```
 
 If you have changed your mind since, the old message says so.
@@ -141,7 +146,8 @@ You install it separately, in your own Cloudflare account. The first `grovememor
 | Install, update or remove it | [Install](docs/install.md) |
 | Connect sessions and choose what they hear | [Telling a session](docs/hook.md) |
 | Ask from an agent or an MCP client | [Tools](docs/tools.md) |
-| Look up past sessions, also yourself in a browser | [Past sessions](docs/tools.md#past-sessions) |
+| Let agents look up past sessions | [Past sessions](docs/tools.md#past-sessions) |
+| Search them yourself in a browser | [The search page](docs/page.md#past-sessions-on-this-computer) |
 | Correct a decision | [Corrections](docs/corrections.md) |
 | See what leaves your computer | [Privacy](docs/privacy.md) |
 | See what it costs | [Costs](docs/costs.md) |

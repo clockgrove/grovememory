@@ -8,24 +8,27 @@ With [search only](install.md#install), the service makes no network requests. I
 
 ## Local session history
 
-The service also keeps entries from Claude Code, Codex and Copilot CLI, including helper agents, in `record.sessions/history.sqlite` beside the record. This includes your messages, agent statements, commands, tool inputs and parts of tool results. Each entry identifies the harness and carries the session title when known. Messages you type include the reply or question you answered, its time and model when available. Removing history before a date also clears a copied reply if any part of it predates the cutoff. The same local checks, erasure and `grovememory redact-again` cover this text. It includes sessions before the start date for decisions. Entries **outlive the harness’s own logs**. The service checks known formats, random strings and `remove.txt` locally. Names can remain. The store stays on your computer. GroveMemory sends none of its text to a model, the record, usage reporting or sync. An agent can read it with the four [local history tools](tools.md#past-sessions). As with other tool answers, the harness can send what it reads to its model.
+The background service keeps your past sessions searchable. It copies what you typed, what agents said, the commands they ran and parts of the results from the logs of Claude Code, Codex and Copilot CLI into one database, `record.sessions/history.sqlite` beside the record.
 
-Reader threads check and redact whole values before handing text to the writer. To continue a Claude Code log, the database keeps file identity and size, byte positions, times, counters, flags and hashes of identifiers and of the bytes at the checkpoint. These checkpoints contain no log text. A changed file identity, a cut or a failed checkpoint check makes the reader start over.
+- **It stays on this computer.** None of it goes to a hosted model, the record, usage reporting or the web app. When an agent [searches it](tools.md#past-sessions), its harness can send what it found to its own model, like everything else in that session.
+- **Known secrets are removed first**, by the same local checks as for decisions: known formats, random strings and the words in `remove.txt`. Names of people can remain. After you add a word, `grovememory redact-again` applies it to what is already there.
+- **It outlives the original logs.** Some agents delete theirs after a while. Entries here stay until you remove them.
+- **It covers every project and session** on this computer, connected or not, also from before the day you chose for decisions.
 
-The empty `record.sessions/history.gate` lock file gives an erase, limit or redaction command the next turn after the current write transaction. The service holds an exclusive lock on the empty `record.sessions/history.service` file so readers can tell when it stops. SQLite removes its rollback journal after commit. Read-only sessions can search while the service fills the store and after it stops. If a commit was interrupted, restart the service to recover the database before reading it. Deleting the history on uninstall removes both lock files too.
+### Remove history
 
-Removing history before a day also removes earlier session titles. For an untimed Claude Code title the service uses the surrounding events. For a Codex or Copilot title without a date it uses the file modification time. A log need not say which message supplied its title, so erasing a message clears the session’s current title. The tools show the first 12 characters of the session id until a newer title with different text appears. The store remembers the title’s order and a hash to prevent a replay from restoring it.
-
-Erasing a message by id also removes its history entry, including when this computer learns of the erasure from the server. An agent may have repeated the erased words later in the session. To remove the whole session, including those repetitions, use the first command below. Substitute your session id, project name or day.
-
-| Command | Effect on local history |
+| Command | What it removes |
 | --- | --- |
-| `grovememory erase --history session <id>` | Remove the session and ignore further entries for that id. This includes nested helpers linked to the session, even if an intermediate log was deleted after the service read it. |
-| `grovememory erase --history project <name>` | Remove the project's existing history. New work can still appear. |
-| `grovememory erase --history before YYYY-MM-DD` | Remove entries earlier than midnight at the start of the day in the configured time zone. |
-| `grovememory erase --history exclude <name>` | Remove the project and leave it out from then on. |
+| `grovememory erase --history session <id>` | A session with its helper agents, for good |
+| `grovememory erase --history project <name>` | A project's history so far. New work can still appear |
+| `grovememory erase --history exclude <name>` | A project's history, now and from then on |
+| `grovememory erase --history before YYYY-MM-DD` | Everything before that day in the configured time zone, also titles given before it |
 
-These commands leave the original logs and decision record alone. Use the repository name as in [session logs](logs.md). Erasing a session clears replies copied from it or its helpers into other sessions, including forks in Claude Code, Codex and Copilot. Removing or excluding a project also clears replies copied from it into messages in other projects. The store remembers removals across scans. Uninstall lists the retained store. `grovememory uninstall --delete-record` removes it, including its local exclusion rules.
+Each of these also clears replies that were copied into other sessions. Removed history isn't read in again. The original logs and your decisions stay as they are. Project names are those in [session logs](logs.md).
+
+Erasing a single message by its id removes its entry and the current title of its session, since the title may have been made from it. The session then goes by the start of its id until it gets a new title. An agent may have repeated the words later on. To be sure of those too, remove the whole session.
+
+`grovememory uninstall` keeps the history and tells you where it is. `grovememory uninstall --delete-record` removes it.
 
 ## Hosted processing
 

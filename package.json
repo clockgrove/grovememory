@@ -1,10 +1,10 @@
 {
   "name": "@clockgrove/grovememory",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publishConfig": {
     "access": "public"
   },
-  "description": "One memory of what you decided, for all your coding-agent sessions. Learns from what you type, keeps up when you change your mind and quotes your own words. Runs on your computer, with an optional web app on Cloudflare.",
+  "description": "One memory of what you said, did and decided, for all your coding agents. Finds anything from past Claude Code, Codex and Copilot sessions, and knows which decisions still hold. Runs on your computer.",
   "keywords": [
     "memory",
     "agent-memory",
