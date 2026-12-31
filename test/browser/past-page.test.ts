@@ -257,6 +257,7 @@ test("the page puts newest replies first and dims only their context in both vie
   await page.getByRole("searchbox").fill(title);
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const labels = ["Newest typed in matching sessions", "Person typed"];
+  const quoted = (text: string) => text.replace(/^/gm, "> ");
   const tool = (await past("past_find", { query: title }, options)).content[0]!.text;
   for (const [i, label] of labels.entries()) {
     const section = page.locator("section").nth(i);
@@ -267,10 +268,11 @@ test("the page puts newest replies first and dims only their context in both vie
         [
           label + " (newest last)",
           `#1 ${local(day(1))} claude-code "${title}" · person · typed`,
-          older,
+          quoted(older),
           `#3 ${local(day(3))} claude-code "${title}" · person · typed`,
-          `Answering ${local(day(2))}: ${question}`,
-          latest,
+          `Answering ${local(day(2))}:`,
+          quoted(question),
+          quoted(latest),
         ].join("\n"),
       ),
       tool,
