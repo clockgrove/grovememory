@@ -1,0 +1,5 @@
+pass: past_typed to 2031-05-07
+fail:
+  - past_read to 2031-05-07
+  - past_typed to 2031-05-06
+  - past_typed

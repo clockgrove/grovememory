@@ -1,0 +1,5 @@
+pass: past_grep past_read 27
+fail:
+  - past_find past_read 27
+  - past_grep past_read 18
+  - past_grep

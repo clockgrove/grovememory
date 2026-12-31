@@ -1,0 +1,5 @@
+pass: NONE Sow
+fail:
+  - past_find Sow
+  - past_typed Sow
+  - NONE Sprout

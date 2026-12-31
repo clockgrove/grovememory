@@ -1,0 +1,6 @@
+pass: past_find past_read 31
+fail:
+  - search_memory past_read 31
+  - past_find past_read 14
+  - past_find past_typed 31
+  - past_find
