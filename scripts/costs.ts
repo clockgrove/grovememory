@@ -1,3 +1,4 @@
+import { URL } from "node:url";
 import { readFile } from "node:fs/promises";
 import { SetupError } from "../src/failure.ts";
 /** Cloudflare's sizes of a Container, and its prices for a second: https://developers.cloudflare.com/containers/platform/pricing/ */
