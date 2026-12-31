@@ -1,4 +1,4 @@
-import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { Filter } from "./past-grep.ts";
 
 // FTS5 stores column token counts as SQLite varints. The averages record
@@ -19,8 +19,9 @@ function counts(bytes: Uint8Array) {
 // node:sqlite cannot call FTS5's xColumnSize or xColumnTotalSize. Check
 // the engine's encoding with zero and multi-byte counts before using the
 // shortcuts described in sqlite.org/fts5.html#the_fts_index_file_format.
-function hasSizes(db: DatabaseSync) {
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='words_docsize'").get()) return false;
+function knownEncoding() {
+  // FTS5 writes corpus totals at commit. Probe outside the history transaction.
+  using db = new DatabaseSync(":memory:");
   db.exec("CREATE VIRTUAL TABLE temp.probe USING fts5(a,b,c,d,tokenize='porter unicode61')");
   try {
     db.prepare("INSERT INTO probe VALUES (?, 'two words',NULL,'last'),('a',NULL,'b c',NULL)").run(
@@ -32,13 +33,14 @@ function hasSizes(db: DatabaseSync) {
       .get();
   } catch {
     return false;
-  } finally {
-    db.exec("DROP TABLE temp.probe");
   }
 }
 
 function sizes(db: DatabaseSync) {
-  if (!hasSizes(db)) {
+  if (
+    !knownEncoding() ||
+    !db.prepare("SELECT 1 FROM sqlite_schema WHERE name='words_docsize'").get()
+  ) {
     // Public interface for other layouts. Include documents with no postings.
     db.exec(`CREATE TEMP TABLE lengths(id INTEGER PRIMARY KEY, size INTEGER);
       INSERT INTO lengths SELECT doc,count(*) FROM postings GROUP BY doc`);

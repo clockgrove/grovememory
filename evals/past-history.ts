@@ -6,8 +6,6 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import { Worker, parentPort, workerData } from "node:worker_threads";
-import { historyFile, scanHistory } from "../src/history-store.ts";
-import { past } from "../src/past.ts";
 
 // node evals/past-history.ts 3000 40 runs grep while a separate
 // connection commits a one-row update every 40 ms.
@@ -26,6 +24,9 @@ if (parentPort) {
 } else await measure();
 
 async function measure() {
+  // Import the history reader only on the main thread. It listens on parentPort.
+  const { historyFile, scanHistory } = await import("../src/history-store.ts");
+  const { past } = await import("../src/past.ts");
   const root = await mkdtemp(join(tmpdir(), "past-history-"));
   try {
     const record = join(root, "record");
