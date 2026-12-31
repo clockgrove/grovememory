@@ -1,7 +1,7 @@
 /**
  * Keeps the record up to date by itself, until it is stopped:
  * `GROVEMEMORY_DIR=<folder> GROVEMEMORY_CONFIG_DIR=<folder> GROVEMEMORY_INDEX_DIR=<folder> node
- * src/feed.ts [--max-usd-a-day <dollars>] [--since <time> | --all] [--without-terminal]
+ * src/feed.ts [--max-usd-a-day <dollars>] [--since <time> | --all | --search-only] [--without-terminal]
  * [<folder of logs>...]`
  *
  * It decides only when the steps of `src/dream.ts` run. A log that grows has its new messages saved.
@@ -17,7 +17,8 @@ import { momentOf, timeZoneOf } from "./days.ts";
 import { above0 } from "./dream.ts";
 import { openFeed, type Options } from "./feed-run.ts";
 import { askGitHub } from "./github.ts";
-import { collectHistory } from "./history-worker.ts";
+import { liveLogs } from "./logs.ts";
+import { collectHistory, watchHistory } from "./history-worker.ts";
 import { isOff } from "./hook.ts";
 import { listen } from "./listen.ts";
 import { openModels } from "./models.ts";
@@ -183,6 +184,7 @@ if (import.meta.main) {
       "max-usd-a-day": { type: "string" },
       since: { type: "string" },
       all: { type: "boolean" },
+      "search-only": { type: "boolean" },
       "without-terminal": { type: "boolean" },
     },
   });
@@ -200,13 +202,16 @@ if (import.meta.main) {
     });
   }
   if (values.all && since) throw new Error("Choose either --all or --since.");
-  if (!values.all && !since && !(await openRecord().items()).length) {
+  const searchOnly = values["search-only"];
+  if (searchOnly && (values.all || since || mostUsd))
+    throw new Error("--search-only takes no start date or spending limit.");
+  if (!searchOnly && !values.all && !since && !(await openRecord().items()).length) {
     console.error(
       "The record is empty, so choose --since <time> or --all, or run grovememory setup.",
     );
     process.exit(1);
   }
-  const usage = openUsage("feeder");
+  const usage = searchOnly ? undefined : openUsage("feeder");
   const others = ["GROVEMEMORY_USAGE_DIR", "GROVEMEMORY_INDEX_DIR"]
     .filter((name) => process.env[name])
     .map((name) => folderIn(process.env, name));
@@ -222,22 +227,41 @@ if (import.meta.main) {
     for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, end);
   };
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, end);
-  await feed(
-    {
-      ...{ folders: positionals, settings, mostUsd, since, usage, nowCalled: askGitHub },
-      withoutTerminal: values["without-terminal"] ?? false,
-      openModels: (spent) => openModels(process.env, fetch, spent),
-      openRecord: (models) =>
-        openRecord(process.env, openRedactor(process.env, models), usage?.refused),
-      openSearch: () => openSearch(),
-      history: folder,
-      briefs: process.env.GROVEMEMORY_BRIEF_DIR,
-      server: openServer(settings),
-      hearRecord: (...heard) => new LocalFolder(folder).watch(...heard),
-      say: console.error,
-    },
-    stop.signal,
-  );
+  if (searchOnly) {
+    let first = true;
+    await watchHistory(
+      {
+        record: folder,
+        settings,
+        roots: liveLogs(positionals).roots,
+        withoutTerminal: values["without-terminal"] ?? false,
+      },
+      stop.signal,
+      (status) => {
+        if (status === "failed") console.error("Could not update session history. Will try again.");
+        else if (first) {
+          console.error("First session history scan complete.");
+          first = false;
+        }
+      },
+    );
+  } else
+    await feed(
+      {
+        ...{ folders: positionals, settings, mostUsd, since, usage, nowCalled: askGitHub },
+        withoutTerminal: values["without-terminal"] ?? false,
+        openModels: (spent) => openModels(process.env, fetch, spent),
+        openRecord: (models) =>
+          openRecord(process.env, openRedactor(process.env, models), usage?.refused),
+        openSearch: () => openSearch(),
+        history: folder,
+        briefs: process.env.GROVEMEMORY_BRIEF_DIR,
+        server: openServer(settings),
+        hearRecord: (...heard) => new LocalFolder(folder).watch(...heard),
+        say: console.error,
+      },
+      stop.signal,
+    );
   only.release();
   process.exit(); // a connection to a server that is gone would keep it here for a while
 }

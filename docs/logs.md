@@ -37,7 +37,7 @@ Messages typed while Copilot works can lack that ID. The reader keeps them when 
 
 ## Local session history
 
-The service scans Claude Code, Codex and Copilot CLI for [local session history](privacy.md#local-session-history) at low priority in a separate process. At startup it lists logs from all three harnesses together and reads the most recently changed first. Half the available logical cores, rounded down to between one and six readers, share the first fill. One writer commits batches so you can search recent sessions while older logs are still being read. The store reports how many logs remain and the time since which coverage is complete.
+The service scans Claude Code, Codex and Copilot CLI for [local session history](privacy.md#local-session-history) at low priority. With search only, the feeder runs the scan itself. With decisions on, it starts a separate process for the scan. At startup it lists logs from all three harnesses together and reads the most recently changed first. Half the available logical cores, rounded down to between one and six readers, share the first fill. One writer commits batches so you can search recent sessions while older logs are still being read. The store reports how many logs remain and the time since which coverage is complete.
 
 The service watches for new and growing logs, including helpers and compressed rollouts. These go ahead of older work. One reader stays on after the first fill. To catch missed changes and retry unreadable files, the service checks all logs again after 100 times the time spent listing and checking them, with a minimum wait of 30 seconds. Reading entries does not count toward that interval.
 

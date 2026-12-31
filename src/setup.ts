@@ -1,3 +1,4 @@
+import { feederSettings, searchOnlyMode, decisionsOff } from "./search-only.ts";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdir, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -162,7 +163,31 @@ async function history(ask: Ask, roots: string[]) {
   }
 }
 
-export async function setup(check: boolean, models = searchModels) {
+type Mode = "search" | "decisions";
+
+export async function setup(check: boolean, models = searchModels, mode?: Mode) {
+  const input = !check && process.stdin.isTTY && mode !== "search" ? questions() : undefined;
+  try {
+    if (input && !mode) {
+      while (!mode) {
+        const answer = await input.ask(
+          "Search only (search) or search with decisions (decisions)?",
+        );
+        if (answer === "search" || answer === "decisions") mode = answer;
+      }
+    }
+    return await install(check, models, mode, input);
+  } finally {
+    input?.close();
+  }
+}
+
+async function install(
+  check: boolean,
+  models: typeof searchModels,
+  mode?: Mode,
+  input?: ReturnType<typeof questions>,
+) {
   // Codex sets the variable outside its sandbox too, where the settings can be written.
   if (check && process.env.CODEX_SANDBOX_NETWORK_DISABLED && !(await writable(settings))) {
     console.error(
@@ -170,6 +195,14 @@ export async function setup(check: boolean, models = searchModels) {
     );
     return false;
   }
+  const config = join(settings, "feeder.json");
+  const previous = await feederSettings(settings);
+  const wasSearchOnly = searchOnlyMode(previous);
+  // Turning decisions on always asks for consent to the history and its cost.
+  const prior = wasSearchOnly ? undefined : previous;
+  let since = choice.pick({ since: true }).safeParse(prior).data?.since;
+  let limit = choice.pick({ limit: true }).safeParse(prior).data?.limit;
+  const searchOnly = check ? wasSearchOnly : mode === "search";
   let ok = true;
   let needsSetup = false;
   function report(name: string, works: boolean, fix = repair, problem = "is missing or invalid") {
@@ -193,7 +226,7 @@ export async function setup(check: boolean, models = searchModels) {
       env: { ...process.env, PATH: path, GH_NO_UPDATE_NOTIFIER: "1" },
     }).status === 0;
   const git = works("git", "--version");
-  const gh = works("gh", "--version");
+  const gh = !searchOnly && works("gh", "--version");
   const installed: Agent[] = [];
   for (const agent of agents) {
     const found = (await stat(agent.folder).catch(() => undefined))?.isDirectory();
@@ -208,8 +241,8 @@ export async function setup(check: boolean, models = searchModels) {
   const prerequisites: [string, boolean, string][] = [
     ["Node 26+", Number(process.versions.node.split(".")[0]) >= 26, "npm install --global node@26"],
     ["git", git, git ? "" : installHint("git", works)],
-    ["gh", gh, gh ? "" : installHint("gh", works)],
   ];
+  if (!searchOnly) prerequisites.push(["gh", gh, gh ? "" : installHint("gh", works)]);
   if (gh) prerequisites.push(["gh sign-in", works("gh", "auth", "status"), "gh auth login"]);
   const missingLogs = "Start Claude Code, Codex or GitHub Copilot CLI once to create session logs.";
   if (!check) {
@@ -221,9 +254,11 @@ export async function setup(check: boolean, models = searchModels) {
       );
     }
     if (!detected) console.log(missingLogs);
-    if (!process.stdin.isTTY)
-      console.log("GroveMemory setup needs a terminal. Open one to continue.");
-    if (blocked.length || !detected || !process.stdin.isTTY) {
+    if (!input && !searchOnly)
+      console.log(
+        "GroveMemory setup needs a terminal. Open one or run grovememory setup --search-only.",
+      );
+    if (blocked.length || !detected || (!input && !searchOnly)) {
       console.log("Complete the steps above, then run grovememory setup again.");
       return false;
     }
@@ -234,60 +269,53 @@ export async function setup(check: boolean, models = searchModels) {
       if (!isAbsolute(value)) throw new Error("Set " + name + " to an absolute path.");
     }
   }
-  const config = join(settings, "feeder.json");
-  const saved = await read(config);
-  let previous: unknown;
-  try {
-    previous = saved && JSON.parse(saved);
-  } catch {
-    previous = undefined;
-  }
-  let since = choice.pick({ since: true }).safeParse(previous).data?.since;
-  let limit = choice.pick({ limit: true }).safeParse(previous).data?.limit;
-  let keyStatus: string;
+
   let allowSession = false;
   if (!check) {
     await mkdir(join(homedir(), ".grovememory"), { recursive: true, mode: 0o700 });
     for (const { folder } of installed) await mkdir(folder, { recursive: true, mode: 0o700 });
-    const input = questions();
-    try {
+  }
+  if (searchOnly) {
+    console.log("Search only. " + decisionsOff);
+  } else {
+    let keyStatus: string;
+    if (input) {
       keyStatus = await key(input.ask);
       if (keyStatus === "ok" && (!since || !limit)) {
         if (!since) {
           since = await history(input.ask, roots);
-          await save(config, JSON.stringify({ since, limit }) + "\n");
+          if (!wasSearchOnly) await save(config, JSON.stringify({ since, limit }) + "\n");
         }
         while (!limit) {
           const answer = await input.ask("Most to spend in total per UTC day (USD)?");
           limit = choice.shape.limit.safeParse(Number(answer)).data;
           if (!limit) console.log("Enter a positive dollar amount.");
-          else await save(config, JSON.stringify({ since, limit }) + "\n");
+          else if (!wasSearchOnly) await save(config, JSON.stringify({ since, limit }) + "\n");
         }
       }
       if (keyStatus === "ok" && installed.includes(codex))
         allowSession = await offerRule((prompt) => input.ask(prompt, false, true));
-    } finally {
-      input.close();
+    } else keyStatus = await key();
+    if (keyStatus.endsWith("refused") && !check) {
+      console.log("Models key (0600) " + keyStatus + ".");
+      console.log("Run grovememory setup again with another key.");
+      return false;
     }
-  } else keyStatus = await key();
-  if (keyStatus.endsWith("refused") && !check) {
-    console.log("Models key (0600) " + keyStatus + ".");
-    console.log("Run grovememory setup again with another key.");
-    return false;
+    if (keyStatus.endsWith("unreachable")) {
+      console.log(
+        "Models key (0600) " + keyStatus + ". Check the connection and run " + repair + " again.",
+      );
+      if (!check) return false;
+      ok = false;
+    } else
+      report(
+        "Models key (0600)",
+        keyStatus === "ok",
+        repair,
+        keyStatus === "missing" ? "is missing" : "failed the check (" + keyStatus + ")",
+      );
+    if (keyStatus.endsWith("refused")) console.log("Run grovememory setup again with another key.");
   }
-  if (keyStatus.endsWith("unreachable")) {
-    console.log(
-      "Models key (0600) " + keyStatus + ". Check the connection and run " + repair + " again.",
-    );
-    if (!check) return false;
-    ok = false;
-  } else
-    report(
-      "Models key (0600)",
-      keyStatus === "ok",
-      repair,
-      keyStatus === "missing" ? "is missing" : "failed the check (" + keyStatus + ")",
-    );
   for (const agent of installed) {
     const present = !!(await stat(agent.folder).catch(() => undefined))?.isDirectory();
     report(agent.shortName + " logs", present);
@@ -304,38 +332,46 @@ export async function setup(check: boolean, models = searchModels) {
     console.log(missingLogs);
     ok = false;
   }
-  report("History", !!since, repair, "has no start time or import choice");
-  report(limit ? `Daily spending limit $${limit.toFixed(2)}` : "Daily spending limit", !!limit);
-  let judging: number | undefined;
-  try {
-    judging = judgingLimit(settings);
-  } catch {
-    console.log("Daily judging limit $0.00 (paused). Check judging-limit in the settings folder.");
+  if (!searchOnly) {
+    report("History", !!since, repair, "has no start time or import choice");
+    report(limit ? `Daily spending limit $${limit.toFixed(2)}` : "Daily spending limit", !!limit);
+    let judging: number | undefined;
+    try {
+      judging = judgingLimit(settings);
+    } catch {
+      console.log(
+        "Daily judging limit $0.00 (paused). Check judging-limit in the settings folder.",
+      );
+    }
+    const judgingPath = join(settings, "judging-limit");
+    if (judging !== undefined && !check && ok && (await read(judgingPath)) === undefined)
+      await save(judgingPath, judging.toFixed(2) + "\n");
+    if (judging !== undefined) report(`Daily judging limit $${judging.toFixed(2)}`, true);
   }
-  const judgingPath = join(settings, "judging-limit");
-  if (judging !== undefined && !check && ok && (await read(judgingPath)) === undefined)
-    await save(judgingPath, judging.toFixed(2) + "\n");
-  if (judging !== undefined) report(`Daily judging limit $${judging.toFixed(2)}`, true);
   const installLocal = !check && ok;
   function stop(action: string, error?: unknown) {
     if (error) console.log(error instanceof Error ? error.message : String(error));
     console.log(action + ", then run grovememory setup again.");
     return false;
   }
-  let ready;
-  const modelFix = "Check your connection and available disk space";
-  try {
-    ready = await models(false);
-    if (installLocal && !ready) {
-      console.log("Downloading the search models (about 260 MB).");
-      ready = await models(true);
+  if (!searchOnly) {
+    let ready;
+    const modelFix = "Check your connection and available disk space";
+    try {
+      ready = await models(false);
+      if (installLocal && !ready) {
+        console.log("Downloading the search models (about 260 MB).");
+        ready = await models(true);
+      }
+    } catch (error) {
+      if (!check) return stop(modelFix, error);
+      console.error((error as Error).message);
     }
-  } catch (error) {
-    if (!check) return stop(modelFix, error);
-    console.error((error as Error).message);
+    report("Search models", !!ready, repair, "are missing or invalid");
+    if (installLocal && !ready) return stop(modelFix);
   }
-  report("Search models", !!ready, repair, "are missing or invalid");
-  if (installLocal && !ready) return stop(modelFix);
+  if (installLocal && searchOnly && !wasSearchOnly)
+    await save(config, JSON.stringify({ searchOnly: true }) + "\n");
   let codexTrusts = true;
   let changed = false;
   for (const agent of installed) {
@@ -366,7 +402,11 @@ export async function setup(check: boolean, models = searchModels) {
       : "systemctl --user daemon-reload";
   const serviceFix = "Log in as your usual user and run " + command;
   try {
-    const expected = since && limit ? await expectedService(since, limit, roots) : undefined;
+    const expected = searchOnly
+      ? await expectedService(undefined, undefined, roots)
+      : since && limit
+        ? await expectedService(since, limit, roots)
+        : undefined;
     if (installLocal) await service("install", expected);
     serviceReady = await service("check", expected);
   } catch (error) {
@@ -377,13 +417,15 @@ export async function setup(check: boolean, models = searchModels) {
   report("Feeder service", serviceReady);
   if (installLocal && !serviceReady) return stop(serviceFix);
   if (needsSetup) console.log("Run grovememory setup to finish or repair the installation.");
-  console.log(
-    "Optional Cloudflare server - " +
-      (await monthlyCosts()) +
-      " Preview with grovememory deploy --owner EMAIL --dry-run.",
-  );
-  if (keyStatus.endsWith("refused")) console.log("Run grovememory setup again with another key.");
+  if (!searchOnly)
+    console.log(
+      "Optional Cloudflare server - " +
+        (await monthlyCosts()) +
+        " Preview with grovememory deploy --owner EMAIL --dry-run.",
+    );
+
   if (ok && !check) {
+    if (!searchOnly && wasSearchOnly) await save(config, JSON.stringify({ since, limit }) + "\n");
     for (const flag of uninstallFlags()) await rm(flag, { force: true });
   }
   if (ok)
@@ -397,9 +439,14 @@ export async function setup(check: boolean, models = searchModels) {
   return ok;
 }
 if (import.meta.main) {
-  const { values } = parseArgs({ options: { check: { type: "boolean" } } });
+  const { values } = parseArgs({
+    options: { check: { type: "boolean" }, "search-only": { type: "boolean" } },
+  });
   try {
-    if (!(await setup(!!values.check))) process.exitCode = 1;
+    if (values.check && values["search-only"])
+      throw new Error("Choose either --check or --search-only.");
+    if (!(await setup(!!values.check, searchModels, values["search-only"] ? "search" : undefined)))
+      process.exitCode = 1;
   } catch (error) {
     console.error((error as Error).message);
     process.exitCode = 1;

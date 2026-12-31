@@ -77,7 +77,7 @@ esac
     return out;
   }
   const cli = (args: string[], expected = 0) => run(["src/grovememory.ts", ...args], "", expected);
-  const setup = (input = "", expected = 0, check = false) =>
+  const setup = (input = "", expected = 0, check = false, interactive = false) =>
     run(
       [
         "--input-type=module",
@@ -93,7 +93,7 @@ esac
         ready=true;
       }
       return ready?"models":undefined;
-    })) process.exitCode=1;
+    }, ${interactive ? "undefined" : '"decisions"'})) process.exitCode=1;
   `,
       ],
       input,

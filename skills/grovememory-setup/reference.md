@@ -2,10 +2,10 @@
 
 ## Install
 
-1. Check: Node.js 26 or later, Git, `gh auth status` signed in, and session logs of Claude Code, Codex or GitHub Copilot CLI. If there are no logs, have the person start the agent once with `claude`, `codex` or `copilot`.
-2. Tell the person: it takes a few minutes and about 1.6 GB on disk, and needs a funded Vercel AI Gateway or OpenRouter key. It reads the agent logs of every project on the computer, sends what they type to hosted models after known secrets are taken out, and costs about $4.27 for every 1,000 messages. It adds hooks to their agents' settings and a background service.
+1. Check: Node.js 26 or later, Git and session logs of Claude Code, Codex or GitHub Copilot CLI. If there are no logs, have the person start the agent once with `claude`, `codex` or `copilot`.
+2. Offer free search only (`search`, or `grovememory setup --search-only` without a terminal). It installs hooks and a local history service without a model download, key, GitHub sign-in or spending questions. In a connected session use `past_find`. For search with decisions (`decisions`), also check `gh auth status` and explain that it takes a few minutes and about 1.6 GB on disk, and needs a funded Vercel AI Gateway or OpenRouter key. It reads the agent logs of every project on the computer, sends what they type to hosted models after known secrets are taken out, and costs about $4.27 for every 1,000 messages. It adds hooks to their agents' settings and a background service.
 3. Run `npm install -g @clockgrove/grovememory`. You can ignore npm's notice about install scripts that did not run. GroveMemory works without them.
-4. Have the person run `grovememory setup` in a terminal. In Codex setup, leave the optional session rule to the person.
+4. Have the person run `grovememory setup` in a terminal. To turn decisions on later, repeat setup and choose `decisions`. It keeps local history and prices the remaining logs as on first installation. In Codex setup, leave the optional session rule to the person.
 5. Have the person quit and reopen every agent that was open during setup, this one too. Until then its sessions hear nothing.
 6. Run `grovememory setup --check`. In Codex, run it outside the sandbox. Fix reported problems and check again. The optional Codex rule can stay absent.
 
@@ -19,7 +19,7 @@ Run `grovememory connect on` in the shell of the session that should hear the me
 
 - **Claude Code:** the person can type `! grovememory connect on` themselves.
 - **Codex:** the person must first review and trust the GroveMemory hooks.
-- **GitHub Copilot CLI:** the next prompt gets what holds.
+- **GitHub Copilot CLI:** with decisions on, the next prompt gets what holds.
 
 For another session, add its id from `/status`: `grovememory connect on <id>`. `grovememory connect` lists the connected ones. Disconnecting stops updates and tool access. It erases nothing.
 

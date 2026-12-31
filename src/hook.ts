@@ -11,14 +11,15 @@
  *
  * It runs for every event of every session, so all that is big is loaded only once it is needed.
  */
+import { isSearchOnly } from "./search-only.ts";
 import { afterTools, copilotEvents } from "./agents.ts";
 import { notMine } from "./not-mine.ts";
 import { bySaidAt } from "./order.ts";
 import { draftOf } from "./whole-file.ts";
 import "./network.ts";
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { existsSync, mkdirSync } from "node:fs";
+import { readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { text } from "node:stream/consumers";
@@ -673,6 +674,34 @@ const localRedactor = async () =>
 /** How long a session waits for what holds, when it is not ready and the record is read for it. */
 const LONGEST = 5_000;
 
+async function searchHelpDue(settings: string, input: HookInput) {
+  const { session_id, hook_event_name: event, copilot } = input;
+  const folder = join(settings, "looks");
+  const pending = join(folder, session_id + ".search-help");
+  const start = event === "SessionStart" || (copilot && event === "PreCompact");
+  if (!start && !copilot && event !== "UserPromptSubmit") return false;
+  if (!start && !existsSync(pending)) return false;
+  if (
+    (start && copilot) ||
+    (await isOff(settings)) ||
+    !(await switches(settings)).allows(session_id)
+  ) {
+    if (start) {
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      await writeFile(pending, "", { mode: 0o600 });
+    }
+    return false;
+  }
+  // A fresh start also clears any instructions owed from an earlier pause.
+  try {
+    await unlink(pending);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return start;
+    throw error;
+  }
+}
+
 function copilotInput(
   {
     sessionId,
@@ -716,6 +745,19 @@ if (import.meta.main) {
       options: { "without-terminal": { type: "boolean" } },
     });
     if (input.agent_id || !(await isConnected(settings, input, positionals))) process.exit();
+    if (await isSearchOnly(settings)) {
+      if (await searchHelpDue(settings, input)) {
+        const additionalContext = sessionHelp(settings, true);
+        console.log(
+          JSON.stringify(
+            event
+              ? { additionalContext }
+              : { hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext } },
+          ),
+        );
+      }
+      process.exit();
+    }
     /** Without what holds, a session still gets what is new. */
     const openHolding = async () => {
       if (!record) return undefined;

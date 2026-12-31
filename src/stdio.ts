@@ -5,6 +5,7 @@
  * GROVEMEMORY_PROJECT is the project whose view a call gets when it names none. With
  * GROVEMEMORY_USAGE_DIR set, what was given is counted, for the session the agent names.
  */
+import { isSearchOnly, decisionsOff } from "./search-only.ts";
 import { shellSession as session } from "./agents.ts";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { timeZoneOf } from "./days.ts";
@@ -53,6 +54,8 @@ export async function serveLocal(
     usage,
     session,
     isOn,
+    unavailable: async () =>
+      settings && (await isSearchOnly(settings)) ? decisionsOff : undefined,
     saveWords: passWords,
     savedProject: await openProjects(env),
   });

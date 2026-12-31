@@ -51,11 +51,11 @@ function enabled() {
     : run("systemctl", ["--user", "is-enabled", unit], false)?.trim() === "enabled" && linger();
 }
 
-function usable(path?: string) {
+function usable(path: string | undefined, searchOnly: boolean) {
   const dirs = path?.split(":");
   return (
     dirs?.every(isAbsolute) &&
-    ["git", "gh"].every((tool) =>
+    (searchOnly ? ["git"] : ["git", "gh"]).every((tool) =>
       dirs.some((dir) => {
         try {
           const file = join(dir, tool);
@@ -78,25 +78,31 @@ function withoutServer(line: string) {
   return keep.length ? [prefix + keep.join(" ")] : [];
 }
 
-export async function expectedService(since: string, limit: number, roots: string[]) {
+export async function expectedService(
+  since: string | undefined,
+  limit: number | undefined,
+  roots: string[],
+) {
   const local = (await read(join(settings, "local-only"))) !== undefined;
   return definition(since, limit, await read(path), local, roots);
 }
 
 export function definition(
-  since: string,
-  limit: number,
+  since: string | undefined,
+  limit: number | undefined,
   current = "",
   local = false,
   roots: string[] = [],
 ) {
+  const searchOnly = since === undefined;
+  if (searchOnly) local = true;
   const args = [
     process.execPath,
     cli,
     "feed",
-    ...(since === "all" ? ["--all"] : ["--since", since]),
-    "--max-usd-a-day",
-    String(limit),
+    ...(searchOnly
+      ? ["--search-only"]
+      : [...(since === "all" ? ["--all"] : ["--since", since]), "--max-usd-a-day", String(limit)]),
     ...roots,
   ];
   const plist =
@@ -109,7 +115,7 @@ export function definition(
     ...prior,
     ...environment,
     ...(server && { GROVEMEMORY_SERVER: server }),
-    PATH: usable(prior.PATH)
+    PATH: usable(prior.PATH, searchOnly)
       ? prior.PATH
       : process.env.PATH!.split(":").filter(isAbsolute).join(":"),
   };
@@ -161,7 +167,7 @@ export function definition(
       const old = pair.slice(key.length + 1).replaceAll("%%", "%");
       const wanted = env[key]!;
       delete env[key];
-      if (key === "PATH" && usable(old)) return line;
+      if (key === "PATH" && usable(old, searchOnly)) return line;
       if (old === wanted) return line;
       // Preserve a hand-written line containing multiple assignments. A later
       // assignment overrides just the variable managed by setup.

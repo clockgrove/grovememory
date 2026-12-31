@@ -2,13 +2,14 @@
 
 ## What you need
 
-- **macOS or Linux**, with [Node.js](https://nodejs.org/) 26 or later and npm. GroveMemory runs in the background through launchd or a systemd user service. On Linux, setup turns on lingering for your user, so that the service goes on after you log out. If it isn't allowed to, it prints the `sudo` command to run.
-- **[Git](https://git-scm.com/downloads) and the [GitHub CLI](https://cli.github.com/)**, signed in with `gh auth login`. GroveMemory uses it to see what was merged or closed.
+- **macOS or Linux**, with [Node.js](https://nodejs.org/) 26 or later and npm. GroveMemory runs in the background through launchd or a systemd user service. On Linux, setup turns on lingering for your user, so that the service goes on after you log out. If it isn't allowed to, it prints the `sudo` command to run. On minimal Debian or Ubuntu systems, install the library Node 26 needs with `sudo apt install libatomic1`.
+- **[Git](https://git-scm.com/downloads)**. For decisions, also install the **[GitHub CLI](https://cli.github.com/)**, signed in with `gh auth login`. GroveMemory uses it to see what was merged or closed.
 - **At least one agent:** [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/) or [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli). Start it once, so that it has a session log.
+
+## Additional requirements for decisions
+
 - **A model key** with credit for [Vercel AI Gateway](https://vercel.com/ai-gateway) or [OpenRouter](https://openrouter.ai/).
 - **About 1.6 GB on disk.** The search models are part of that and run on your computer.
-
-On minimal Debian or Ubuntu systems, Node 26 needs `libatomic1`: `sudo apt install libatomic1`.
 
 ## Install
 
@@ -19,7 +20,9 @@ grovememory setup
 
 It takes a few minutes. You can ignore npm's notice about install scripts that did not run. GroveMemory works without them.
 
-Setup asks for the following settings.
+Choose **search only** by typing `search`. For the same installation without a terminal run `grovememory setup --search-only`. It installs hooks and runs a service that indexes [past sessions](privacy.md#local-session-history) on this computer. The service makes no network requests. Search is free and needs no GitHub sign-in, model key, model download, start date or spending limit.
+
+To enable decisions now or later, run `grovememory setup` and type `decisions`. This keeps the local search store. Decisions start from the agent logs still on disk, so an entry you can find in local history may no longer be available for decisions. On first enabling decisions, setup asks for the following settings.
 
 1. **Your model key**, at a hidden prompt.
 2. **How far back to read.** Choose **now** to skip old messages. For older ones it shows the price first.
@@ -29,7 +32,9 @@ Then it downloads the search models (about 260 MB), adds its hooks to each agent
 
 Quit and reopen every agent that was open during setup. It picks up the hooks when it starts, and until then its sessions hear nothing.
 
-`grovememory setup --check` shows whether everything works. If Codex runs it, let it run outside the sandbox. Run `grovememory setup` again to repair it, or after you add an agent.
+Once connected, try `grovememory session past_find '{"query":"blue gate"}'` in the session with words from an earlier message. Results appear as the service reads the logs.
+
+`grovememory setup --check` checks the mode you installed. If Codex runs it, let it run outside the sandbox. Run `grovememory setup` again to repair it, or after you add an agent.
 
 ## Connect sessions
 
@@ -37,7 +42,7 @@ A session hears from the memory only after you connect it. `grovememory connect 
 
 - **Claude Code:** type `! grovememory connect on`.
 - **Codex:** review and trust the GroveMemory hooks first, then ask Codex to run the command.
-- **GitHub Copilot CLI:** ask Copilot to run the command. The next prompt gets what holds.
+- **GitHub Copilot CLI:** ask Copilot to run the command. With decisions on, the next prompt gets what holds.
 
 [Telling a running session](hook.md) says what a session hears and when.
 
