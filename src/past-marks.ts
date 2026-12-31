@@ -35,7 +35,7 @@ export function pastMarks(
   const sources = new Set(
     record.flatMap((item) => (item.kind === "decision" ? [item.message] : [])),
   );
-  if (!sources.size) return marks;
+  if (!record.length) return marks;
   const agents = new Set<string>();
   const aliases = new Map<string, string>();
   const rows = db

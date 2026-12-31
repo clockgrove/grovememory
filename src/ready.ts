@@ -16,6 +16,7 @@ import { type DecisionEntry, decisionIds, listedOnward } from "./answers.ts";
 import { shortIds } from "./ids.ts";
 import { agreed } from "./doubt.ts";
 import { kindOf } from "./failure.ts";
+import { pastInput } from "./past-input.ts";
 import { Id, type Item } from "./items.ts";
 import { isLive, isWhole, readingsOf } from "./readings.ts";
 import type { MemoryRecord } from "./record.ts";
@@ -109,26 +110,9 @@ function digest(data: string, stamps: Iterable<string | undefined>) {
   return hash.digest("hex");
 }
 
-function snapshot(record: MemoryRecord, items: Item[]) {
+function snapshot(record: MemoryRecord, items: Item[], input?: ReturnType<typeof pastInput>) {
   if (!items.length || record.skippedItems().length) return;
-  const data = JSON.stringify(
-    items
-      .filter((item) => item.kind !== "note" && item.kind !== "extract" && item.kind !== "spending")
-      .map((item) => {
-        if (item.kind !== "message") return item;
-        const { id, kind, saidAt, session, answering, answeringAt, receivedAt } = item;
-        return {
-          id,
-          kind,
-          saidAt,
-          session,
-          receivedAt,
-          text: "",
-          answering: answering && " ",
-          answeringAt,
-        };
-      }),
-  );
+  const data = JSON.stringify(input ?? pastInput(items));
   const sum = digest(
     data,
     items.values().map((item) => record.stampOf(item)),
@@ -172,9 +156,9 @@ export class Ready {
   }
 
   /** Search never needs write access, even for a missing or obsolete copy. */
-  async past(record: MemoryRecord): Promise<Item[]> {
+  async past(record: MemoryRecord): Promise<ReturnType<typeof pastInput>> {
     try {
-      using db = new DatabaseSync(this.#file, { readOnly: true });
+      using db = new DatabaseSync(this.#file, { readOnly: true, timeout: PATIENCE });
       if (current(db)) {
         const row = db.prepare("SELECT data, digest FROM past").get();
         if (
@@ -189,9 +173,10 @@ export class Ready {
       // A damaged database cannot establish which messages are safe.
     }
     const items = await record.items({ requireComplete: true, readOnly: true });
+    const input = pastInput(items);
     if (items.length) {
       try {
-        const copy = snapshot(record, items);
+        const copy = snapshot(record, items, input);
         if (copy) {
           this.#use((db) => {
             db.exec("BEGIN IMMEDIATE");
@@ -205,7 +190,7 @@ export class Ready {
         // A read-only record needs no repair to answer this call.
       }
     }
-    return items;
+    return input;
   }
 
   #open() {

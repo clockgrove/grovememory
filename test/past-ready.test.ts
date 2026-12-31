@@ -195,7 +195,21 @@ test("ready 6 read-only search with and without holding.db", async (t) => {
 test("ready 7 redo and erase remove the old text even from free pages", async (t) => {
   const { memory, add, db, env } = await setup(t);
   const elm = said("elm", 1, { text: "Use Elmwood." });
-  await add(memory, ...elm, ...said("oak", 2, { text: "Use Oakwood." }));
+  await add(
+    memory,
+    ...elm,
+    ...said("oak", 2, { text: "Use Oakwood." }),
+    tap("elm", "outdated", 3),
+    tap("oak", "outdated", 4),
+  );
+  {
+    using store = new DatabaseSync(db, { readOnly: true });
+    if (store.prepare("SELECT 1 FROM sqlite_schema WHERE name='past'").get()) {
+      const data = String(store.prepare("SELECT data FROM past").get()?.data);
+      assert.match(data, /Elmwood/);
+      assert.match(data, /Oakwood/);
+    }
+  }
   const changed = openRecord(env, testRedactor({ names: ["Elmwood"] }));
   await changed.redo([elm[0]!]);
   assert.equal((await readFile(db)).includes("Elmwood"), false);

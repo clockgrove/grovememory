@@ -20,7 +20,7 @@ redone/current             one random value changed by each replacement so other
 erased/<id>                that an item was erased, so that it doesn't come back; empty
 tmp/                       files being written; never read
 feeding                    held by the one feeder that may run; empty
-holding.db                 standing decisions for session starts and prompts, safe to delete
+holding.db                 standing decisions and past search inputs, safe to delete
 making                     held by the one process that makes holding.db for the hook; empty
 ```
 
@@ -31,6 +31,8 @@ A decision and its entry in a `reading` can carry `permission` with two booleans
 A reading and its decisions carry `lowStakes: true` only when the writer and an independent checker both explicitly say missing that decision would be easy and inexpensive to undo. An absent answer gives no permission to [hold it back](score.md#random-comparison).
 
 **`holding.db`** is made of the items alone. Whatever adds or changes an item through `openRecord` says so there before it writes, and makes it again afterwards, in the background and for at most half of its time. A decision run and a batch of script withdrawals each wait for their background updates to finish before returning. Until then the hook leaves out each decision that the new item may have ended, so it can lack the newest and never gives one that is over. When a process stops before it is done, or the file is missing, the next session's start has it made in a process of its own. The file keeps the times when a wait goes stale or a time limit expires. Hooks, the page and session tools see the change without a new message. In a copy of the record that was made while something was written, delete it. SQLite's `user_version` numbers the table layout. Raise it when the layout changes. A different layout or a change to the code that makes the file has it made again. Run one version of this code for all that write the record.
+
+The `past` table in `holding.db` keeps the sources of private permissions, session copies and the inputs for marking decisions that no longer hold. Search checks a digest of this data and the names and file metadata of the record items. This catches writes even if the writer stopped before updating the table. Search resolves the caller’s audience, agent messages, aliases and deadlines at lookup time. If the copy is missing, obsolete or damaged, search reads the complete record and tries to save a fresh copy. A read-only folder works too. If an item cannot be read, search reports a permission check error.
 
 Only files named for an item id in a day folder are read. Other files, including backups and conflict copies with extra suffixes, are counted in feeder health without their names. A damaged file or one whose id or day disagrees with its path is skipped. The feeder reports its id once per run in health, without its contents. It tries the file again on later scans. Redacting again counts each skipped item as a `SkippedItem` failure. Export and evaluation commands require a complete record and stop before writing documents or showing or scoring cases if an item was skipped.
 

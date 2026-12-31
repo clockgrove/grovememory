@@ -5,9 +5,7 @@ import { historyFile, historyProgress, historyRunning } from "./history-store.ts
 import { hash } from "./history-reader.ts";
 import { folderIn, openRecord } from "./open.ts";
 import { Ready } from "./ready.ts";
-import { permissionScope } from "./owner.ts";
 import { audience } from "./permissions.ts";
-import { idOf, readingsOf, stemOf } from "./readings.ts";
 import { find } from "./past-find.ts";
 import { snapshot } from "./past-moment.ts";
 import { grep, type Filter } from "./past-grep.ts";
@@ -41,38 +39,16 @@ async function historyContext(
   const record = await new Ready(folderIn(env)).past(openRecord(env)).catch(() => {
     throw new Error("Could not check permissions in the local record.");
   });
-  const { items } = readingsOf(record);
-  const line = audience(items, session);
-  const scope = permissionScope(items);
-  const own = new Set<string>();
-  const decisions = new Set<string>();
-  const hidden = new Set<string>();
-  for (const item of items) {
-    if (item.kind === "message" && item.saidAt <= (line.get(item.session) ?? "")) own.add(item.id);
-    if (item.kind === "decision") {
-      decisions.add(item.id);
-      const grant = scope(item).permission;
-      if (grant && (!grant.all || grant.sensitive || item.lasts === "once"))
-        hidden.add(item.message);
-    }
-  }
-  // A reading is durable before its individual decisions are written.
-  for (const item of items) {
-    if (
-      item.kind === "reading" &&
-      item.decisions.some((d, i) => d.permission && !decisions.has(idOf(stemOf(item), i)))
-    )
-      hidden.add(item.message);
-  }
+  const line = audience(record.copies, session);
   const alias = db.prepare("SELECT current FROM aliases WHERE legacy=?");
   const excluded = new Set<string>();
-  for (const id of hidden) {
-    if (own.has(id)) continue;
+  for (const { id, source } of record.hidden) {
+    if (source && source.saidAt <= (line.get(source.session) ?? "")) continue;
     excluded.add(id);
     const current = alias.get(id)?.current;
     if (current) excluded.add(String(current));
   }
-  return { hidden: excluded, marks: pastMarks(db, record, excluded, local) };
+  return { hidden: excluded, marks: pastMarks(db, record.marks, excluded, local) };
 }
 
 function clock(zone: string) {
