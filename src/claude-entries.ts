@@ -111,6 +111,7 @@ export async function visitClaude(
     title(session: string, title: string): void;
     mark(session: string): void;
     unattended(session: string): boolean;
+    skippedCall?(id: string): Promise<void>;
     entry(entry: Entry): Promise<void>;
     result(id: string, result: Result): Promise<void>;
   },
@@ -194,7 +195,16 @@ export async function visitClaude(
       if (text.trim())
         await sink.entry({ ...source, id, project: await project(), kind: "message", text });
     }
-    return { path, start: 0, from: 0, helper: !!helper, observe, historyStore: sink.historyStore };
+    const { skippedCall } = sink;
+    return {
+      path,
+      start: 0,
+      from: 0,
+      helper: !!helper,
+      observe,
+      historyStore: sink.historyStore,
+      skippedCall: skippedCall && ((id: string) => skippedCall(`claude-run-${id}`)),
+    };
   });
   const filters = { ...options, notMine: options.notMine ?? (await notMine()) };
   for await (const { message } of find(

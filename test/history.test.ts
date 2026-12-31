@@ -127,6 +127,32 @@ test("history switches cover statements, results, helpers and prompts", async (t
   await h.absent("hidden");
 });
 
+test("history discards late results of calls made while switched off", async (t) => {
+  const h = await setup(t);
+  const local = await switches(h.settings);
+  await local.apply([{ id: "kiln", revision: "a", on: false }], Date.parse(time(2)));
+  await local.apply([{ id: "kiln", revision: "b", on: true }], Date.parse(time(5)));
+  await writeFile(h.file, lines(agent(3, run("hidden")), user(6, [result("late-output")])));
+  await h.scan();
+  await h.absent("hidden", "late-output");
+
+  // Another log can supply the call after its result has been checkpointed.
+  await appendFile(h.file, lines(user(7, [{ ...result("early-output"), tool_use_id: "wheel" }])));
+  await h.scan();
+  assert.deepEqual(h.query("SELECT result FROM pending"), [["early-output"]]);
+  await writeFile(
+    join(h.project, "earlier.jsonl"),
+    lines(agent(4, { ...run("hidden"), id: "wheel" })),
+  );
+  await h.scan();
+  assert.deepEqual(h.query("SELECT id FROM removed ORDER BY id"), [
+    ["claude-run-oven"],
+    ["claude-run-wheel"],
+  ]);
+  assert.equal(await h.scan(), 0);
+  await h.absent("hidden", "late-output", "early-output");
+});
+
 test("history redacts labelled tool arguments", async (t) => {
   const h = await setup(t);
   const input = {

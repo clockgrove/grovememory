@@ -111,6 +111,7 @@ type Row = any;
 /** One log, or the part of it that was added after the byte `from`. */
 interface Part {
   /** Only history reads observe Claude rows, including those in a helper's own file. */
+  skippedCall?: (id: string) => Promise<void>;
   observe?: (row: Row, project: () => Promise<string | undefined>) => Promise<void>;
   helper?: boolean;
   /** SQLite owns identity and statement text for this scan. */
@@ -873,7 +874,7 @@ export async function* find(
     return typeof row.cwd === "string" ? projectAt(row.cwd) : undefined;
   };
 
-  for (const { path, from, start, observe, helper, historyStore } of parts) {
+  for (const { path, from, start, observe, skippedCall, helper, historyStore } of parts) {
     /** What the session said in this file, in order. */
     const said: { at: string; text: string; model?: string }[] = [];
     let beforeRun: number | undefined;
@@ -906,8 +907,12 @@ export async function* find(
             row.forkedFrom?.sessionId ?? row.sessionId,
             new Date(row.sentAtMs ?? row.timestamp).getTime(),
           )
-        )
+        ) {
+          if (skippedCall && row.type === "assistant" && Array.isArray(row.message?.content))
+            for (const block of row.message.content)
+              if (block?.type === "tool_use" && block.id) await skippedCall(block.id);
           continue;
+        }
         if (row.isCompactSummary) continue;
         await observe(row, async () => projectOf(row, row.forkedFrom?.sessionId ?? row.sessionId));
         if (helper) continue;

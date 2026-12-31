@@ -207,6 +207,11 @@ export async function scanHistory(
   const pending = db.prepare("SELECT * FROM pending WHERE id=?");
   const save = db.prepare("INSERT OR IGNORE INTO pending VALUES(?,?,?,?,?,?,?)");
   const discard = db.prepare("DELETE FROM pending WHERE id=?");
+  const markRemoved = db.prepare("INSERT OR IGNORE INTO removed VALUES(?)");
+  function suppressCall(id: string) {
+    discard.run(id);
+    markRemoved.run(id);
+  }
   function complete(
     id: string,
     at: string,
@@ -218,7 +223,7 @@ export async function scanHistory(
   ) {
     if (completion === "dialog" && answered) {
       db.prepare("DELETE FROM entries WHERE id=?").run(id);
-      db.prepare("INSERT OR IGNORE INTO removed VALUES(?)").run(id);
+      markRemoved.run(id);
     } else {
       finish.run(completion === "omit" ? "" : text, Date.parse(end) - Date.parse(at), failed, id);
     }
@@ -277,6 +282,11 @@ export async function scanHistory(
           unattended.add(session);
         },
         unattended: (session) => unattended.has(session),
+        async skippedCall(id) {
+          begin();
+          suppressCall(id);
+          await end();
+        },
         async entry(entry) {
           begin();
           const { id, at, session, project = "", helper = "" } = entry;
@@ -285,8 +295,7 @@ export async function scanHistory(
           const excluded = denied.get(s, p, at);
           if (entry.kind === "run" && excluded) {
             // A late result can fall after the cutoff even when its call cannot.
-            discard.run(id);
-            db.prepare("INSERT OR IGNORE INTO removed VALUES(?)").run(id);
+            suppressCall(id);
           } else if (
             !erased!.has(id) &&
             !present.get(id, id) &&
