@@ -7,7 +7,7 @@ import { isPast } from "./past-tools.ts";
 import { privateWrites } from "./storage.ts";
 import { Worker } from "node:worker_threads";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import type { PreparedPast } from "./ready.ts";
 
 const settings = process.env.GROVEMEMORY_CONFIG_DIR;
@@ -18,7 +18,8 @@ function prepare(record: string | undefined) {
   if (!record || !existsSync(join(record, "holding.db"))) return;
   privateWrites();
   return new Promise<PreparedPast | undefined>((resolve) => {
-    const worker = new Worker(join(import.meta.dirname, "prepare-past.ts"), { workerData: record });
+    const reader = "prepare-past" + extname(import.meta.filename);
+    const worker = new Worker(join(import.meta.dirname, reader), { workerData: record });
     worker.once("message", resolve);
     worker.once("error", () => resolve(undefined));
     worker.once("exit", () => resolve(undefined));
