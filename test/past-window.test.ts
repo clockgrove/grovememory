@@ -91,7 +91,7 @@ test("local session windows, exact continuation and shared passage budget", asyn
     entry,
   );
   const short = await call("past_typed", { session, from: at(100), to: at(101) });
-  assert.match(short, /Answering Apr 1, 5:39 AM:\n> \[…\]z+answer end\n> OK/);
+  assert.match(short, /Answering Apr 1, 5:39 AM:\n> \[…\]z+answer end\nTyped:\n> OK/);
 });
 
 test("grep and typed page through entries sharing a timestamp", async (t) => {
