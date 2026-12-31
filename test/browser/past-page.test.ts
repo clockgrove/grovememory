@@ -111,11 +111,7 @@ test("past-page searches, filters and reads marked private history on a phone wi
     { id: "claude-u0", session: "kiln", text: grant },
   );
   assert.ok(source && decision?.kind === "decision");
-  for (const { receivedAt: _, ...item } of [
-    source,
-    { ...decision, message: source.id },
-    ...said("green", 2, { text: "Use green.", ...does("replaces", "blue", "yes") }),
-  ])
+  for (const { receivedAt: _, ...item } of [source, { ...decision, message: source.id }])
     await memory.add(item);
   await memory.finishChanges();
   {
@@ -138,6 +134,14 @@ test("past-page searches, filters and reads marked private history on a phone wi
   const hits = page.locator(".hit");
   assert.equal(await hits.count(), 3);
   assert.ok((await hits.nth(0).innerText()).includes(grant));
+  assert.doesNotMatch(await hits.first().innerText(), /No longer holds/);
+  for (const { receivedAt: _, ...item } of said("green", 2, {
+    text: "Use green.",
+    ...does("replaces", "blue", "yes"),
+  }))
+    await memory.add(item);
+  await memory.finishChanges();
+  await search();
   assert.match(
     await hits.nth(0).innerText(),
     /No longer holds: "Use blue." Replaced .* by "Use green."/,

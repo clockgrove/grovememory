@@ -3,6 +3,7 @@ import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { timeZoneOf } from "./days.ts";
 import { historyFile, historyRunning } from "./history-store.ts";
 import { folderIn, openRecord } from "./open.ts";
+import { Ready } from "./ready.ts";
 import { find } from "./past-find.ts";
 import { pastMarks } from "./past-marks.ts";
 import { pastInputs } from "./past-tools.ts";
@@ -42,8 +43,8 @@ export async function ownerHistory(
 
   const zone = timeZoneOf(env);
   const local = clock(zone);
-  const items = await openRecord(env).items({ requireComplete: true, readOnly: true });
-  const marks = pastMarks(db, items, undefined, local);
+  const items = await new Ready(record).past(openRecord(env));
+  const marks = pastMarks(db, items.marks, undefined, local);
   type Row = Record<string, SQLOutputValue>;
   function entry(row: Row, text: string): OwnerEntry {
     return {
