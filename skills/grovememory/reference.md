@@ -40,6 +40,18 @@ grovememory session search_memory '{"query":"garden gate"}'
 
 `NOW` leads to the decision that holds. A result without it may have ended.
 
+## Past sessions
+
+```sh
+grovememory session past_find '{"query":"gate latch"}'
+grovememory session past_grep '{"pattern":"--finish","harness":"codex"}'
+grovememory session past_read '{"entry":42}'
+grovememory session past_read '{"at":"2031-04-01T17:00:00Z"}'
+grovememory session past_typed '{"session":"orchard","from":"2031-04-01","to":"2031-04-02"}'
+```
+
+Use the number after `#` as `entry`. With `at` alone, check running calls first, then follow their entry numbers for context. All four accept `harness` (`claude-code`, `codex` or `copilot`), `session` (title fragment or id prefix), `project`, `from` inclusive and `to` exclusive. Times without a zone are local.
+
 ## add_note
 
 ```sh
