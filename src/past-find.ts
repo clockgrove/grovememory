@@ -10,7 +10,6 @@ interface Context {
   privateTitles?: Pick<ReadonlySet<string>, "has">;
   marks: Pick<ReadonlyMap<string, readonly string[]>, "get">;
   local: (at: string) => string;
-  omit: () => void;
 }
 interface Parts {
   answer: string;
@@ -77,15 +76,12 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
       !typed && !run && !row.helper ? reply.get(row.rowid!, row.at!, row.rowid!) : undefined;
     let follow = "";
     let quotedFollow = "";
-    if (next) {
-      if (ctx.hidden.has(String(next.id))) ctx.omit();
-      else {
-        const heading = `Next typed #${next.rowid} ${ctx.local(String(next.at))}`;
-        const marks = ctx.marks.get(String(next.id)) ?? [];
-        const words = cut(String(next.body), 240);
-        quotedFollow = [heading, ...marks.map((mark) => "  " + mark), quote(words)].join("\n");
-        follow = [heading, ...marks.map((mark) => "  " + mark), words].join("\n");
-      }
+    if (next && !ctx.hidden.has(String(next.id))) {
+      const heading = `Next typed #${next.rowid} ${ctx.local(String(next.at))}`;
+      const marks = ctx.marks.get(String(next.id)) ?? [];
+      const words = cut(String(next.body), 240);
+      quotedFollow = [heading, ...marks.map((mark) => "  " + mark), quote(words)].join("\n");
+      follow = [heading, ...marks.map((mark) => "  " + mark), words].join("\n");
     }
     const answering = String(row.answering ?? "");
     const prefix = answering
@@ -180,7 +176,7 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
     const compare = (a: Row, b: Row) =>
       String(a.at).localeCompare(String(b.at)) || Number(a.rowid) - Number(b.rowid);
     // Identical full texts tie on rank. A lower-ranked entry can still show
-    // the same passage when only the omitted text differs.
+    // the same passage when only the text left out differs.
     // Inspect at most one extra page for those copies after the list fills.
     let remaining = limit;
     let oldestCut: Row | undefined;
@@ -190,10 +186,7 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
         if (compare(hit, oldestCut) <= 0) continue;
       }
       const row = get.get(hit.rowid!)!;
-      if (ctx.hidden.has(String(row.id))) {
-        ctx.omit();
-        continue;
-      }
+      if (ctx.hidden.has(String(row.id))) continue;
       const entry = passage(row, size);
       const key = JSON.stringify([entry.body, typed && ctx.marks.get(String(row.id))]);
       const previous = selected.get(key);

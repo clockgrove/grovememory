@@ -171,3 +171,17 @@ test("a distant label still protects a credential inside the retained end", asyn
     assert.match(result, /\[secret:[a-f0-9]{10}\] x{1900}/);
   }
 });
+
+test("a value that has its label in the middle is a credential at both ends too", async (t) => {
+  const fill = "a dry plank and a rope\n".repeat(200);
+  const text = `Ask about acorn7hazelnut.\n${fill}DB_PASSWORD=acorn7hazelnut\n${fill}Why is acorn7hazelnut refused?`;
+  for (const agent of ["claude-code", "codex", "copilot"] as const) {
+    const log = await logged(t, text, agent);
+    for (const result of [(await log.save()).text, await log.news()]) {
+      assert.doesNotMatch(result, /hazelnut/);
+      assert.match(result, /Ask about \[secret:[a-f0-9]{10}\]\./);
+      assert.match(result, /Why is \[secret:[a-f0-9]{10}\] refused\?/);
+      assert.doesNotMatch(result, /DB_PASSWORD/);
+    }
+  }
+});

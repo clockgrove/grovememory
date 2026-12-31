@@ -47,10 +47,6 @@ async function setup(t: TestContext, ...sessions: [string, Content[]][]) {
     hidden: new Set<string>(),
     marks: new Map<string, string[]>(),
     local: (at: string) => at.slice(11, 16),
-    omitted: false,
-    omit() {
-      this.omitted = true;
-    },
   };
   const search = (query: string, kind?: "typed" | "said" | "run") =>
     find(db, { query, kind }, { where: "1", values: [], timed: false }, ctx).map(
@@ -140,7 +136,6 @@ test("follow-up stops at the first typed message and at 30 entries", async (t) =
   assert.equal(search("outside", "said")[0]![0]!.body, "outside");
   ctx.hidden.add("claude-u32");
   assert.equal(search("inside", "said")[0]![0]!.body, "inside");
-  assert.equal(ctx.omitted, true);
 });
 
 test("the newest identical passage represents even a higher-ranked match", async (t) => {

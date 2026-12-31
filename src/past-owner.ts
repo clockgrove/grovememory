@@ -96,7 +96,6 @@ export async function ownerHistory(
     hidden: new Set(),
     marks,
     local,
-    omit() {},
   }).map(({ label, typed, rows }) => ({
     label: typed ? label + " (newest first)" : label,
     entries: (typed ? rows.toReversed() : rows).map((hit) => entry(hit.row, hit.parts)),

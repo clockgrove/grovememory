@@ -9,12 +9,7 @@ export function snapshot(
   { where, values }: Filter,
   hidden: Pick<ReadonlySet<string>, "has">,
 ) {
-  let omitted = false;
-  function visible(row: Row) {
-    if (!hidden.has(String(row.id))) return true;
-    omitted = true;
-    return false;
-  }
+  const visible = (row: Row) => !hidden.has(String(row.id));
 
   const finished =
     db.prepare(`SELECT rowid,id,at FROM entries WHERE ${where} AND at<=? AND rowid IN (
@@ -75,5 +70,5 @@ export function snapshot(
       next: showNext ? String(following.at) : undefined,
     };
   });
-  return { running, sessions, omitted, more: candidates.length > 8 };
+  return { running, sessions, more: candidates.length > 8 };
 }

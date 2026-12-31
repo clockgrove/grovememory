@@ -82,7 +82,8 @@ async function historyContext(
       LEFT JOIN audience a ON a.key=s.key
       CROSS JOIN items i ON i.s=s.n
       WHERE i.kind='typed' AND i.helper='' AND NOT i.automated
-      AND NOT (coalesce(f.marked,0) AND NOT coalesce(f.human,0))
+      -- One prompt of a script marks a whole Copilot session, also what is typed there.
+      AND NOT (s.harness='claude-code' AND coalesce(f.marked,0) AND NOT coalesce(f.human,0))
       AND i.at >= max((SELECT since FROM scope),coalesce(a.through,''))
       AND i.at>coalesce(a.through,'')
       ${watched ? "AND s.key IN watched" : ""}
@@ -102,14 +103,20 @@ async function historyContext(
   const first = db.prepare(
     "SELECT id FROM entries WHERE sessionKey=? AND kind='typed' AND helper='' ORDER BY at,rowid LIMIT 1",
   );
+  // A fork can carry the name of the session it came from.
+  const parents = new Map(
+    record.copies.map((copy) => ["s" + hash(copy.session), "s" + hash(copy.of)]),
+  );
   const titles = new Map<string, boolean>();
   const privateTitles = {
-    has(key: string) {
+    has(key: string): boolean {
       let isHidden = titles.get(key);
       if (isHidden === undefined) {
         const id = first.get(key)?.id;
         isHidden = id !== undefined && hidden.has(String(id));
         titles.set(key, isHidden);
+        const parent = parents.get(key);
+        if (!isHidden && parent) titles.set(key, (isHidden = privateTitles.has(parent)));
       }
       return isHidden;
     },
@@ -391,7 +398,6 @@ async function lookup(
       marks,
       local,
       privateTitles,
-      omit() {},
     })) {
       lines.push(section.typed ? section.label + " (newest last)" : section.label);
       if (!section.rows.length) lines.push("No entries.");

@@ -1,10 +1,11 @@
 import { createHook } from "node:async_hooks";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { historyFile, scanHistory } from "../src/history-store.ts";
+import { messagesIn } from "../src/logs.ts";
 import { openRecord } from "../src/open.ts";
 import { ownerHistory } from "../src/past-owner.ts";
 import type { PastName } from "../src/past-tools.ts";
@@ -48,13 +49,25 @@ async function store(
     join(logs, "pots/kiln.jsonl"),
     rows.map((row) => JSON.stringify(row) + "\n").join(""),
   );
-  await scanHistory({
-    roots: [logs],
-    ...(decisionsSince !== undefined && { decisionsSince }),
-    settings,
-    record: env.GROVEMEMORY_DIR,
-    projects: { kiln: "pots" },
-  });
+  const others = join(dirname(logs), "session-state");
+  const scan = () =>
+    scanHistory({
+      roots: [logs, others],
+      ...(decisionsSince !== undefined && { decisionsSince }),
+      settings,
+      record: env.GROVEMEMORY_DIR,
+      projects: { kiln: "pots", spout: "pots", reed: "leaves" },
+    });
+  async function log(path: string, ...rows: object[]) {
+    const file = join(
+      path === "reed" ? others : logs,
+      path === "reed" ? "reed/events.jsonl" : path,
+    );
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, rows.map((row) => JSON.stringify(row) + "\n").join(""));
+    await scan();
+  }
+  await scan();
   const memory = openRecord(env, testRedactor());
   async function call(name: PastName, input: object, caller = "fern") {
     const answer = await past(name, input, env, caller);
@@ -91,7 +104,7 @@ async function store(
     await memory.add(reading);
     await memory.finishChanges();
   }
-  return { env, config, call, privateMessage, read, memory, message };
+  return { env, config, call, privateMessage, read, memory, message, log, others };
 }
 
 test("past visibility 2 hidden words cannot affect matches, rank, times or offsets", async (t) => {
@@ -297,4 +310,53 @@ test("grep starts workers outside the read lock and reuses them after a commit",
   } finally {
     hook.disable();
   }
+});
+
+test("a fork does not show a private title of the session it came from", async (t) => {
+  const s = await store(t);
+  const row = (n: number, text: string, more = {}) => ({
+    ...{ uuid: "f" + n, timestamp: day(n), sessionId: "spout", type: "user" },
+    ...{ origin: { kind: "human" }, message: { content: text }, ...more },
+  });
+  await s.log(
+    "pots/spout.jsonl",
+    row(1, "cobalt permit", { uuid: "u0", forkedFrom: { sessionId: "kiln" } }),
+    { type: "custom-title", sessionId: "spout", customTitle: "cobalt permit" },
+    row(6, "glaze the spout"),
+  );
+  await s.memory.add({
+    ...{ ...late, kind: "copy", id: "branch", of: "kiln", session: "spout", until: day(5) },
+  });
+  await s.memory.add({
+    ...s.message,
+    id: "claude-f6",
+    session: "spout",
+    saidAt: day(6),
+    text: "x",
+  });
+  await s.read("claude-f6");
+  assert.match(await s.call("past_typed", {}), /glaze the spout/);
+  await s.privateMessage();
+  for (const [name, input] of calls)
+    assert.doesNotMatch(await s.call(name, input), /cobalt permit/, name);
+  assert.match(await s.call("past_typed", {}), /glaze the spout/);
+});
+test("a Copilot message waits for its reading in a session that a script used too", async (t) => {
+  const s = await store(t, "cobalt permit", "Wheel", day(0));
+  const event = (n: number, type: string, data: object) => ({
+    ...{ id: "e" + n, timestamp: day(n), type, data },
+  });
+  await s.log(
+    "reed",
+    event(1, "session.start", { sessionId: "reed" }),
+    event(2, "user.message", { delivery: "idle", content: "glaze every hour" }),
+    event(3, "user.message", { clientTurnId: "t", content: "glaze permit for reed" }),
+  );
+  for (const [name, input] of calls)
+    assert.doesNotMatch(await s.call(name, { ...input, harness: "copilot" }), /permit for/, name);
+  const [typed] = (await messagesIn([s.others])).filter(({ text }) => text.includes("permit"));
+  assert.ok(typed);
+  await s.memory.add(typed);
+  await s.read(typed.id);
+  assert.match(await s.call("past_typed", { harness: "copilot" }), /permit for reed/);
 });

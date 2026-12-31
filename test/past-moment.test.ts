@@ -87,12 +87,10 @@ test("moment looks up running calls and the latest visible entries by index", as
   );
   assert.equal(earlier.sessions[0]!.next, day(16));
   assert.equal(result.more, true);
-  assert.equal(result.omitted, false);
   const hidden = new Set([
     String(db.prepare("SELECT id FROM entries WHERE kind='typed'").get()!.id),
   ]);
   const early = snapshot(db, day(2), filter, hidden);
-  assert.equal(early.omitted, true);
   assert.deepEqual(
     early.sessions[0]!.rows.map((r) => r.at),
     [day(1)],
