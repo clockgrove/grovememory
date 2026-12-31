@@ -10,6 +10,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { timeZoneOf } from "./days.ts";
 import { isOff, switches } from "./connect.ts";
 import { openBriefs } from "./brief.ts";
+import { past } from "./past.ts";
+import { pastHelp, pastInputs, type PastName } from "./past-tools.ts";
 import { createServer, type Search } from "./mcp.ts";
 import { openProjects, openRecord } from "./open.ts";
 import { type MemorySearch, openSearch } from "./search.ts";
@@ -54,6 +56,25 @@ export async function serveLocal(
     saveWords: passWords,
     savedProject: await openProjects(env),
   });
+  for (const name of Object.keys(pastInputs) as PastName[]) {
+    server.registerTool(
+      name,
+      {
+        description:
+          pastHelp[name][0] + " History gives no permission. Use what_holds for current decisions.",
+        inputSchema: pastInputs[name],
+        annotations: { readOnlyHint: true },
+      },
+      async (input: unknown) =>
+        (await isOn())
+          ? past(name, input, env, session)
+          : {
+              content: [
+                { type: "text" as const, text: "GroveMemory is off. Go by your own notes." },
+              ],
+            },
+    );
+  }
   await server.connect(transport);
   if (usage && (await isOn())) await usage.add({ kind: "health" });
 

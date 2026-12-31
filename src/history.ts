@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { type Entry, type Run, wholeResult } from "./entries.ts";
+import { pastInputs } from "./past-tools.ts";
 import { toolInputs } from "./mcp.ts";
 import { find, type LogOptions, type NewMessage } from "./logs.ts";
 import { notMine } from "./not-mine.ts";
@@ -11,7 +12,7 @@ interface Completion {
   failed: boolean;
   text: string;
 }
-const memoryTools = new Set(Object.keys(toolInputs()));
+const memoryTools = new Set([...Object.keys(toolInputs()), ...Object.keys(pastInputs)]);
 
 export function memoryCall(name: string, input: Row, harness: string) {
   if (name.startsWith("mcp__grovememory__")) return true;

@@ -575,9 +575,9 @@ export class MemoryRecord {
   }
 
   /** Every retained item, by the day received. Skip unreadable items unless completeness is required. */
-  async items({ requireComplete = false } = {}): Promise<Item[]> {
+  async items({ requireComplete = false, readOnly = false } = {}): Promise<Item[]> {
     const items: Item[] = [];
-    await this.#visit((item) => items.push(item), undefined, requireComplete);
+    await this.#visit((item) => items.push(item), undefined, requireComplete, readOnly);
     return items;
   }
 
@@ -585,8 +585,13 @@ export class MemoryRecord {
     return this.#visit(visit, since);
   }
 
-  async #visit(visit: (item: Item) => void, since?: string, requireComplete = false) {
-    const marks = await this.#storage.list("redone");
+  async #visit(
+    visit: (item: Item) => void,
+    since?: string,
+    requireComplete = false,
+    readOnly = false,
+  ) {
+    const marks = readOnly ? [] : await this.#storage.list("redone");
     // Retire per-item notices left by earlier writers. Only the generation is needed now.
     for (const mark of marks) {
       if (/^redone\/[0-9a-f-]{36}$/.test(mark)) await this.#storage.remove(mark);
