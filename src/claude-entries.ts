@@ -25,8 +25,12 @@ export async function claudeEntries(folders: string[], options: Options = {}): P
   const typedIn = new Set<string>();
   const results = new Map<string, Result>();
   await visitClaude(files, options, {
-    title: (session, title) => titles.set(session, title),
-    mark: (session) => unattended.add(session),
+    title(session, title) {
+      titles.set(session, title);
+    },
+    mark(session) {
+      unattended.add(session);
+    },
     unattended: (session) => unattended.has(session),
     async entry(entry) {
       if (entry.kind === "typed") typedIn.add(entry.session);
@@ -58,8 +62,8 @@ export async function visitClaude(
   files: string[],
   options: Options & Pick<LogOptions, "allows">,
   sink: Sink & {
-    title(session: string, title: string): void;
-    mark(session: string): void;
+    title(session: string, title: string): void | Promise<void>;
+    mark(session: string): void | Promise<void>;
     unattended(session: string): boolean;
     skippedCall?(id: string): Promise<void>;
   },
@@ -73,7 +77,7 @@ export async function visitClaude(
       const session = row.forkedFrom?.sessionId ?? row.sessionId;
       if (!session) return;
       if (row.type === "custom-title" && typeof row.customTitle === "string") {
-        sink.title(session, row.customTitle.trim().toWellFormed());
+        await sink.title(session, row.customTitle.trim().toWellFormed());
         return;
       }
       // What a person types from their phone or the desktop app has the source "sdk" too.
@@ -82,7 +86,7 @@ export async function visitClaude(
         row.origin?.kind !== "human" &&
         (row.promptSource === "sdk" || row.isNonInteractiveSession || row.isNonInteractive)
       )
-        sink.mark(session);
+        await sink.mark(session);
       const queued = row.type === "attachment" && row.attachment?.type === "queued_command";
       const marks = queued ? row.attachment : row;
       const content = queued ? marks.prompt : row.message?.content;
@@ -137,6 +141,7 @@ export async function visitClaude(
         }
       }
       const origin = marks.origin?.kind;
+      if (sink.historyStore && origin === "human" && !helper) return;
       if (origin !== "peer" && !(helper || row.promptSource === "sdk" || sink.unattended(session)))
         return;
       if ((marks.isMeta && origin !== "peer") || origin === "task-notification") return;

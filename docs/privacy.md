@@ -6,7 +6,7 @@
 
 ## Local session history
 
-The service also keeps entries from Claude Code, Codex and Copilot CLI, including helper agents, in `record.sessions/history.sqlite` beside the record. This includes your messages, agent statements, commands, tool inputs and parts of tool results. It includes sessions before the start date for decisions. Entries **outlive the harness’s own logs**. The service checks known formats, random strings and `remove.txt` locally. Names can remain. This store stays on your computer and supplies no text to models, the record, usage reporting or sync.
+The service also keeps entries from Claude Code, Codex and Copilot CLI, including helper agents, in `record.sessions/history.sqlite` beside the record. This includes your messages, agent statements, commands, tool inputs and parts of tool results. Each entry identifies the harness and carries the session title when known. Messages you type include the reply or question you answered, its time and model when available. Removing history before a date also clears a copied reply if any part of it predates the cutoff. The same local checks, erasure and `grovememory redact-again` cover this text. It includes sessions before the start date for decisions. Entries **outlive the harness’s own logs**. The service checks known formats, random strings and `remove.txt` locally. Names can remain. This store stays on your computer and supplies no text to models, the record, usage reporting or sync.
 
 Erasing a message by id also removes its history entry, including when this computer learns of the erasure from the server. An agent may have repeated the erased words later in the session. To remove the whole session, including those repetitions, use the first command below. Substitute your session id, project name or day.
 
@@ -17,7 +17,7 @@ Erasing a message by id also removes its history entry, including when this comp
 | `grovememory erase --history before YYYY-MM-DD` | Remove entries earlier than midnight at the start of the day in the configured time zone. |
 | `grovememory erase --history exclude <name>` | Remove the project and leave it out from then on. |
 
-These commands leave the original logs and decision record alone. Use the repository name as in [session logs](logs.md). The store remembers removals across scans. Uninstall lists the retained store. `grovememory uninstall --delete-record` removes it, including its local exclusion rules.
+These commands leave the original logs and decision record alone. Use the repository name as in [session logs](logs.md). Erasing a session clears replies copied from it or its helpers into other sessions. Removing or excluding a project also clears replies copied from it into messages in other projects. The store remembers removals across scans. Uninstall lists the retained store. `grovememory uninstall --delete-record` removes it, including its local exclusion rules.
 
 ## Hosted processing
 

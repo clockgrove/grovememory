@@ -53,11 +53,11 @@ export async function switches(settings: string) {
   return {
     ids: () => history.keys(),
     applied: (id: string) => history.get(id)?.applied ?? "",
-    allows(id: string, at = Infinity) {
+    allows(id: string, at = Infinity, through = at) {
       const changes = history.get(id)?.changes;
       if (!changes) return true;
       const next = changes.findIndex((time) => time > at);
-      return (next < 0 ? changes.length : next) % 2 === 0;
+      return next < 0 ? changes.length % 2 === 0 : next % 2 === 0 && changes[next]! > through;
     },
     async apply(rows: { id: string; revision: string; on: boolean }[], now: number) {
       const next = new Map(history);
