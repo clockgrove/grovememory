@@ -61,7 +61,7 @@ function decision(id: string, text: string, more: Partial<Decision> = {}): Decis
 }
 const blue = decision("blue", "Use blue.");
 const green = said("green", 4, { text: "Use green.", ...does("replaces", "blue", "yes") });
-const mark = 'No longer holds: "Use blue." Replaced at 2031-04-04T04:00:00-05:00 by "Use green."';
+const mark = 'No longer holds: "Use blue." Replaced at Apr 4, 2031, 4:00 AM by "Use green."';
 const marks = (text: string) =>
   text.split("\n").filter((line) => line.startsWith("No longer holds:"));
 
@@ -84,25 +84,27 @@ test("marks 1 replacements, endings and deadlines in all four answers", async (t
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(day(8)) });
   for (const name of names)
     assert.deepEqual(marks(await call(name)).sort(), [
-      'No longer holds: "Add a coat." Ended at 2031-04-07T04:00:00-05:00.',
-      mark,
-      'No longer holds: "Use matte." Ended at 2031-04-05T04:00:00-05:00.',
-      'No longer holds: "Wait." Expired at 2031-04-06T12:00:00-05:00.',
+      'No longer holds: "Add a coat." Ended at Apr 7, 4:00 AM.',
+      mark.replace(", 2031", ""),
+      'No longer holds: "Use matte." Ended at Apr 5, 4:00 AM.',
+      'No longer holds: "Wait." Expired at Apr 6, 12:00 PM.',
     ]);
 });
 
 test("marks 2 only the changed sentence on its exact source", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2030-01-01") });
   const { add, call } = await setup(t);
   await add(message, blue, decision("matte", "Keep matte."), ...green);
   const text = await call();
   assert.deepEqual(marks(text), [mark]);
   assert.ok(
-    text.includes("2031-04-03T04:00:00-05:00 claude-code kiln · person · typed\n" + mark + "\n"),
+    text.includes("Apr 3, 2031, 4:00 AM claude-code kiln · person · typed\n" + mark + "\n"),
   );
   assert.doesNotMatch(text, /Keep matte/);
 });
 
 test("marks 3 the next lookup sees a replacement without a history write", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2030-01-01") });
   const { add, call, file } = await setup(t);
   await add(message, blue);
   const before = await readFile(file);
@@ -135,7 +137,7 @@ test("marks 4 private replacements give no details", async (t) => {
       'No longer holds: "Use blue."',
       'No longer holds: "Use matte."',
     ]);
-    assert.doesNotMatch(text, /grant|2031-04-0[45]/);
+    assert.doesNotMatch(text, /grant|Apr [45],/);
   }
   assert.ok(marks(await call("past_typed", "a")).includes('No longer holds: "Use blue."'));
 });
