@@ -78,7 +78,20 @@ test("old and erased titles disappear from disk and stay gone until renamed", as
   await writeFile(log, "\n" + first + second);
   await scan();
   assert.deepEqual(titles(), [null, null]);
-  await appendFile(log, rename(6, "Later"));
+  await appendFile(index, line({ id: "kiln", thread_name: "Earlier glaze", updated_at: at(6) }));
+  await appendFile(
+    log,
+    say(6, "Continue") +
+      line({ sessionId: id, type: "custom-title", customTitle: "Jasmine pattern" }),
+  );
   await scan();
-  assert.deepEqual(titles(), [null, "Later"]);
+  assert.deepEqual(titles(), [null, null, null]);
+  await appendFile(log, rename(7, "Jasmine pattern"));
+  await scan();
+  assert.deepEqual(titles(), [null, null, null]);
+  assert.equal((await readFile(file)).includes("Jasmine"), false);
+  assert.equal((await readFile(file)).includes("Earlier"), false);
+  await appendFile(log, rename(8, "Later"));
+  await scan();
+  assert.deepEqual(titles(), [null, "Later", "Later"]);
 });

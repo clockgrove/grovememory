@@ -117,7 +117,7 @@ export type Op =
   | { t: "skip"; id: string }
   | { t: "mark"; s: string; harness: string }
   | { t: "link"; child: string; parent: string }
-  | { t: "title"; s: string; harness: string; title: string; ord: string; undated?: boolean };
+  | { t: "title"; s: string; harness: string; title: string; ord: string };
 
 /** What the writer is asked before anything is redacted: 1 the entry's text, 2 the result's. */
 export interface Ask {
@@ -320,7 +320,6 @@ export function serve(port: MessagePort) {
           s: keyOf("s", session),
           harness,
           title: await clean(value),
-          undated: !Number.isFinite(at),
           ord: new Date(Number.isFinite(at) ? at : modified).toISOString(),
         });
       };

@@ -208,7 +208,7 @@ function sweep(db: DatabaseSync) {
 }
 
 // Keep one removal boundary per session even after its last entry goes away.
-// The digest identifies an undated name when only the file time changes.
+// Logs can repeat an unchanged name with a later event or file time.
 function retireTitle(db: DatabaseSync) {
   const save = db.prepare("INSERT OR REPLACE INTO limits(scope,until) VALUES(?,?)");
   const clear = db.prepare("UPDATE sessions SET title=NULL WHERE n=?");
@@ -632,8 +632,7 @@ class Writer {
       const retired = q.retired!.get("title/" + op.harness + "/" + op.s);
       if (retired) {
         const [last, digest] = JSON.parse(String(retired.until));
-        // An index rewrite can give an unchanged, undated title a newer file time.
-        if (ord <= last || (op.undated && hash(op.title) === digest)) return;
+        if (ord <= last || hash(op.title) === digest) return;
       }
       const session = q.titled!.get(op.s, op.harness);
       if (!session) q.wait!.run(op.s, op.harness, log.n);
