@@ -18,6 +18,7 @@ import { checkCodex, installRule, offerRule, trusted } from "./codex-rules.ts";
 import { agents, codex, type Agent } from "./agents.ts";
 import { environment, hook, read, save, settings, uninstallFlags } from "./installation.ts";
 import { writable } from "./sandbox.ts";
+import { packed, prepare, problem } from "./parts.ts";
 import { searchModels } from "./search.ts";
 import { expectedService, LingerError, service } from "./service.ts";
 
@@ -275,6 +276,19 @@ async function install(
     await mkdir(join(homedir(), ".grovememory"), { recursive: true, mode: 0o700 });
     for (const { folder } of installed) await mkdir(folder, { recursive: true, mode: 0o700 });
   }
+  let missing;
+  if (!searchOnly && packed) {
+    if (!check) await prepare("decisions");
+    else {
+      missing = await problem("decisions");
+      report(
+        "Decisions packages" + (missing ? " (" + missing + ")" : ""),
+        !missing,
+        repair,
+        "missing or wrong version",
+      );
+    }
+  }
   if (searchOnly) {
     console.log("Search only. " + decisionsOff);
   } else {
@@ -354,7 +368,7 @@ async function install(
     console.log(action + ", then run grovememory setup again.");
     return false;
   }
-  if (!searchOnly) {
+  if (!searchOnly && !missing) {
     let ready;
     const modelFix = "Check your connection and available disk space";
     try {
