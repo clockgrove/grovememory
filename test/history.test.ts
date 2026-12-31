@@ -127,6 +127,59 @@ test("history switches cover statements, results, helpers and prompts", async (t
   await h.absent("hidden");
 });
 
+test("history redacts labelled tool arguments", async (t) => {
+  const h = await setup(t);
+  const input = {
+    password: "tulipgarden9",
+    nested: [{ token: "rosebud42", api_key: "sunflower7", note: "visible" }],
+  };
+  await writeFile(h.file, lines(agent(1, { ...run(""), input })));
+  await h.scan();
+  await h.absent("tulipgarden9", "rosebud42", "sunflower7");
+  assert.match(String(h.bodies()[0]), /visible/);
+});
+
+test("history matches results across checkpoints", async (t) => {
+  const h = await setup(t);
+  await writeFile(h.file, lines(user(3, [result("ochre petal@example.org violet")])));
+  await h.scan();
+  await h.absent("petal");
+  await writeFile(join(h.settings, "remove.txt"), "violet\n");
+  h.cli(["redact-again", h.project]);
+  await h.absent("violet");
+  await writeFile(join(h.project, "earlier.jsonl"), lines(agent(2, run("mix"))));
+  assert.equal(await h.scan(), 1);
+  assert.deepEqual(
+    h.query(
+      "SELECT durationMs,failed FROM words JOIN entries ON entries.rowid=words.rowid WHERE words MATCH 'ochre'",
+    ),
+    [[86400000, 0]],
+  );
+  assert.equal(await h.scan(), 0);
+  await appendFile(h.file, lines(user(4, [{ ...result("cobalt"), tool_use_id: "unmatched" }])));
+  await h.scan();
+  h.cli(["erase", "--history", "session", "kiln"]);
+  await appendFile(h.file, lines(agent(1, run("mix"))));
+  await h.scan();
+  await h.absent("ochre", "cobalt");
+});
+
+test("history uses configured midnight", async (t) => {
+  const h = await setup(t);
+  Object.assign(h.env, { GROVEMEMORY_TIME_ZONE: "America/Los_Angeles" });
+  const rows = lines(
+    { ...user(1, "early"), timestamp: "2020-07-02T06:59:59.999Z" },
+    { ...user(2, "boundary"), timestamp: "2020-07-02T07:00:00.000Z" },
+  );
+  await writeFile(h.file, rows);
+  await h.scan();
+  h.cli(["erase", "--history", "before", "2020-07-02"]);
+  await appendFile(h.file, rows);
+  await h.scan();
+  assert.deepEqual(h.bodies(), ["boundary"]);
+  await h.absent("early");
+});
+
 test("history checks complete values before cuts and redacts again on disk", async (t) => {
   const h = await setup(t);
   const list = join(h.settings, "remove.txt");

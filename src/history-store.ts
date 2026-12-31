@@ -5,6 +5,7 @@ import { basename, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { keptResult, memoryCall, textOf, visitClaude } from "./claude-entries.ts";
 import { switches } from "./connect.ts";
+import { findFormats, type Found } from "./formats.ts";
 import { type LogOptions, scanLogs } from "./logs.ts";
 import { notMine } from "./not-mine.ts";
 import { openRecord, openRedactor } from "./open.ts";
@@ -19,6 +20,10 @@ const schema = `
 CREATE TABLE logs(path TEXT PRIMARY KEY, stamp TEXT);
 CREATE TABLE removed(id TEXT PRIMARY KEY);
 CREATE TABLE limits(scope TEXT PRIMARY KEY, until TEXT);
+CREATE TABLE pending(
+  id TEXT PRIMARY KEY, at TEXT, sessionKey TEXT, projectKey TEXT,
+  result TEXT, failed INTEGER, answered INTEGER
+);
 CREATE TABLE entries(
   id TEXT UNIQUE, at TEXT, session TEXT, project TEXT, helper TEXT,
   sessionKey TEXT, projectKey TEXT, kind TEXT, name TEXT, body TEXT, result TEXT,
@@ -72,9 +77,11 @@ export function forgetIds(record: string, ids: Iterable<string>) {
   db.exec("BEGIN IMMEDIATE");
   const mark = db.prepare("INSERT OR IGNORE INTO removed VALUES(?)");
   const drop = db.prepare("DELETE FROM entries WHERE id=?");
+  const discard = db.prepare("DELETE FROM pending WHERE id=?");
   for (const id of ids) {
     mark.run(id);
     drop.run(id);
+    discard.run(id);
   }
   db.exec("COMMIT");
 }
@@ -95,6 +102,8 @@ export function forgetHistory(
   const match = "(? OR at < ?) AND (?='all' OR sessionKey=? OR projectKey=?)";
   const args = [Number(what === "project"), until, key, key, key];
   db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM entries WHERE " + match).run(...args);
+  db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM pending WHERE " + match).run(...args);
+  db.prepare("DELETE FROM pending WHERE " + match).run(...args);
   const { changes } = db.prepare("DELETE FROM entries WHERE " + match).run(...args);
   db.exec("COMMIT");
   return changes;
@@ -122,17 +131,49 @@ export async function redactHistory(record: string, settings: string) {
     const safe = await clean(redactor, ...fields);
     if (safe.some((s, i) => s !== fields[i])) change.run(...safe, cursor);
   }
+  const pending = db.prepare(
+    "SELECT rowid,result FROM pending WHERE rowid>? ORDER BY rowid LIMIT 1",
+  );
+  const update = db.prepare("UPDATE pending SET result=? WHERE rowid=?");
+  cursor = 0;
+  for (let row = pending.get(cursor); row; row = pending.get(cursor)) {
+    cursor = Number(row.rowid);
+    const [safe] = await clean(redactor, String(row.result));
+    if (safe !== row.result) update.run(safe!, cursor);
+  }
   db.exec("COMMIT");
 }
 
 // Check keys and values before any escaping can split a private value.
-function* fields(input: unknown): Generator<string> {
+function inputFields(
+  input: unknown,
+  values: string[],
+  formats: Map<number, Found[]>,
+  label?: string,
+) {
   if (input && typeof input === "object") {
     for (const [key, value] of Object.entries(input)) {
-      if (!Array.isArray(input)) yield key;
-      yield* fields(value);
+      if (Array.isArray(input)) inputFields(value, values, formats);
+      else {
+        values.push(key);
+        inputFields(value, values, formats, key);
+      }
     }
-  } else if (input !== undefined) yield String(input);
+  } else if (input !== undefined) {
+    const text = String(input);
+    if (label) {
+      // Keep standalone checks (including bare digests). A secret identified
+      // by its label covers the argument even if it contains punctuation.
+      const prefix = label + ": ";
+      if (
+        findFormats(prefix + text.trimStart()).some(
+          (hit) => hit.type === "secret" && hit.start === prefix.length,
+        )
+      )
+        formats.set(values.length, [{ type: "secret", start: 0, end: text.length }]);
+    }
+    values.push(text);
+  }
 }
 
 export interface Scan extends Pick<LogOptions, "projects" | "withoutTerminal"> {
@@ -163,6 +204,25 @@ export async function scanHistory(
     "SELECT at,completion FROM entries WHERE id=? AND kind='run' AND durationMs IS NULL",
   );
   const finish = db.prepare("UPDATE entries SET result=?,durationMs=?,failed=? WHERE id=?");
+  const pending = db.prepare("SELECT * FROM pending WHERE id=?");
+  const save = db.prepare("INSERT OR IGNORE INTO pending VALUES(?,?,?,?,?,?,?)");
+  const discard = db.prepare("DELETE FROM pending WHERE id=?");
+  function complete(
+    id: string,
+    at: string,
+    completion: string,
+    end: string,
+    text: string,
+    failed: number,
+    answered: boolean,
+  ) {
+    if (completion === "dialog" && answered) {
+      db.prepare("DELETE FROM entries WHERE id=?").run(id);
+      db.prepare("INSERT OR IGNORE INTO removed VALUES(?)").run(id);
+    } else {
+      finish.run(completion === "omit" ? "" : text, Date.parse(end) - Date.parse(at), failed, id);
+    }
+  }
   let erased: Set<string> | undefined;
   const scripted = await notMine(settings);
   const switchStamp = async () =>
@@ -222,22 +282,26 @@ export async function scanHistory(
           const { id, at, session, project = "", helper = "" } = entry;
           const s = "s" + hash(session),
             p = "p" + hash(project);
-          if (
+          const excluded = denied.get(s, p, at);
+          if (entry.kind === "run" && excluded) {
+            // A late result can fall after the cutoff even when its call cannot.
+            discard.run(id);
+            db.prepare("INSERT OR IGNORE INTO removed VALUES(?)").run(id);
+          } else if (
             !erased!.has(id) &&
             !present.get(id, id) &&
-            !denied.get(s, p, at) &&
+            !excluded &&
             allows(session, Date.parse(at))
           ) {
             const run = entry.kind === "run" ? entry : undefined;
-            const values = entry.kind === "run" ? [...fields(entry.input)] : [entry.text];
-            const [sid, place, agent, name, ...body] = await clean(
-              redactor,
-              session,
-              project,
-              helper,
-              run?.name ?? "",
-              ...values,
-            );
+            const values = [session, project, helper, run?.name ?? ""];
+            const formats = new Map<number, Found[]>();
+            if (entry.kind === "run") inputFields(entry.input, values, formats);
+            else values.push(entry.text);
+            const [sid, place, agent, name, ...body] = await redactor.redact(values, {
+              readNames: false,
+              formats,
+            });
             const completion =
               run && memoryCall(run.name, run.input)
                 ? "omit"
@@ -257,26 +321,49 @@ export async function scanHistory(
               body.join("\n"),
               completion,
             );
+            const earlier = run && pending.get(id);
+            if (earlier) {
+              complete(
+                id,
+                at,
+                completion,
+                String(earlier.at),
+                String(earlier.result),
+                Number(earlier.failed),
+                Boolean(earlier.answered),
+              );
+              discard.run(id);
+            }
           }
           await end();
         },
         async result(id, result) {
           begin();
           const run = call.get(id);
-          if (run) {
-            if (run.completion === "dialog" && result.answered) {
-              db.prepare("DELETE FROM entries WHERE id=?").run(id);
-              db.prepare("INSERT OR IGNORE INTO removed VALUES(?)").run(id);
-            } else {
-              const [text = ""] =
-                run.completion === "omit" ? [] : await clean(redactor, textOf(result.content));
-              finish.run(
-                keptResult(text),
-                Date.parse(result.at) - Date.parse(String(run.at)),
-                Number(result.failed),
+          const s = "s" + hash(result.session);
+          const p = "p" + hash(result.project ?? "");
+          if (
+            run ||
+            (!erased!.has(id) &&
+              !present.get(id, id) &&
+              !denied.get(s, p, result.at) &&
+              !pending.get(id))
+          ) {
+            const [text = ""] =
+              run?.completion === "omit" ? [] : await clean(redactor, textOf(result.content));
+            const kept = keptResult(text);
+            if (run)
+              complete(
                 id,
+                String(run.at),
+                String(run.completion),
+                result.at,
+                kept,
+                Number(result.failed),
+                result.answered,
               );
-            }
+            else
+              save.run(id, result.at, s, p, kept, Number(result.failed), Number(result.answered));
           }
           await end();
         },

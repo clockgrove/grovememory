@@ -18,6 +18,8 @@ export function textOf(content: Row): string {
 }
 
 interface Result {
+  session: string;
+  project?: string | undefined;
   at: string;
   failed: boolean;
   content: Row;
@@ -174,6 +176,8 @@ export async function visitClaude(
         for (const block of content) {
           if (block?.type !== "tool_result" || !block.tool_use_id) continue;
           await sink.result(`claude-run-${block.tool_use_id}`, {
+            session,
+            project: sink.historyStore ? await project() : undefined,
             at,
             failed: block.is_error === true,
             content: block.content,

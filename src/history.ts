@@ -1,4 +1,5 @@
 import { lstat, rmdir, rm } from "node:fs/promises";
+import { momentOf, timeZoneOf } from "./days.ts";
 import { forgetHistory, historyFile, historyFolder } from "./history-store.ts";
 import { projectName } from "./items.ts";
 import { folderIn } from "./open.ts";
@@ -15,7 +16,7 @@ export function eraseHistory(args: string[]) {
       !date.toISOString().startsWith(given)
     )
       throw new Error("Give a day as YYYY-MM-DD.");
-    value = date.toISOString();
+    value = momentOf(given, timeZoneOf());
   } else if (scope === "project" || scope === "exclude") {
     value = projectName(given);
     if (!value) throw new Error("Give a project name.");
