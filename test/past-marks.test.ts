@@ -208,17 +208,19 @@ test("marks 1 session evidence keeps due work past the deadline", async (t) => {
 test("marks 5 session adoption of a leaning cannot displace it", async (t) => {
   const { add, call } = await setup(t);
   await add(
+    said("blue", 1, {}, { id: "claude-u1", session: "kiln", text: "blue glaze" })[0]!,
+    decision("blue", "Use blue.", { message: "claude-u1", saidAt: day(1) }),
     message,
-    decision("idea", "Perhaps green.", { lasts: "leaning" }),
+    decision("idea", "Perhaps green.", { lasts: "leaning", ...does("replaces", "blue") }),
     ...said("next", 4, {}, { answering: "I used green.", answeringAt: day(4) }),
     decision("idea-up", "Use green.", {
       message: "m-next",
       saidAt: day(4),
-      ...does("replaces", "idea"),
+      does: [...does("replaces", "idea").does, ...does("replaces", "blue", "yes").does],
     }),
     shown("idea", "next", "taken up"),
   );
-  assert.deepEqual(marks(await call()), []);
+  for (const name of names) assert.deepEqual(marks(await call(name)), [], name);
 });
 
 test("marks 1 later taps preserve the time of displacement", async (t) => {
