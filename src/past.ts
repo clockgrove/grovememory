@@ -4,6 +4,7 @@ import { momentOf, timeZoneOf } from "./days.ts";
 import { historyFile, historyProgress, historyRunning } from "./history-store.ts";
 import { hash } from "./history-reader.ts";
 import { folderIn, openRecord } from "./open.ts";
+import { Ready } from "./ready.ts";
 import { permissionScope } from "./owner.ts";
 import { audience } from "./permissions.ts";
 import { idOf, readingsOf, stemOf } from "./readings.ts";
@@ -37,11 +38,9 @@ async function historyContext(
   local: (at: string) => string,
   session?: string,
 ) {
-  const record = await openRecord(env)
-    .items({ requireComplete: true, readOnly: true })
-    .catch(() => {
-      throw new Error("Could not check permissions in the local record.");
-    });
+  const record = await new Ready(folderIn(env)).past(openRecord(env)).catch(() => {
+    throw new Error("Could not check permissions in the local record.");
+  });
   const { items } = readingsOf(record);
   const line = audience(items, session);
   const scope = permissionScope(items);

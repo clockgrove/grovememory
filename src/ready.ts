@@ -19,7 +19,7 @@ import { kindOf } from "./failure.ts";
 import type { Item } from "./items.ts";
 import { isLive, isWhole, readingsOf } from "./readings.ts";
 import type { MemoryRecord } from "./record.ts";
-import { privateWrites } from "./storage.ts";
+import { LocalFolder, privateWrites } from "./storage.ts";
 
 /** Every file of this code that one is made of: itself and what it imports, and what those do. */
 function filesFrom(path: string, found = new Map<string, string>()) {
@@ -37,8 +37,9 @@ const PRODUCER = (() => {
   return hash.digest().readUInt32BE() >>> 1 || 1; // SQLite takes 31 bits, and a new file has 0
 })();
 // Raise when the tables change, including changes to the meaning of stored values.
-const FORM = 1;
+const FORM = 2;
 const TABLES = `
+  CREATE TABLE past (data TEXT, digest TEXT);
   CREATE TABLE made (version TEXT, renamed TEXT);
   CREATE TABLE entry (place TEXT, since TEXT, until TEXT, kept TEXT);
   CREATE INDEX of_place ON entry (place);
@@ -97,6 +98,48 @@ const isAlive = (pid: number) => {
   }
 };
 
+// Bind the whole search input to the exact files read, including those that
+// contributed no search data. A new, replaced or unreadable item forces a strict read.
+function digest(data: string, stamps: Iterable<string | undefined>) {
+  const hash = createHash("sha256").update(data);
+  for (const stamp of stamps) {
+    if (!stamp) return undefined;
+    hash.update(stamp);
+  }
+  return hash.digest("hex");
+}
+
+function snapshot(record: MemoryRecord, items: Item[]) {
+  if (!items.length || record.skippedItems().length) return;
+  const data = JSON.stringify(
+    items
+      .filter((item) => item.kind !== "note" && item.kind !== "extract" && item.kind !== "spending")
+      .map((item) => {
+        if (item.kind !== "message") return item;
+        const { id, kind, saidAt, session, answering, answeringAt, receivedAt } = item;
+        return {
+          id,
+          kind,
+          saidAt,
+          session,
+          receivedAt,
+          text: "",
+          answering: answering && " ",
+          answeringAt,
+        };
+      }),
+  );
+  const sum = digest(
+    data,
+    items.values().map((item) => record.stampOf(item)),
+  );
+  return sum && { data, sum };
+}
+
+const current = (db: DatabaseSync) =>
+  db.prepare("PRAGMA user_version").get()?.user_version === FORM &&
+  db.prepare("PRAGMA application_id").get()?.application_id === PRODUCER;
+
 export class Ready {
   readonly #file: string;
   #isAsked = false;
@@ -106,19 +149,64 @@ export class Ready {
     this.#file = join(folder, "holding.db");
   }
 
+  async #matches(data: string, sum: string) {
+    const folder = new LocalFolder(dirname(this.#file));
+    const paths = await folder.list("items");
+    return (
+      digest(
+        data,
+        paths.values().map((path) => folder.stamp(path)),
+      ) === sum
+    );
+  }
+
+  /** Search never needs write access, even for a missing or obsolete copy. */
+  async past(record: MemoryRecord): Promise<Item[]> {
+    try {
+      using db = new DatabaseSync(this.#file, { readOnly: true });
+      if (current(db)) {
+        const row = db.prepare("SELECT data, digest FROM past").get();
+        if (
+          row &&
+          typeof row.data === "string" &&
+          typeof row.digest === "string" &&
+          (await this.#matches(row.data, row.digest))
+        )
+          return JSON.parse(row.data);
+      }
+    } catch {
+      // A damaged database cannot establish which messages are safe.
+    }
+    const items = await record.items({ requireComplete: true, readOnly: true });
+    if (items.length) {
+      try {
+        const copy = snapshot(record, items);
+        if (copy && (await this.#matches(copy.data, copy.sum))) {
+          this.#use((db) => {
+            db.exec("BEGIN IMMEDIATE");
+            if (db.prepare("SELECT 1 FROM pending").get()) return;
+            db.exec("DELETE FROM past");
+            db.prepare("INSERT INTO past VALUES (?,?)").run(copy.data, copy.sum);
+            db.exec("COMMIT");
+          });
+        }
+      } catch {
+        // A read-only record needs no repair to answer this call.
+      }
+    }
+    return items;
+  }
+
   #open() {
     privateWrites();
     const db = new DatabaseSync(this.#file, { timeout: PATIENCE });
     try {
-      const current = () =>
-        db.prepare("PRAGMA user_version").get()?.user_version === FORM &&
-        db.prepare("PRAGMA application_id").get()?.application_id === PRODUCER;
       // Without it, what is deleted here would stay in the file until something else took its place.
       db.exec("PRAGMA secure_delete = ON");
-      if (current()) return db;
+      if (current(db)) return db;
       db.exec("BEGIN IMMEDIATE");
-      if (!current()) {
-        for (const name of ["made", "entry", "message", "pending"])
+      if (!current(db)) {
+        for (const name of ["past", "made", "entry", "message", "pending"])
           db.exec(`DROP TABLE IF EXISTS ${name}`);
         db.exec(TABLES);
       }
@@ -166,6 +254,7 @@ export class Ready {
     let n: number | bigint | undefined;
     const add = () =>
       this.#tell((db) => {
+        if (again) db.exec("DELETE FROM past");
         const line = db.prepare("INSERT INTO pending (item, pid, touches) VALUES (?, ?, ?)");
         n = line.run(id, process.pid, JSON.stringify(touches)).lastInsertRowid;
       });
@@ -221,6 +310,7 @@ export class Ready {
       const erased = new Set(await record.erased());
       const items = await record.items();
       const made = madeOf(items, now());
+      const copy = snapshot(record, items);
       const there = new Set(items.map(({ id }) => id));
       const isDone = ({ item }: Pending) => there.has(item) || erased.has(item);
       const done = [...left, ...pending.filter(isDone)];
@@ -239,6 +329,9 @@ export class Ready {
         for (const [id, matters] of made.messages) put.run(id, Number(matters));
         const drop = db.prepare("DELETE FROM pending WHERE n = ?");
         for (const { n } of done) drop.run(n);
+        db.exec("DELETE FROM past");
+        if (copy && !db.prepare("SELECT 1 FROM pending").get())
+          db.prepare("INSERT INTO past VALUES (?,?)").run(copy.data, copy.sum);
         db.prepare("INSERT INTO made VALUES (?, ?)").run(crypto.randomUUID(), made.renamed);
         db.exec("COMMIT");
         return true;

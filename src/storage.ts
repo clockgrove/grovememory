@@ -26,6 +26,8 @@ export interface Storage {
   remove(path: string): Promise<void>;
   /** Undefined when there is no such file. */
   read(path: string): Promise<string | undefined>;
+  /** Identity of a local file for disposable copies. */
+  stamp?(path: string): string | undefined;
   /** The path of every file under a folder, sorted. */
   list(folder: string): Promise<string[]>;
 }
@@ -100,6 +102,12 @@ export class LocalFolder implements Storage {
     mkdirSync(drafts, { recursive: true, mode: 0o700 });
     const watcher = watch(drafts, changed).on("error", failed);
     return () => watcher.close();
+  }
+
+  stamp(path: string) {
+    const file = lstatSync(join(this.#root, path), { throwIfNoEntry: false });
+    if (file?.isFile()) return JSON.stringify([path, file.dev, file.ino, file.size, file.ctimeMs]);
+    return undefined;
   }
 
   async read(path: string) {

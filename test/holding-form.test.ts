@@ -22,19 +22,20 @@ test("holding.db tables match their numbered form", async (t) => {
     assert.deepEqual(
       { version: db.prepare("PRAGMA user_version").get()?.user_version, schema },
       {
-        version: 1,
+        version: 2,
         schema: [
           "CREATE TABLE entry (place TEXT, since TEXT, until TEXT, kept TEXT)",
           "CREATE TABLE made (version TEXT, renamed TEXT)",
           "CREATE TABLE message (id TEXT PRIMARY KEY, matters INTEGER) WITHOUT ROWID",
           "CREATE INDEX of_place ON entry (place)",
+          "CREATE TABLE past (data TEXT, digest TEXT)",
           "CREATE TABLE pending (n INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT, pid INTEGER, touches TEXT)",
         ],
       },
     );
     db.exec("PRAGMA user_version=0; DROP TABLE entry");
     assert.equal(ready.state(), "missing");
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 1);
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 2);
     assert.ok(db.prepare("SELECT * FROM entry"));
   } finally {
     db.close();
