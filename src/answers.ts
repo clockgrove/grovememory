@@ -116,7 +116,7 @@ interface MessageEntry extends Words {
   /** The project it was typed in. */
   typedIn?: string | undefined;
   answering?: string | undefined;
-  /** Set when `words` is only the opening. */
+  /** Set when `words` is shortened. */
   wholeMessageAt?: string | undefined;
   decisions: DecisionEntry[];
 }

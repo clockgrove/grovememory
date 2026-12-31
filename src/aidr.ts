@@ -90,7 +90,7 @@ function writer(items: readonly Item[], name?: string, timeZone?: string, line?:
     const context = [
       ...(message && whole !== undefined
         ? [
-            `${message.pointer !== undefined ? "Only the opening of the person's message" : whole === message.text ? "The person's whole message" : "The person's message"}:\n\n${marked(whole)}`,
+            `${message.pointer !== undefined ? "The person's message, shortened" : whole === message.text ? "The person's whole message" : "The person's message"}:\n\n${marked(whole)}`,
           ]
         : []),
       ...(message?.answering !== undefined && message.answering !== accepted

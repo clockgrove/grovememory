@@ -179,7 +179,7 @@ test("a message kept only in part is not called whole", () => {
     return read(aidrOf(items, "green")).sections.get("Context") ?? "";
   };
   assert.match(context({}), /whole(.*\n)+> green, and/);
-  assert.match(context({ pointer: "log 1" }), /opening(.*\n)+> green, and/);
+  assert.match(context({ pointer: "log 1" }), /shortened(.*\n)+> green, and/);
 });
 
 test("words that look like the format stay a quote", () => {

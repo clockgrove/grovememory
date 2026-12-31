@@ -226,7 +226,7 @@ export function toText(entry: Entry, how: Writing = PLAIN): string {
       block(`MESSAGE, said ${saidAt.slice(0, 10)}, in ${typedIn ?? "a project not known"}:`, words),
       ...(wholeMessageAt === undefined
         ? []
-        : [block("Only the opening. The whole message is at:", wholeMessageAt)]),
+        : [block("Shortened here. The whole message is at:", wholeMessageAt)]),
       ...decisions.flatMap((one) => [
         beside(`read from it, ${stateText(one)}`, one, how),
         ...endingText(one, how),
