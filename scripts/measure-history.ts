@@ -47,7 +47,9 @@ try {
     using db = new DatabaseSync(historyFile(record));
     const hash = createHash("sha256");
     let entries = 0;
-    for (const { rowid, ...row } of db.prepare("SELECT * FROM entries ORDER BY id").iterate()) {
+    for (const { rowid: _rowid, ...row } of db
+      .prepare("SELECT * FROM entries ORDER BY id")
+      .iterate()) {
       hash.update(JSON.stringify(row));
       entries++;
     }
