@@ -228,7 +228,9 @@ test("install the packed command and run the memory without a checkout", async (
   const decision = join(h.dir, "parts/decisions", VERSION);
   const pinned = join(decision, "dist/src/grovememory.js");
   const original = await readFile(h.unit, "utf8");
-  assert.ok(original.includes(pinned));
+  const servicePath = (path: string) =>
+    process.platform === "darwin" ? path : path.replaceAll("%", "%%");
+  assert.ok(original.includes(servicePath(pinned)), original);
   const modules = join(decision, "node_modules");
   assert.ok(!(await readdir(modules)).includes("wrangler"));
   assert.ok(
