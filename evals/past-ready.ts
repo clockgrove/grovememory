@@ -45,9 +45,9 @@ try {
   const cases = [0, Number(process.argv[2] ?? 5000)].map((pairs) => ({
     pairs,
     folder: pairs ? record : join(root, "empty"),
-    times: new Array<number>(),
-    lookup: new Array<number>(),
-    hook: new Array<number>(),
+    times: [] as number[],
+    lookup: [] as number[],
+    hook: [] as number[],
   }));
   for (const { pairs, folder } of cases) {
     await mkdir(folder, { recursive: true });
