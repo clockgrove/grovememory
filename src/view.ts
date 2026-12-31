@@ -69,6 +69,8 @@ export interface Standing {
   confirmedAt: string;
   /** The later decision that repeats, replaces or ends it, or that may, and what it does to it. */
   by?: Decision;
+  /** For a replacement, when the new decision was made or chosen again by a tap. */
+  replacedAt?: string;
   how?: Decision["does"][number]["how"];
   /** The earlier ones it took the place of, newest first. */
   before: Decision[];
@@ -224,7 +226,12 @@ function bySaying(
     if (!last || kept === last) return;
     // As when they say it again: it is chosen anew, and what had replaced it makes way.
     for (const other of since)
-      Object.assign(other, { state: "replaced", by: one.decision, how: "replaces" });
+      Object.assign(other, {
+        state: "replaced",
+        replacedAt: tap.saidAt,
+        by: one.decision,
+        how: "replaces",
+      });
     one.before = [last.decision, ...last.before].filter(({ id }) => id !== one.decision.id);
   };
 
@@ -316,7 +323,12 @@ function bySaying(
           (decision.permission.all !== older.decision.permission?.all ||
             decision.permission.sensitive !== older.decision.permission?.sensitive)
         ) {
-          Object.assign(older, { state: "replaced", by: decision, how: "replaces" });
+          Object.assign(older, {
+            state: "replaced",
+            replacedAt: decision.saidAt,
+            by: decision,
+            how: "replaces",
+          });
           continue;
         }
         if (!isRepeat(does)) continue;
@@ -351,7 +363,12 @@ function bySaying(
       } else if (older.state !== "once") {
         const takesOver = how !== "ends" && !isOnce;
         for (const one of over)
-          Object.assign(one, { state: takesOver ? "replaced" : "ended", by: decision, how });
+          Object.assign(one, {
+            state: takesOver ? "replaced" : "ended",
+            ...(takesOver && { replacedAt: decision.saidAt }),
+            by: decision,
+            how,
+          });
         if (takesOver) newer.before.unshift(older.decision, ...older.before);
         else (newer.affected ??= []).push(older.decision, ...older.before);
       }

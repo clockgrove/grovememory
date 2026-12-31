@@ -174,3 +174,66 @@ test("marks 6 all tools still return plain history without a record", async (t) 
     assert.deepEqual(marks(text), []);
   }
 });
+
+test("marks 4 private endings withhold dates", async (t) => {
+  const { add, call } = await setup(t);
+  await add(
+    message,
+    blue,
+    decision("wait", "Wait.", { lasts: "until", until: "dry" }),
+    ...said("grant", 4, {
+      lasts: "once",
+      permission: { all: false, sensitive: false },
+      does: [...does("replaces", "wait", "yes").does, ...does("ends", "blue", "yes").does],
+    }),
+  );
+  assert.deepEqual(marks(await call()).sort(), [
+    'No longer holds: "Use blue."',
+    'No longer holds: "Wait."',
+  ]);
+});
+
+test("marks 1 session evidence keeps due work past the deadline", async (t) => {
+  const { add, call } = await setup(t);
+  await add(
+    message,
+    decision("coat", "Add a coat when dry.", { lasts: "until", until: "dry", untilAt: day(5) }),
+    ...said("dry", 4, {}, { answering: "Dry now.", answeringAt: day(4) }),
+    shown("coat", "dry", "happened", "due"),
+  );
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(day(6)) });
+  assert.deepEqual(marks(await call()), []);
+});
+
+test("marks 5 session adoption of a leaning cannot displace it", async (t) => {
+  const { add, call } = await setup(t);
+  await add(
+    message,
+    decision("idea", "Perhaps green.", { lasts: "leaning" }),
+    ...said("next", 4, {}, { answering: "I used green.", answeringAt: day(4) }),
+    decision("idea-up", "Use green.", {
+      message: "m-next",
+      saidAt: day(4),
+      ...does("replaces", "idea"),
+    }),
+    shown("idea", "next", "taken up"),
+  );
+  assert.deepEqual(marks(await call()), []);
+});
+
+test("marks 1 later taps preserve the time of displacement", async (t) => {
+  const { add, call } = await setup(t);
+  await add(
+    ...said("old", 1, { text: "Use green." }),
+    message,
+    decision("blue", "Use blue.", does("replaces", "old", "yes")),
+    tap("old", "still true", 5),
+    tap("old", "still true", 7),
+  );
+  const expected = [
+    'No longer holds: "Use blue." Replaced at 2031-04-05T04:00:00-05:00 by "Use green."',
+  ];
+  assert.deepEqual(marks(await call()), expected);
+  await add(tap("old", "outdated", 9));
+  assert.deepEqual(marks(await call()), expected);
+});
