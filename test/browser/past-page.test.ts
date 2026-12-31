@@ -15,7 +15,7 @@ import { testRedactor } from "../helpers/redactor.ts";
 import { home } from "../helpers/setup.ts";
 
 async function fits(page: Page) {
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  assert.equal(await page.locator("html").evaluate((element) => element.scrollWidth), 390);
   assert.deepEqual(
     await page
       .locator("input,select,button,article,.passage")
