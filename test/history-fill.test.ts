@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { watchLogs } from "../src/watch.ts";
 import assert from "node:assert/strict";
-import { type ChildProcess, fork } from "node:child_process";
+import { type ChildProcess, execFileSync, fork } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, watch, writeFileSync } from "node:fs";
 import {
@@ -135,26 +135,28 @@ type Dump = ReturnType<typeof dump>;
  */
 function same(actual: Dump, expected: Dump, label: string) {
   const differences: string[] = [];
+  let count = 0;
+  function report(difference: string) {
+    count++;
+    if (differences.length < 8) differences.push(difference);
+  }
   for (const part of Object.keys(expected) as (keyof Dump)[]) {
-    const key = (row: Record<string, unknown>) => String(row.id ?? row.child ?? row.key);
+    const key = (row: Record<string, unknown>) =>
+      String(row.id ?? row.child ?? String(row.harness) + "/" + row.key);
     const want = new Map(expected[part].map((row) => [key(row), row]));
     const have = new Map(actual[part].map((row) => [key(row), row]));
     for (const [id, row] of want) {
       const other = have.get(id);
-      if (!other) differences.push(`${part} ${id}: missing`);
+      if (!other) report(`${part} ${id}: missing`);
       else
         for (const field of Object.keys(row))
-          if (row[field] !== other[field]) differences.push(`${part} ${id}: ${field} differs`);
+          if (row[field] !== other[field]) report(`${part} ${id}: ${field} differs`);
     }
-    for (const id of have.keys()) if (!want.has(id)) differences.push(`${part} ${id}: extra`);
+    for (const id of have.keys()) if (!want.has(id)) report(`${part} ${id}: extra`);
     if (expected[part].length !== actual[part].length)
-      differences.push(`${part}: ${actual[part].length} for ${expected[part].length}`);
+      report(`${part}: ${actual[part].length} for ${expected[part].length}`);
   }
-  assert.equal(
-    differences.length,
-    0,
-    `${label}: ${differences.length} differences, first ${differences.slice(0, 8).join("; ")}`,
-  );
+  assert.equal(count, 0, `${label}: ${count} differences, first ${differences.join("; ")}`);
 }
 const bodies = (record: string) => dump(record).entries.map((entry) => entry.body);
 async function absent(record: string, ...words: string[]) {
@@ -455,10 +457,27 @@ test("fill 6 a reader that can write nothing reads while the service runs and af
   await many(h, 60, 24);
   const scan = h.scan("record", { readers: 2 });
   const folder = historyFolder(scan.record);
-  const read = () => {
-    using db = new DatabaseSync(historyFile(scan.record), { readOnly: true, timeout: 5000 });
-    return Number(db.prepare("SELECT count(*) AS n FROM words WHERE words MATCH 'typed'").get()!.n);
-  };
+  const read = () =>
+    Number(
+      execFileSync(
+        process.execPath,
+        [
+          "--permission",
+          "--allow-fs-read=" + folder,
+          "--input-type=module",
+          "-e",
+          `
+      import { DatabaseSync } from "node:sqlite";
+      const path=process.argv[1];
+      if(process.permission.has("fs.write",path)) throw Error("writable");
+      using db = new DatabaseSync(path,{readOnly:true, timeout:5000});
+      console.log(db.prepare("SELECT count(*) AS n FROM words WHERE words MATCH 'typed'").get().n);
+    `,
+          historyFile(scan.record),
+        ],
+        { encoding: "utf8" },
+      ),
+    );
   const worker = service(t, scan);
   const finished = done(worker);
   await writing(scan.record, 0);
