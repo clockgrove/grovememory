@@ -66,7 +66,7 @@ test("moment looks up running calls and the latest visible entries by index", as
     assert.match(plans, new RegExp("SEARCH .* " + index + " "));
   assert.deepEqual(
     result.running.map((r) => String(r.body).split("\n").at(-1)),
-    ["mix", "sift", "weigh"],
+    ["mix"], // the others never got a result, and eight sessions wrote after theirs did
   );
   assert.deepEqual(
     result.sessions.map((s) => s.rows[0]!.session),
@@ -81,6 +81,10 @@ test("moment looks up running calls and the latest visible entries by index", as
     earlier.sessions[0]!.rows.map((r) => String(r.body).split("\n").at(-1)),
     ["stale", "waiting", "sift", "weigh"],
   );
+  assert.deepEqual(
+    earlier.running.map((r) => String(r.body).split("\n").at(-1)),
+    ["mix", "sift", "weigh"],
+  );
   assert.equal(earlier.sessions[0]!.next, day(16));
   assert.equal(result.more, true);
   assert.equal(result.omitted, false);
@@ -93,10 +97,7 @@ test("moment looks up running calls and the latest visible entries by index", as
     early.sessions[0]!.rows.map((r) => r.at),
     [day(1)],
   );
-  assert.deepEqual(
-    snapshot(db, day(15), filter, new Set()).running.map((r) => String(r.body).split("\n").at(-1)),
-    ["sift", "weigh"],
-  );
+  assert.deepEqual(snapshot(db, day(15), filter, new Set()).running, []);
   assert.deepEqual(snapshot(db, day(16), filter, new Set()).running, []);
 
   const answer = db.prepare("SELECT body FROM words WHERE words MATCH 'answering:released'");
