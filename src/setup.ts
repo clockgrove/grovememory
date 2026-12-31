@@ -18,7 +18,7 @@ import { checkCodex, installRule, offerRule, trusted } from "./codex-rules.ts";
 import { agents, codex, type Agent } from "./agents.ts";
 import { environment, hook, read, save, settings, uninstallFlags } from "./installation.ts";
 import { writable } from "./sandbox.ts";
-import { packed, prepare, problem } from "./parts.ts";
+import { packed, prepare, problem, usedDeployment } from "./parts.ts";
 import { searchModels } from "./search.ts";
 import { expectedService, LingerError, service } from "./service.ts";
 
@@ -276,7 +276,18 @@ async function install(
     await mkdir(join(homedir(), ".grovememory"), { recursive: true, mode: 0o700 });
     for (const { folder } of installed) await mkdir(folder, { recursive: true, mode: 0o700 });
   }
-  let missing;
+  if (check && packed && (await usedDeployment())) {
+    const bad = await problem("deploy");
+    if (bad) {
+      ok = false;
+      console.log(
+        "Deployment packages (" +
+          bad +
+          ") missing or wrong version. Run grovememory deploy --check.",
+      );
+    } else console.log("Deployment packages OK");
+  }
+  let missing: string | undefined;
   if (!searchOnly && packed) {
     if (!check) await prepare("decisions");
     else {

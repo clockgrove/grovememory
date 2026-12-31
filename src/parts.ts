@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { VERSION } from "./version.ts";
@@ -16,8 +16,26 @@ const description = {
   deploy: "Wrangler, Cloudflare, GroveIndex and their dependencies (about 1.3 GB on disk)",
 };
 
+export async function usedDeployment() {
+  const entries = await readdir(join(parts, "deploy")).catch((error) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  return entries.some((name) => !name.startsWith("."));
+}
+
 type Lock = {
-  packages: Record<string, { version: string; integrity: string; optional?: boolean }>;
+  packages: Record<
+    string,
+    {
+      version: string;
+      integrity: string;
+      optional?: boolean;
+      os?: string[];
+      cpu?: string[];
+      libc?: string[];
+    }
+  >;
 };
 const read = (file: string) => readFile(file, "utf8");
 
@@ -28,7 +46,9 @@ export async function problem(part: Part, folder = release(part)): Promise<strin
     const lock = await read(join(project(part), "package-lock.json"));
     if (
       lock !== (await read(join(folder, "package-lock.json"))) ||
-      !existsSync(join(folder, "dist/src/grovememory.js"))
+      !existsSync(join(folder, "dist/src/grovememory.js")) ||
+      (await read(join(folder, "dist/src/version.js"))) !==
+        (await read(join(dist, "src/version.js")))
     )
       return part;
     const { packages }: Lock = JSON.parse(lock);
@@ -36,7 +56,17 @@ export async function problem(part: Part, folder = release(part)): Promise<strin
     for (const [path, expected] of Object.entries(packages)) {
       if (!path) continue;
       const actual = installed.packages[path];
-      if (!actual && expected.optional) continue;
+      if (!actual && expected.optional) {
+        // npm can silently drop a native binary on a failed download.
+        if (!expected.os?.includes(process.platform) || !expected.cpu?.includes(process.arch))
+          continue;
+        if (expected.libc) {
+          const { header } = process.report.getReport() as {
+            header: { glibcVersionRuntime?: string };
+          };
+          if (!expected.libc.includes(header.glibcVersionRuntime ? "glibc" : "musl")) continue;
+        }
+      }
       current = path.slice("node_modules/".length);
       if (
         actual?.integrity !== expected.integrity ||
@@ -74,11 +104,18 @@ export async function prepare(part: Part) {
     const bad = await problem(part, stage);
     if (bad) throw new Error(bad + " is missing or has the wrong version");
     // Never touch a running release while npm is working. Only replace a damaged copy.
+    const backup = stage + "-damaged";
     if (existsSync(target)) {
       if (!(await problem(part))) return;
-      await rename(target, stage + "-damaged");
+      await rename(target, backup);
     }
-    await rename(stage, target);
+    try {
+      await rename(stage, target);
+    } catch (error) {
+      if (!existsSync(target) && existsSync(backup)) await rename(backup, target);
+      if (await problem(part)) throw error;
+    }
+    await rm(backup, { recursive: true, force: true });
   } catch (error) {
     const command = part === "decisions" ? "setup" : "deploy";
     throw new Error(

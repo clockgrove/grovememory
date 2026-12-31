@@ -238,6 +238,20 @@ test("install the packed command and run the memory without a checkout", async (
       file.includes("providers_cuda"),
     ),
   );
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import { ScriptedEmbedder } from "@clockgrove/groveindex";
+    import { openSearch } from "./dist/src/search.js";
+    const search = await openSearch(process.env,{embedder:new ScriptedEmbedder(64,{inputs:["text"]})});
+    await search.close();
+  `,
+    ],
+    { cwd: decision, env: online },
+  );
   const versionFile = join(installed, "dist/src/version.js");
   const saved = await readFile(versionFile, "utf8");
   await writeFile(versionFile, 'export const VERSION="next";');
@@ -355,6 +369,12 @@ test("install the packed command and run the memory without a checkout", async (
   assert.match(await readFile(join(out, "worker.js"), "utf8"), /GroveIndexServer/);
   assert.ok((await readdir(out)).some((file) => file.endsWith("marked.js")));
   assert.ok(!(await readdir(join(installed, "dist"))).includes(".wrangler"));
+  const deploy = join(home, "parts/deploy", VERSION);
+  assert.ok(!(await readdir(join(deploy, "dist"))).includes(".wrangler"));
+  await rm(join(deploy, "node_modules/wrangler/package.json"));
+  const damaged = spawnSync(bin, ["setup", "--check"], options);
+  assert.equal(damaged.status, 1);
+  assert.match(damaged.stdout, /Deployment packages .*wrangler.*deploy --check/);
   // Keep reading paused and the hosted redactor offline. The new message must wait for it.
   await writeFile(join(settings, "off"), "");
   const usage = join(root, "moved");

@@ -10,6 +10,7 @@
  * The page is never open to anyone else, in any order of the parts: the Worker refuses everyone until
  * it has all the settings of the sign-in, and it goes up with the hashes of the keys in one step.
  */
+import { costsOf, monthlyCosts } from "./costs.ts";
 import { writeWhole } from "../src/whole-file.ts";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm } from "node:fs/promises";
@@ -60,7 +61,6 @@ const INDEX_TOKEN = "index-token";
 /** Every file that is only of use with this server. */
 export const FILES = [...Object.keys(KEYS), INDEX_KEY, INDEX_TOKEN, "server"];
 
-import { costsOf, monthlyCosts } from "./costs.ts";
 export { costsOf, monthlyCosts };
 /** What the Worker checks by a key itself, so that Access lets it through. */
 export const PUBLIC_PATHS = ["/mcp", "/v1/*", "/healthz"];
