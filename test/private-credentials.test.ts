@@ -64,3 +64,34 @@ test("hex digests and commit hashes stay in ordinary text", async () => {
   ];
   assert.deepEqual(await testRedactor().redact(texts, { readNames: false }), texts);
 });
+
+test("a credential disappears whole in each way that code and commands write it", async () => {
+  for (const [before, value, after] of [
+    ['password := "', "s3cr3t-value", '"'],
+    ["'password' => '", "s3cr3t-value", "'"],
+    ['const password: string = "', "s3cr3t-value", '"'],
+    ['password: Optional[str] = "', "s3cr3t-value", '"'],
+    ['{"password":"', 'ab1\\"cdefgh', '"}'],
+    ["password = '", "it\\'s1secret", "'"],
+    ['"{\\"password\\":\\"', "s3cr3t-value", '\\"}"'],
+    ["db_password: '", "correct horse 9", "'"],
+    ["postgres://app:", "P@ssw0rd1", "@db.fern/x"],
+    ["open('http://app:", "hunter2", "@0.0.0.0').then(() => tell('me@fern'))"],
+    ["curl -u 'me:", "correct horse 9", "' url"],
+  ] as const) {
+    const [out] = await testRedactor().redact([before + value + after], { readNames: false });
+    assert.equal(out?.replace(/\[secret:[\da-f]{10}\]/, value), before + value + after);
+    assert.ok(!out.includes(value), out);
+  }
+});
+
+test("ordinary code about tokens and passwords stays", async () => {
+  const texts = [
+    "if (token.type === 'block-map') return",
+    "tokens.map(token => token.trim())",
+    "login(token: Token, password: string): void",
+    'tokens: "about 3 for each page"',
+    "Password: Required",
+  ];
+  assert.deepEqual(await testRedactor().redact(texts, { readNames: false }), texts);
+});

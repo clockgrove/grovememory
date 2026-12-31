@@ -63,6 +63,9 @@ const isPerson = (user: string) =>
 const NAMES_A_SECRET =
   "[\\w.-]*(?:secret|token|passw(?:or)?d|passphrase|passcode|(?<![a-z])(?:pass|pwd|pw)|credential|signature|(?:api|private|access|account|signing|encryption|auth)[_ -]?key)[\\w.-]*";
 
+// `=`, `:`, `:=` and `=` after the type of a text.
+const ASSIGNS = String.raw`:\s*(?:(?:const )?(?:string|str|&(?:'static )?str)|Optional\[str\])(?:\s*\|\s*(?:None|null|undefined))?\s*=|:=|=>|=(?!=)|:`;
+
 // Native Windows paths, those on another machine, and drives mounted by WSL or Git Bash.
 const PROFILE = String.raw`(?:[a-z]:[/\\]{1,2}|(?<![\w/])\/(?:mnt\/)?[a-z]\/|(?<![\w\\])\\{1,2}|(?<![\w\\])\\{2,4}[\w.-]+\\{1,2})users[/\\]{1,2}`;
 const COMPONENT = String.raw`(?:\\ |[^/\\:*?"\x60<>|\r\n])+?`;
@@ -109,8 +112,15 @@ const FORMATS: [Found["type"], RegExp, ((value: string, match: RegExpExecArray) 
   ["secret", /\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/g],
   // By the place it stands in
   ["secret", /:\/\/[^\s:@/]{0,64}:(?<value>[^\s@/]{3,})@/g, (value) => !isStandIn(value)],
+  // The last `@` before the path ends the password. Outside quotes, as more can follow a link.
+  ["secret", /:\/\/[^\s:@/]{0,64}:(?<value>[^\s/?#"'`<>]{3,})@/g, (value) => !isStandIn(value)],
   ["secret", /\b(?:Bearer|Basic)\s+(?<value>[\w.~+/=-]{16,})/g, (value) => /\d/.test(value)],
   ["secret", /\s(?:-u|--user)[\s=]+[^\s:]+:(?<value>[^\s'"]{4,})/g, (value) => !isStandIn(value)],
+  [
+    "secret",
+    /\s(?:-u|--user)[\s=]+(["'])[^\s:"']+:(?<value>(?:(?!\1)[^\r\n]){4,})\1/g,
+    (value) => !isStandIn(value),
+  ],
   [
     "secret",
     /\b(?:mysql\w*|sshpass)\b[^\n]*?\s-p(?<value>[^\s'"]{4,})/g,
@@ -119,11 +129,24 @@ const FORMATS: [Found["type"], RegExp, ((value: string, match: RegExpExecArray) 
   [
     "secret",
     new RegExp(
-      `(?<![\\w.-])(?<name>${NAMES_A_SECRET})["']?\\s*(?:=>|[:=]|\\s(?:is|to)\\s|\\s)\\s*(?<quote>["'\`]?)(?<value>[^\\s"'\`,;]{6,})`,
+      `(?<![\\w.-])(?<name>${NAMES_A_SECRET})\\\\*["']?\\s*(?:${ASSIGNS}|\\s(?:is|to)\\s|\\s)\\s*(?<quote>(?:\\\\*["'\`])?)(?<value>[^\\s"'\`,;]{6,}(?<!\\\\))`,
       "gi",
     ),
     isAssigned,
   ],
+  // Between quotes a value can hold escaped quotes, and one that people type can hold spaces.
+  ...['"', "'"].map((quote): (typeof FORMATS)[number] => [
+    "secret",
+    new RegExp(
+      `(?<![\\w.-])(?<name>${NAMES_A_SECRET})["']?\\s*(?:${ASSIGNS})\\s*(?<quote>${quote})(?<value>(?:[^${quote}\\\\\\r\\n]|\\\\.){6,})${quote}`,
+      "gi",
+    ),
+    (value, match) =>
+      isAssigned(value, match as RegExpExecArray) &&
+      (!/\s/.test(value) ||
+        (value.length <= 64 &&
+          /pass(?:word|phrase|code|wd)?$|pwd$/i.test(match.groups?.name ?? ""))),
+  ]),
   // Ways to reach or charge a person
   [
     "email",
