@@ -31,7 +31,7 @@
 
 ## How good it is
 
-- [Benchmark](benchmark.md): the public test, with every task
+- [Benchmarks](benchmark.md): the public tests, with every task
 - [Measuring](measuring.md): how right each part is
 - [Score](score.md): how much the memory helps you
 - [Usage](usage.md): the events it keeps about its own work

@@ -113,7 +113,11 @@ An agent can add a note, but it can't change a decision. What you allow in one s
 | A notes file that an agent keeps | 0.50 |
 | Search by meaning | 0.45 |
 
-GroveMemory used a sixth of the full conversation's text. It isn't first in every task: the full conversation is better at combining facts. [Every task and how it was run](docs/benchmark.md)
+GroveMemory used a sixth of the full conversation's text. It isn't first in every task: the full conversation is better at combining facts.
+
+Finding things in long chat histories is the easier part: on [LongMemEval](https://github.com/xiaowu0162/LongMemEval), Claude Sonnet 5.6 answered 96.6% of 500 questions with GroveMemory's search and 89.6% with a search by meaning.
+
+[Every task and how it was run](docs/benchmark.md)
 
 ## What to know first
 
