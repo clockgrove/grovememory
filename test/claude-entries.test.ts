@@ -202,7 +202,10 @@ test("helper and unattended prompts are messages and their work is marked", asyn
   );
   await log(
     "batch.jsonl",
-    ...[{ ...user(3, "Load"), promptSource: "sdk" }, assistant(4, call("a"))].map((r) => ({
+    ...[
+      { ...user(3, "Load"), origin: undefined, promptSource: "sdk" },
+      assistant(4, call("a")),
+    ].map((r) => ({
       ...r,
       sessionId: "batch",
     })),
@@ -221,7 +224,24 @@ test("helper and unattended prompts are messages and their work is marked", asyn
   }
   assert.deepEqual(
     (await messagesIn([folder])).map((m) => m.text),
-    ["Load"],
+    [],
+  );
+});
+
+test("a message typed from the phone stays typed, also in a session a script went on with", async () => {
+  await log(
+    "oven.jsonl",
+    { ...user(1, "Paint the gate"), promptSource: "sdk" },
+    assistant(2, text("Painted")),
+    { ...user(3, "Load"), origin: undefined, promptSource: "sdk" },
+  );
+  assert.deepEqual(
+    (await claudeEntries([folder])).map((e) => [e.kind, e.id, e.unattended]),
+    [
+      ["typed", "claude-u1", undefined],
+      ["said", "claude-said-u2-0", undefined],
+      ["message", "claude-u3", undefined],
+    ],
   );
 });
 
