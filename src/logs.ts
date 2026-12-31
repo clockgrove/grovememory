@@ -711,18 +711,30 @@ async function codexSource(reader: CodexLog, row: Row, context: Context) {
   return context({ sessionId: reader.session, cwd: reader.cwd, timestamp: row.timestamp });
 }
 
+type HistoryRead = Part["history"] & { placeOf: (from: string) => Place | undefined };
+
+function registerRepository(log: CodexLog, meta: Row, history: HistoryRead) {
+  const from = meta?.git?.repository_url;
+  if (!history.fallback || !log.session || typeof log.cwd !== "string" || typeof from !== "string")
+    return false;
+  const place = history.placeOf(from.trim());
+  if (!place) return false;
+  history.fallback.repositories.set(log.session, { cwd: log.cwd, place });
+  return true;
+}
+
 /** Replay only the shared prefix into the answer reader. Never yield its prompts. */
 async function inheritedReply(
   path: string,
   reader: CodexLog,
   allows?: LogOptions["allows"],
-  archives = false,
+  history?: HistoryRead,
   context?: Context,
 ) {
-  for await (const { path: parent, end } of rolloutHistory(path, reader, archives)) {
+  for await (const { path: parent, end } of rolloutHistory(path, reader, !!history)) {
     let original: CodexLog | undefined;
     let prompted = false;
-    for await (const part of lines(parent, 0, archives)) {
+    for await (const part of lines(parent, 0, !!history)) {
       if (part.end > end) break;
       let row: Row;
       try {
@@ -734,6 +746,7 @@ async function inheritedReply(
         const first = readerFor(row);
         if (!(first instanceof CodexLog)) return;
         original = first;
+        if (history) registerRepository(original, row.payload, history);
       } else if (row) {
         const source = context ? await codexSource(original, row, context) : {};
         if (original.row(row, 0, source ? allows : () => false, source?.projects)) prompted = true;
@@ -798,7 +811,7 @@ async function* rows(
   reached: (end: number) => void,
   allows?: LogOptions["allows"],
   helper = false,
-  history?: Part["history"] & { placeOf: (from: string) => Place | undefined },
+  history?: HistoryRead,
   context?: Context,
 ) {
   let reader = start ? await readerAt(path) : undefined;
@@ -865,14 +878,7 @@ async function* rows(
           const seen = new Set<string>();
           while (log.session && !seen.has(log.session)) {
             seen.add(log.session);
-            const from = meta?.git?.repository_url;
-            if (typeof log.cwd === "string" && typeof from === "string") {
-              const place = history.placeOf(from.trim());
-              if (place) {
-                history.fallback.repositories.set(log.session, { cwd: log.cwd, place });
-                break;
-              }
-            }
+            if (registerRepository(log, meta, history)) break;
             const parent = log.parentSession;
             if (!parent) break;
             history.fallback.parents.set(log.session, parent);
@@ -988,11 +994,9 @@ async function* rows(
 
     if (reader instanceof CodexLog) {
       if (firstPrompt && end > from && !row.reply && reader.history) {
-        row.reply = await inheritedReply(path, reader, allows, !!history, context).catch(
-          (error) => {
-            if (!unavailableFolder(error)) throw error;
-          },
-        );
+        row.reply = await inheritedReply(path, reader, allows, history, context).catch((error) => {
+          if (!unavailableFolder(error)) throw error;
+        });
       }
       firstPrompt = false;
       // Hold one prompt so a legacy event and its completed item can arrive

@@ -382,3 +382,36 @@ test("stored 6 keeps an untimed rename private after the switch comes back on", 
   await h.scan();
   assert.deepEqual(h.rows("title"), [["visible"], ["visible"]]);
 });
+
+test("stored 6 checks the repository of a Codex fork's missing parent checkout", async (t) => {
+  for (const excluded of [true, false]) {
+    const h = await setup(t);
+    const base =
+      cx(0, "session_meta", {
+        id: "loom",
+        source: "cli",
+        cwd: join(h.settings, "gone"),
+        git: { repository_url: "https://github.com/mill/linen.git" },
+      }) + answer(1, "Which yarn?");
+    await writeFile(h.b, zstdCompressSync(base));
+    const scan = () =>
+      scanHistory({ record: h.record, settings: h.settings, roots: [dirname(h.b)] });
+    await scan();
+    assert.deepEqual(h.rows("project,body"), [["linen", "Which yarn?"]]);
+    if (excluded) forgetHistory(h.record, "exclude", "linen");
+    await writeFile(
+      join(dirname(h.b), "rollout-spool.jsonl"),
+      cx(2, "session_meta", {
+        source: "cli",
+        id: "spool",
+        history_base: { thread_id: "loom", end_byte_offset: Buffer.byteLength(base) },
+      }) + prompt(3),
+    );
+    await scan();
+    if (!excluded) {
+      assert.deepEqual(h.rows("answering", "WHERE kind='typed'"), [["Which yarn?"]]);
+      forgetHistory(h.record, "project", "linen");
+    }
+    assert.deepEqual(h.rows("session,body,answering,answeringAt"), [["spool", "Yes", null, null]]);
+  }
+});
