@@ -1194,6 +1194,26 @@ export async function* find(
       if (places.length > LAST) places.shift();
     };
 
+    // Claude titles usually have no time. Keep only the last between timed rows
+    // and check both neighbours, including rows the switch itself will hide.
+    const previousTime = new Map<string, number>();
+    const pendingTitles = new Map<string, Row>();
+    async function flushTitle(session: string, next?: number) {
+      const row = pendingTitles.get(session);
+      if (!row || !observe) return;
+      pendingTitles.delete(session);
+      const project = await projectOf(row, session);
+      const previous = previousTime.get(session);
+      const times = [previous, next].filter((time) => time !== undefined);
+      if (!times.length) times.push(NaN);
+      for (const time of times) {
+        if (allows && !allows(session, time)) return;
+        const at = Number.isFinite(time) ? new Date(time).toISOString() : "";
+        if (acceptsContext && !acceptsContext(session, project, at)) return;
+      }
+      await observe(row, async () => project);
+    }
+
     prompts: for await (const { row, end, reader } of rows(
       path,
       start,
@@ -1228,8 +1248,18 @@ export async function* find(
       }
       if (observe && !reader) {
         const time = row.sentAtMs ?? row.timestamp;
+        const ms = new Date(time).getTime();
+        if (historyStore && owner) {
+          if (Number.isFinite(ms)) {
+            if (pendingTitles.has(owner)) await flushTitle(owner, ms);
+            previousTime.set(owner, ms);
+          } else if (row.type === "custom-title" && typeof row.customTitle === "string") {
+            if (!row.isCompactSummary) pendingTitles.set(owner, row);
+            continue;
+          }
+        }
         if (
-          (allows && !allows(owner, new Date(time).getTime())) ||
+          (allows && !allows(owner, ms)) ||
           (acceptsContext && owner && !acceptsContext(owner, await rowProject(), time))
         ) {
           if (skippedCall && row.type === "assistant" && Array.isArray(row.message?.content))
@@ -1500,6 +1530,7 @@ export async function* find(
       const found = await once(message, queued ? "mid-turn" : "typed", terminal, typed);
       if (found) yield found;
     }
+    for (const session of pendingTitles.keys()) await flushTitle(session);
   }
   // The feeder keeps this map across scans and removes addresses as they recover.
   if (!shared) for (const project of known.unanswered.values()) onGitHub?.(project, undefined);

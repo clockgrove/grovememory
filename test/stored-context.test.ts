@@ -27,6 +27,8 @@ const phone = (n: number) =>
     message: { content: "Yes" },
   });
 const title = (n: number, customTitle: string) => claude(n, "custom-title", { customTitle });
+const untimed = (customTitle: string) =>
+  line({ sessionId: "loom", type: "custom-title", customTitle });
 const cx = (n: number, type: string, payload: object) => line({ timestamp: at(n), type, payload });
 const meta = (id = "loom", source = "cli") =>
   cx(0, "session_meta", { id, source, timestamp: at(0) });
@@ -124,6 +126,17 @@ test("stored 2 refreshes titles independently of log checkpoints", async (t) => 
   ]);
 });
 
+test("stored 2 keeps untimed Claude titles after a removal cutoff", async (t) => {
+  const h = await setup(t);
+  forgetHistory(h.record, "before", at(0));
+  await h.write(untimed("Early") + said(1, "one") + phone(2), meta(), start);
+  await h.scan();
+  assert.deepEqual(h.rows("title").flat(), ["Early", "Early"]);
+  await appendFile(h.a, untimed("Late"));
+  await h.scan();
+  assert.deepEqual(h.rows("title").flat(), ["Late", "Late"]);
+});
+
 test("stored 3 revises unattended status across passes and retains helpers", async (t) => {
   const h = await setup(t);
   await h.write(
@@ -205,7 +218,14 @@ test("stored 6 excludes switched-off context and removed projects under every ha
   await local.apply([{ id: "loom", revision: "b", on: true }], Date.parse(at(4)));
   const write = () =>
     h.write(
-      said(1, "one") + said(2, "hidden") + title(3, "hidden") + phone(4),
+      said(1, "one") +
+        untimed("hidden before") +
+        said(2, "hidden") +
+        untimed("hidden between") +
+        title(3, "hidden") +
+        said(3, "hidden") +
+        untimed("hidden after") +
+        phone(4),
       meta() + answer(1, "two") + answer(2, "hidden") + prompt(4),
       start + reply(1, "three") + reply(2, "hidden") + user(4),
     );
