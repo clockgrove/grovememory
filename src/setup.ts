@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { createGateway } from "ai";
-import { monthlyCosts } from "../scripts/deploy.ts";
+import { monthlyCosts } from "../scripts/costs.ts";
 import { judgingLimit } from "./spending.ts";
 import { statusOf } from "./failure.ts";
 import { z } from "zod";
