@@ -204,6 +204,22 @@ test("the page puts newest replies first and dims only their context in both vie
       .map((row) => JSON.stringify(row) + "\n")
       .join(""),
   );
+  const short = "Should we keep the satin finish or the cobalt?";
+  await writeFile(
+    join(logs, "pots/tiles.jsonl"),
+    [short, "Keep the second."]
+      .map(
+        (text, i) =>
+          JSON.stringify({
+            ...rows[i + 1],
+            uuid: "tile" + i,
+            sessionId: "tiles",
+            timestamp: day(i + 4),
+            message: { content: i ? text : [{ type: "text", text }] },
+          }) + "\n",
+      )
+      .join(""),
+  );
   await scanHistory({ roots: [logs], settings, record, projects: { kiln: "pots" }, readers: 1 });
   const local = clock("UTC");
   const options = { ...env, GROVEMEMORY_TIME_ZONE: "UTC" };
@@ -300,4 +316,6 @@ test("the page puts newest replies first and dims only their context in both vie
   await page.getByRole("searchbox").fill("cobalt");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await visible(page, '.hit[value="3"] .answer', "cobalt");
+  await visible(page, '.hit:has-text("Keep the second.") .answer', short);
+  await visible(page, '.hit[value="3"] .answer', "The cobalt batch came out glossy.");
 });

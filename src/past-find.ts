@@ -120,16 +120,25 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
       };
     }
     const full = parts(Infinity);
-    // The page has just three lines. Start at the matched word there, while
-    // keeping the wider context for tool output and deduplication.
-    const preview =
-      answerHit < 0
-        ? full
-        : {
-            ...full,
-            answerMatched: true,
-            answer: prefix + (answerHit ? "[…]" : "") + cut(answering.slice(answerHit), 450),
-          };
+    // Near the end, let the page fill its three lines from the bottom.
+    // Elsewhere leave about a phone line before the match, limiting hard
+    // breaks so they cannot push it out of view.
+    let preview: Passage["parts"] = full;
+    if (
+      answerHit >= 0 &&
+      (answering.length - answerHit > 60 || answering.includes("\n", answerHit))
+    ) {
+      const before = answering.slice(Math.max(0, answerHit - 40), answerHit);
+      let start = answerHit - before.length;
+      if (start > 0 || before.indexOf("\n") !== before.lastIndexOf("\n")) {
+        start += before.includes("\n") ? before.lastIndexOf("\n") + 1 : before.search(/\s/) + 1;
+      }
+      preview = {
+        ...full,
+        answerMatched: true,
+        answer: prefix + (start ? "[…]" : "") + cut(answering.slice(start), 450),
+      };
+    }
     return { row, parts: preview, body: joined(full), render: (max: number) => joined(parts(max)) };
   }
 
