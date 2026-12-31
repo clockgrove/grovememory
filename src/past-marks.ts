@@ -5,7 +5,7 @@ import { deadlineOf, standings, type Standing } from "./view.ts";
 
 function change(
   one: Standing,
-  hidden: ReadonlySet<string> | undefined,
+  hidden: Pick<ReadonlySet<string>, "has"> | undefined,
   local: (at: string) => string,
 ) {
   const { state, by, correction, shown } = one;
@@ -37,7 +37,7 @@ function change(
 export function pastMarks(
   db: DatabaseSync,
   record: readonly Item[],
-  hidden: ReadonlySet<string> | undefined,
+  hidden: Pick<ReadonlySet<string>, "has"> | undefined,
   local: (at: string) => string,
 ) {
   const marks = new Map<string, string[]>();

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { scanHistory } from "../src/history-store.ts";
+import { DatabaseSync } from "node:sqlite";
+import { historyFile, scanHistory } from "../src/history-store.ts";
 import { openRecord } from "../src/open.ts";
 import { ownerHistory } from "../src/past-owner.ts";
 import type { PastName } from "../src/past-tools.ts";
@@ -19,7 +20,12 @@ const calls = [
   ["past_grep", { pattern: "glaze" }],
 ] as const;
 
-async function store(t: TestContext, words = "cobalt permit", title = words) {
+async function store(
+  t: TestContext,
+  words = "cobalt permit",
+  title = words,
+  decisionsSince?: string | false,
+) {
   const { env, logs, settings, config } = await home(t);
   await mkdir(settings, { recursive: true });
   await mkdir(join(logs, "pots"));
@@ -43,6 +49,7 @@ async function store(t: TestContext, words = "cobalt permit", title = words) {
   );
   await scanHistory({
     roots: [logs],
+    ...(decisionsSince !== undefined && { decisionsSince }),
     settings,
     record: env.GROVEMEMORY_DIR,
     projects: { kiln: "pots" },
@@ -200,4 +207,46 @@ test("past visibility 1 tool lookalikes are quoted line by line", async (t) => {
     }
     if (name === "past_find") assert.match(text, /Next typed #\d+ .*\n> glaze/);
   }
+});
+
+test("manual feeder protects a new session before its first record write", async (t) => {
+  for (const boundary of ["", day(2), false] as const) {
+    const { env, config, call } = await store(t, "clay", "Clay", boundary);
+    await writeFile(config, "{");
+    const answer = await call("past_typed", {});
+    assert.equal(answer.includes("clay"), boundary !== "");
+    assert.equal(answer.includes("glaze"), boundary === false);
+    assert.match(await call("past_typed", {}, "kiln"), /clay/);
+    const direct = await past("past_typed", {}, { GROVEMEMORY_DIR: env.GROVEMEMORY_DIR }, "fern");
+    assert.equal(direct.content[0]!.text.includes("glaze"), boundary === false);
+    assert.equal(direct.content[0]!.text.includes("what_holds"), boundary !== false);
+  }
+});
+
+test("grep yields to a waiting commit and checks visibility again before matching", async (t) => {
+  const { env, call, config } = await store(t, "a".repeat(80) + "!");
+  await writeFile(config, JSON.stringify({ since: day(2) }));
+  using writer = new DatabaseSync(historyFile(env.GROVEMEMORY_DIR));
+  const prepare = DatabaseSync.prototype.prepare;
+  const exec = DatabaseSync.prototype.exec;
+  let queued = false;
+  // Queue a real rollback-journal commit after visibility planning. Its new
+  // boundary makes the first message private, so even testing it would time out.
+  t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
+    if (!queued && sql.includes("min(rowid) lo")) {
+      queued = true;
+      writer.exec(`BEGIN IMMEDIATE; INSERT INTO meta VALUES('decisionsSince','""')`);
+      assert.throws(() => writer.exec("COMMIT"), { errcode: 5 });
+    }
+    return prepare.call(this, sql);
+  });
+  t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
+    exec.call(this, sql);
+    if (this !== writer && queued && !this.isTransaction && writer.isTransaction)
+      writer.exec("COMMIT");
+  });
+  const answer = await call("past_grep", { pattern: "^(a+)+$" });
+  assert.equal(queued, true);
+  assert.equal(writer.isTransaction, false);
+  assert.match(answer, /0 matches/);
 });

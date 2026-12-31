@@ -166,3 +166,22 @@ test("a full list bounds further passage reads for common matches", async (t) =>
   assert.equal(rows.length, 16);
   assert.ok(reads.mock.callCount() <= 32);
 });
+
+test("visible BM25 order matches a history with the omitted document absent", async (t) => {
+  const messages = [
+    said("release"),
+    said("releases some clay"),
+    said("glaze ".repeat(180) + "released"),
+    said("clay clay"),
+    said("clay glaze"),
+    said("हिन्दी"),
+    said("ह न द"),
+  ];
+  const full = await setup(t, ["wheel", [...messages, "release ".repeat(280)]]);
+  const visible = await setup(t, ["wheel", messages]);
+  full.ctx.hidden.add("claude-u8");
+  for (const query of ["release clay", "glaze releases released", "हिन्दी"]) {
+    const ids = ({ search }: typeof full) => search(query, "said")[0]!.map((x) => x.row.id);
+    assert.deepEqual(ids(full), ids(visible));
+  }
+});

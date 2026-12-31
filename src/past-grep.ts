@@ -44,21 +44,12 @@ function oldest(a: Hit, b: Hit) {
   return a.at === b.at ? a.rowid - b.rowid : a.at < b.at ? -1 : 1;
 }
 
-function scan({
-  file,
-  where,
-  values,
-  timed,
-  pattern,
-  flags,
-  hidden,
-  low,
-  high,
-  take,
-}: Job): Matches {
+function scan(
+  db: DatabaseSync,
+  { where, values, timed, pattern, flags, hidden, low, high, take }: Job,
+): Matches {
   const regex = new RegExp(pattern, flags);
-  using db = new DatabaseSync(file, { readOnly: true, timeout: 3000 });
-  db.exec("PRAGMA temp_store=MEMORY");
+
   const result: Matches = { count: 0, hits: [] };
   // Unary + keeps the row partition from displacing the time index.
   const rows = db.prepare(`SELECT rowid,id,at,name,body,result FROM entries
@@ -84,7 +75,33 @@ function scan({
   return result;
 }
 
-if (parentPort && workerData?.pastGrep) parentPort.postMessage(scan(workerData));
+if (parentPort && workerData?.pastGrep) {
+  const port = parentPort;
+  port.postMessage("loaded");
+  port.once("message", () => {
+    const db = new DatabaseSync(workerData.file, { readOnly: true, timeout: 0 });
+    try {
+      db.exec("PRAGMA temp_store=MEMORY; BEGIN");
+      db.prepare("SELECT 1 FROM sessions LIMIT 1").get();
+    } catch (error) {
+      db.close();
+      if ((error as { errcode?: number }).errcode !== 5) throw error;
+      port.postMessage("busy");
+      return;
+    }
+    port.postMessage("ready");
+    port.once("message", () => {
+      try {
+        port.postMessage(scan(db, workerData));
+      } finally {
+        db.close();
+      }
+    });
+  });
+}
+
+export const historyChanged = Symbol("history changed");
+const version = (db: DatabaseSync) => db.prepare("PRAGMA data_version").get()!.data_version;
 
 /** Never evaluate the expression on the server thread, even for one row. */
 export async function grep(
@@ -114,19 +131,42 @@ export async function grep(
     timeoutMs,
   );
   try {
-    const parts = Array.from({ length: threads }, (_, i) => {
+    // A waiting DELETE-journal commit blocks new readers. Release the planning
+    // snapshot, then verify that all readers pinned that same version before
+    // letting any of them run the pattern. Never wait behind a pending writer
+    // while another member of the group holds its read lock.
+    for (let i = 0; i < threads; i++) {
       const low = Number(bounds.lo) + i * width;
       const worker = new Worker(import.meta.filename, {
         workerData: { ...options, pastGrep: true, low, high: low + width - 1 },
       });
       workers.push(worker);
-      return new Promise<Matches>((resolve, reject) => {
-        worker.once("message", resolve);
-        worker.once("error", reject);
-        worker.once("exit", () => reject(new Error("Regular expression search stopped.")));
-      });
-    });
-    const results = await Promise.race([Promise.all(parts), timeout.promise]);
+    }
+    async function exchange<T>(command?: string) {
+      const parts = workers.map(
+        (worker) =>
+          new Promise<T>((resolve, reject) => {
+            worker.once("message", resolve);
+            worker.once("error", reject);
+            worker.once("exit", () => reject(new Error("Regular expression search stopped.")));
+            if (command) worker.postMessage(command);
+          }),
+      );
+      return Promise.race([Promise.all(parts), timeout.promise]);
+    }
+    await exchange();
+    const planned = version(db);
+    db.exec("COMMIT");
+    if ((await exchange<string>("open")).includes("busy")) throw historyChanged;
+    db.exec("PRAGMA busy_timeout=0; BEGIN");
+    try {
+      db.prepare("SELECT 1 FROM sessions LIMIT 1").get();
+      if (version(db) !== planned) throw historyChanged;
+    } catch (error) {
+      if ((error as { errcode?: number }).errcode === 5) throw historyChanged;
+      throw error;
+    }
+    const results = await exchange<Matches>("scan");
     const hits = results.flatMap((part) => part.hits);
     hits.sort(oldest);
     return {

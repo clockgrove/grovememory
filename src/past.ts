@@ -9,7 +9,7 @@ import { feederSettings, searchOnlyMode } from "./search-only.ts";
 import { audience } from "./permissions.ts";
 import { find } from "./past-find.ts";
 import { snapshot } from "./past-moment.ts";
-import { grep, type Filter } from "./past-grep.ts";
+import { grep, historyChanged, type Filter } from "./past-grep.ts";
 import { passage, quote } from "./past-quote.ts";
 import { pastMarks } from "./past-marks.ts";
 import { pastInputs, type PastName, type PastArgs } from "./past-tools.ts";
@@ -53,34 +53,77 @@ async function historyContext(
     const current = alias.get(id)?.current;
     if (current) excluded.add(String(current));
   }
-  // History can lead the record. Match by the unredacted session key, including
-  // the shared prefix of a copy. An empty reading counts as read too.
-  // A manual setup without feeder.json only tells us about sessions
-  // already represented in the record.
-  const watched =
-    since === undefined ? new Set(record.sessions.map((id) => "s" + hash(id))) : undefined;
-  if (since !== false && (since !== undefined || watched?.size)) {
-    const through = new Map([...line].map(([id, at]) => ["s" + hash(id), at]));
-    const read = new Set(record.read);
-    for (const row of db.prepare("SELECT legacy,current FROM aliases").iterate())
-      if (read.has(String(row.legacy))) read.add(String(row.current));
-    for (const row of db
-      .prepare(`SELECT id, sessionKey, at FROM entries
-      WHERE kind='typed' AND helper='' AND NOT unattended AND at>=?`)
-      .iterate(since ?? "")) {
-      const key = String(row.sessionKey);
-      if (watched && !watched.has(key)) continue;
-      if (String(row.at) <= (through.get(key) ?? "") || read.has(String(row.id))) continue;
-      excluded.add(String(row.id));
+  // A reading can name a legacy id. Resolve only aliases of messages we read.
+  const watched = since === undefined ? record.sessions.map((id) => "s" + hash(id)) : undefined;
+  const pending = since !== false && (!watched || watched.length > 0);
+  if (pending) {
+    db.exec(`CREATE TEMP TABLE audience(key TEXT PRIMARY KEY, through TEXT) WITHOUT ROWID;
+      CREATE TEMP TABLE readings(id TEXT PRIMARY KEY) WITHOUT ROWID;`);
+    db.prepare("INSERT INTO audience SELECT value->>0,value->>1 FROM json_each(?)").run(
+      JSON.stringify([...line].map(([id, at]) => ["s" + hash(id), at])),
+    );
+    db.prepare("INSERT INTO readings SELECT value FROM json_each(?)").run(
+      JSON.stringify(record.read),
+    );
+    db.exec(
+      "INSERT OR IGNORE INTO readings SELECT current FROM readings r CROSS JOIN aliases a ON a.legacy=r.id",
+    );
+    db.exec("CREATE TEMP TABLE scope(since TEXT)");
+    db.prepare("INSERT INTO scope VALUES (?)").run(since ?? "");
+    if (watched) {
+      db.exec("CREATE TEMP TABLE watched(key TEXT PRIMARY KEY) WITHOUT ROWID");
+      db.prepare("INSERT INTO watched SELECT value FROM json_each(?)").run(JSON.stringify(watched));
     }
+    // Session and id predicates on this view use the history indexes. A window
+    // need not enumerate the rest of the history to decide whether a row is safe.
+    db.exec(`CREATE TEMP VIEW pendingMessages AS
+      SELECT i.n,i.id,s.key FROM sessions s
+      LEFT JOIN flags f ON f.key=s.key AND f.harness=s.harness
+      LEFT JOIN audience a ON a.key=s.key
+      CROSS JOIN items i ON i.s=s.n
+      WHERE i.kind='typed' AND i.helper='' AND NOT i.automated
+      AND NOT (coalesce(f.marked,0) AND NOT coalesce(f.human,0))
+      AND i.at >= max((SELECT since FROM scope),coalesce(a.through,''))
+      AND i.at>coalesce(a.through,'')
+      ${watched ? "AND s.key IN watched" : ""}
+      AND i.id NOT IN readings`);
   }
-  const privateTitles = new Set<string>();
+  const titles = new Set<string>();
   if (excluded.size) {
-    const rows = db
+    for (const row of db
       .prepare(`SELECT DISTINCT sessionKey FROM entries
       WHERE id IN (SELECT value FROM json_each(?))`)
-      .iterate(JSON.stringify([...excluded]));
-    for (const row of rows) privateTitles.add(String(row.sessionKey));
+      .iterate(JSON.stringify([...excluded])))
+      titles.add(String(row.sessionKey));
+  }
+  const pendingTitle = pending
+    ? db.prepare("SELECT 1 FROM pendingMessages WHERE key=? LIMIT 1")
+    : undefined;
+  const checked = new Set<string>();
+  const privateTitles = {
+    has(key: string) {
+      if (pendingTitle && !checked.has(key)) {
+        checked.add(key);
+        if (pendingTitle.get(key)) titles.add(key);
+      }
+      return titles.has(key);
+    },
+  };
+  const byId = pending
+    ? db.prepare(
+        "SELECT 1 FROM pendingMessages WHERE key=(SELECT sessionKey FROM entries WHERE id=?) AND id=?",
+      )
+    : undefined;
+  const hidden = {
+    has(id: string) {
+      return excluded.has(id) || !!byId?.get(id, id);
+    },
+  };
+  function allHidden() {
+    if (pending)
+      for (const row of db.prepare("SELECT id FROM pendingMessages").iterate())
+        excluded.add(String(row.id));
+    return excluded;
   }
   // Most entries have no decision. Only resolve standings when a result can carry a mark.
   const sources = record.markSources;
@@ -95,10 +138,10 @@ async function historyContext(
       aliasesLoaded = true;
     }
     if (!sources.has(id)) return;
-    marks ??= pastMarks(db, record.marks, excluded, local);
+    marks ??= pastMarks(db, record.marks, hidden, local);
     return marks.get(id);
   }
-  return { privateTitles, hidden: excluded, marks: { get } };
+  return { privateTitles, hidden, allHidden, pending, excluded, marks: { get } };
 }
 
 export function clock(zone: string) {
@@ -126,7 +169,7 @@ export function filters(
   db: DatabaseSync,
   args: PastArgs,
   zone: string,
-  privateTitles?: ReadonlySet<string>,
+  privateTitles?: Pick<ReadonlySet<string>, "has">,
 ): Filter | undefined {
   const terms = ["1"];
   const values: Filter["values"] = [];
@@ -277,11 +320,8 @@ async function lookup(
   const args: PastArgs = pastInputs[name].parse(input);
   const zone = timeZoneOf(env);
   const local = clock(zone);
-  // History uses a rollback journal. Keep new typed entries from committing
-  // between visibility checks and the grep workers opening their readers.
-  db.exec("BEGIN");
-  db.prepare("SELECT 1 FROM sessions LIMIT 1").get();
-  const { hidden, marks, privateTitles } = await historyContext(
+
+  const { hidden, marks, privateTitles, allHidden, pending, excluded } = await historyContext(
     db,
     env,
     local,
@@ -334,10 +374,10 @@ async function lookup(
       );
     });
   }
-  function take(rows: Iterable<Row>, count: number) {
+  function take(rows: Iterable<Row>, count: number, omit = hidden) {
     const result = [];
     for (const row of rows) {
-      if (hidden.has(String(row.id))) continue;
+      if (omit.has(String(row.id))) continue;
       result.push(row);
       if (result.length === count) break;
     }
@@ -352,7 +392,7 @@ async function lookup(
   }
   if (args.query !== undefined) {
     for (const section of find(db, args, filter, {
-      hidden,
+      hidden: allHidden(),
       marks,
       local,
       privateTitles,
@@ -366,7 +406,14 @@ async function lookup(
   } else if (args.pattern !== undefined) {
     const result = await grep(
       db,
-      { ...filter, file, pattern: args.pattern, flags: args.flags ?? "i", hidden, take: 26 },
+      {
+        ...filter,
+        file,
+        pattern: args.pattern,
+        flags: args.flags ?? "i",
+        hidden: allHidden(),
+        take: 26,
+      },
       grepTimeoutMs,
     );
     lines.push(`${result.count} matches. Narrow with kind, session, from or to.`);
@@ -394,10 +441,11 @@ async function lookup(
     const rows = take(
       db
         .prepare(
-          `SELECT * FROM entries WHERE ${where} AND kind='typed' ORDER BY at DESC,rowid DESC`,
+          `SELECT * FROM entries WHERE ${where} AND kind='typed' ${pending ? "AND NOT EXISTS (SELECT 1 FROM pendingMessages m WHERE m.key=entries.sessionKey AND m.n=entries.rowid)" : ""} ORDER BY at DESC,rowid DESC`,
         )
         .iterate(...values),
       61,
+      excluded,
     );
     const previous = rows.length > 60 ? rows.pop() : undefined;
     lines.push("Person typed (newest last)");
@@ -502,35 +550,47 @@ export async function past(
         ? ""
         : config.since
       : undefined;
-  const notes = [warning + (off ? "" : " Check what_holds for what counts now.")];
+  const referral = " Check what_holds for what counts now.";
+  const notes = [warning + (off ? "" : referral)];
   let isError = false;
   if (!existsSync(file))
     notes.push("No session history yet. The service may be stopped or still filling the store.");
   else {
-    try {
-      using db = new DatabaseSync(file, { readOnly: true, timeout: 3000 });
-      db.exec("PRAGMA temp_store=MEMORY");
-      notes.push(...historyStatus(db, record));
-      const text = await lookup(
-        db,
-        file,
-        name,
-        input,
-        env,
-        notes,
-        since,
-        session,
-        grepTimeoutMs,
-        prepared,
-      );
-      return { content: [{ type: "text" as const, text }], isError };
-    } catch (error) {
-      isError = true;
-      notes.push(
-        error instanceof Error
-          ? error.message.replace(/[\r\n\v\f\u0085\u2028\u2029]/g, " ")
-          : "Could not read session history.",
-      );
+    const deadline = performance.now() + (grepTimeoutMs ?? 10000);
+    for (;;) {
+      try {
+        using db = new DatabaseSync(file, { readOnly: true, timeout: 3000 });
+        db.exec("PRAGMA temp_store=MEMORY; BEGIN");
+        const saved = db.prepare("SELECT value FROM meta WHERE name='decisionsSince'").get();
+        const boundary = saved ? (JSON.parse(String(saved.value)) as string | false) : since;
+        notes[0] = warning + (off || boundary === false ? "" : referral);
+        notes.push(...historyStatus(db, record));
+        const text = await lookup(
+          db,
+          file,
+          name,
+          input,
+          env,
+          notes,
+          boundary,
+          session,
+          Math.max(1, deadline - performance.now()),
+          prepared,
+        );
+        return { content: [{ type: "text" as const, text }], isError };
+      } catch (error) {
+        if (error === historyChanged && performance.now() < deadline) {
+          notes.length = 1;
+          continue;
+        }
+        isError = true;
+        notes.push(
+          error instanceof Error
+            ? error.message.replace(/[\r\n\v\f\u0085\u2028\u2029]/g, " ")
+            : "Could not read session history.",
+        );
+        break;
+      }
     }
   }
   return {

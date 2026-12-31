@@ -1,12 +1,13 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { passage as quotedPassage, quote } from "./past-quote.ts";
 import type { Filter } from "./past-grep.ts";
+import { visibleRanks } from "./past-rank.ts";
 import type { PastArgs } from "./past-tools.ts";
 
 type Row = Record<string, SQLOutputValue>;
 interface Context {
   hidden: Set<string>;
-  privateTitles?: ReadonlySet<string>;
+  privateTitles?: Pick<ReadonlySet<string>, "has">;
   marks: Pick<ReadonlyMap<string, readonly string[]>, "get">;
   local: (at: string) => string;
   omit: () => void;
@@ -36,7 +37,8 @@ const tokens = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu
 export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter, ctx: Context) {
   const query = tokens(args.query!);
   const terms = query.filter((word) => !common.has(word));
-  const match = [...new Set(terms.length ? terms : query)].map((word) => `"${word}"`).join(" OR ");
+  const distinct = [...new Set(terms.length ? terms : query)];
+  const match = distinct.map((word) => `"${word}"`).join(" OR ");
   const sections: { label: string; typed: boolean; rows: Passage[] }[] = [];
   // Count all entries in the window before looking for the first typed one.
   const reply = db.prepare(`SELECT * FROM (
@@ -224,31 +226,28 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
   }
   // FTS5 rank depends on all document lengths and word frequencies, even
   // outside the requested window. Highlighting still uses the original index.
-  let index = "words";
-  if (match && ctx.hidden.size) {
-    db.exec(`CREATE VIRTUAL TABLE temp.visible USING fts5(name,body,result,answering,
-      tokenize='porter unicode61',content='')`);
-    db.prepare(`INSERT INTO visible(rowid,name,body,result,answering)
-      SELECT n,name,body,result,answering FROM items
-      WHERE id NOT IN (SELECT value FROM json_each(?))`).run(JSON.stringify([...ctx.hidden]));
-    index = "visible";
-  }
+  const ranked =
+    match && ctx.hidden.size
+      ? visibleRanks(db, ctx.hidden, distinct, { where, values })
+      : undefined;
   for (const [kind, label, condition, count, size] of [
     ["typed", "Person typed", "kind='typed'", 7, 1500],
     ["said", "Agents said", "kind IN ('said','message')", 9, 1000],
     ["run", "Agents ran", "kind='run' AND completion IS NOT 'omit'", 6, 1100],
   ] as const) {
     if (args.kind && args.kind !== kind) continue;
-    const hits = match
-      ? db
-          .prepare(`SELECT e.rowid,e.at
- FROM ${index} JOIN entries e ON e.rowid=${index}.rowid
- WHERE ${index} MATCH ? AND ${where} AND ${condition}
+    const hits = ranked
+      ? (ranked.get(kind) ?? [])
+      : match
+        ? db
+            .prepare(`SELECT e.rowid,e.at
+ FROM words JOIN entries e ON e.rowid=words.rowid
+ WHERE words MATCH ? AND ${where} AND ${condition}
  ORDER BY rank,at DESC,e.rowid DESC`)
-          .iterate(match, ...values)
-      : [];
+            .iterate(match, ...values)
+        : [];
     list(label, hits, args.kind ? 16 : count, size, kind === "typed");
   }
-  if (index === "visible") db.exec("DROP TABLE temp.visible");
+
   return sections;
 }
