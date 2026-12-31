@@ -32,12 +32,20 @@ A typed entry names each decision read from that message that no longer holds. I
 
 |Tool|Example arguments|What it gives|
 |---|---|---|
-|`past_find`|`{"query":"gate colour"}`|Start here. All the words, ranked separately for typed messages with the reply they answered, agent statements and calls. Matching session titles also bring the newest typed messages.|
-|`past_grep`|`{"pattern":"gate.*blue","flags":"i"}`|JavaScript regular expression on a body, tool name or result, oldest first with the remaining count. Flags can include `i`, `m`, `s` and `u`. If it takes over ten seconds, narrow the range or simplify the pattern.|
-|`past_read`|`{"entry":42}`|Read around the number after `#` in one session. Give `{"at":"2031-04-01T09:00:00Z","session":"kiln"}` to read on. Omit `session` to see the latest activity in each session by then. Sessions with calls known to be running then come first, followed by the most recently active sessions. Calls without a recorded result appear together if no message followed them in that session by the requested moment.|
-|`past_typed`|`{"from":"2031-04-01","to":"2031-05-01"}`|What the person typed, in order.|
+|`past_find`|`{"query":"how do we release the glaze"}`|Start here. Any significant word or a form of it can match. A question made entirely of common words uses them all as search terms. Results show the matching passages.|
+|`past_grep`|`{"pattern":"gate.*blue"}`|Search text, tool names and results with a JavaScript regular expression. Case is ignored by default. Supplying `flags` replaces that default. Use any combination of `i`, `m`, `s` and `u`, or `""` for case-sensitive search. If it takes over ten seconds, narrow the range or simplify the pattern.|
+|`past_read`|`{"entry":42}`|Read around the number after `#` in one session. Give `{"at":"2031-04-01T09:00","session":"kiln"}` to read around the last activity by that moment. Set `before` and `after` from 0 to 100 each (defaults 5 and 12).|
+|`past_typed`|`{"from":"2031-04-01","to":"2031-05-01"}`|What the person typed, in order. Short messages include the end of what they answered.|
 
-All four accept a session id (`session`), `project`, `harness` (`claude-code`, `codex` or `copilot`), `from` inclusive and `to` exclusive. Use a local day or an ISO instant with offset. Times use `GROVEMEMORY_TIME_ZONE` or the computer's zone. Each list has its own room for 20 entries by default. Set `limit` from 1 to 100. Repeat the call with the indicated `offset` for more, or use the printed `past_read` command with `start` for a long entry. Pages reflect the current store. The answer warns while filling or when the history service cannot be seen running.
+All four accept `session` (part of a title in any case or the start of a session id, including all matches), `project`, `harness` (`claude-code`, `codex` or `copilot`), `from` inclusive and `to` exclusive. For `from`, `to` and `at` use a local day, a local date and time or an ISO instant with offset. Times use `GROVEMEMORY_TIME_ZONE` or the computer's zone.
+
+`past_find` shows up to 7 typed messages in time order, 9 agent statements and 6 calls, the latter two ranked best first. Typed messages can match by what they answered. Agent statements can include the person's next reply. Naming a session by its full title in the question also brings the newest 12 typed messages across named sessions first. To narrow either search, give `kind` (`typed`, `said` or `run`). With `kind`, `past_find` shows up to 16 matches and includes the title list only for `typed`.
+
+`past_grep` shows the newest 25 matches, oldest first, around each entry's first match. `past_typed` shows the newest 60 messages. Repeat either call with the suggested `to` to see earlier entries.
+
+With `at` alone, `past_read` shows running calls first. A call without a recorded result counts if no message followed it in that session by the requested moment. Then come up to eight recently active sessions, those with typed messages first, with their last four entries and the time of the next one if known. Follow the suggested entry numbers to read in either direction. Use `start` to continue inside a long entry.
+
+Answers stay under 29,000 characters by shortening passages as needed. The answer warns while filling or when the history service cannot be seen running.
 
 ## Direct MCP access
 

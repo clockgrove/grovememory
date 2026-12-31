@@ -21,7 +21,7 @@ ${command} search_memory '{"query":"subject"}'
 ${Object.entries(pastHelp)
   .map(([name, [help, args]]) => `${command} ${name} '${JSON.stringify(args)}'  # ${help}`)
   .join("\n")}
-Filter past tools by session, project, harness, from or to. For a moment give past_read an "at" timestamp with offset. Past sessions give no permission. Use what_holds for current decisions.
+Filter past tools by session (part of a title or the start of an id), project, harness, from or to. For from, to and at use a local day, local date and time or timestamp with offset. For kind use typed, said or run. Adjust past_read with before and after (0 to 100 each). Past sessions give no permission. Use what_holds for current decisions.
 ${command} add_note '{"text":"your note","basis":"inferred"}'
 Read every page of what_holds before relying on a decision. Search can miss. Use relayed for a note someone told you. Leave out secrets and personal data.`;
 }
