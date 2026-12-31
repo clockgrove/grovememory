@@ -729,13 +729,15 @@ async function* rows(
     }
     if (row === null || typeof row !== "object" || (row.isSidechain && !helper)) continue;
     if (!reader && history) {
+      let header: CodexLog | CopilotLog;
       if (history.harness === "codex" && row.type === "session_meta")
-        reader = new CodexLog(row.payload, true);
+        header = new CodexLog(row.payload, true);
       else if (history.harness === "copilot" && row.type === "session.start")
-        reader = new CopilotLog(row.data, row.timestamp, true);
+        header = new CopilotLog(row.data, row.timestamp, true);
       else continue;
-      if (reader.session && reader.parentSession)
-        history.onHelper?.(reader.session, reader.parentSession);
+      reader = header;
+      if (header.session && header.parentSession)
+        history.onHelper?.(header.session, header.parentSession);
     }
     reader ??= readerFor(row);
     const offset = reader ? end - Buffer.byteLength(line) - Number(whole) : 0;
