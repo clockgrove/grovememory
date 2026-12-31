@@ -826,7 +826,7 @@ export async function historyHeader(path: string, harness?: "codex" | "copilot")
     if ((!harness || harness === "copilot") && row?.type === "session.start")
       return { harness: "copilot" as const, header: new CopilotLog(row.data, row.timestamp, true) };
     // An explicit directory may contain Claude logs. Stop at their first valid row.
-    if (!harness) return;
+    if (!harness) return { harness: "claude-code" as const };
   }
 }
 

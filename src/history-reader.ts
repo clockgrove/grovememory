@@ -58,8 +58,6 @@ export interface Rules {
 export interface Job {
   job: number;
   path: string;
-  /** The key of the log in the store. */
-  log: string;
   kind: "claude-code" | "codex" | "copilot" | "codex-titles" | "copilot-title";
   /** For a title: the log beside it, and when the file changed. */
   events?: string;

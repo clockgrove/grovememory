@@ -715,6 +715,9 @@ class Writer {
 }
 type LogRef = { n: number; key: string };
 
+const checkpointReader = (kind: Job["kind"]) =>
+  kind === "codex" || kind === "copilot" ? kind : null;
+
 interface Candidate {
   path: string;
   key: string;
@@ -845,7 +848,10 @@ export class HistoryFill {
         one.size < Number(saved.stamp?.split("/")[2])
       ) {
         const detected = await historyHeader(path, readers.get(path));
-        if (detected) {
+        // A create event can arrive before the first complete row. Wait for it
+        // before saving a Claude cursor that would bypass header detection.
+        if (!detected && !readers.has(path)) return;
+        if (detected && detected.harness !== "claude-code") {
           const { harness, header } = detected;
           readers.set(path, harness);
           if (header.session && header.parentSession)
@@ -1046,6 +1052,7 @@ export class HistoryFill {
         if (!writer.again.has(row.n)) {
           row.stamp = job.candidate.stamp;
           row.resume = job.resume ?? null;
+          row.reader = checkpointReader(job.candidate.kind);
         }
       }
       tx = undefined;
@@ -1094,7 +1101,6 @@ export class HistoryFill {
         const job: Job = {
           job: nextJob++,
           path: candidate.path,
-          log: candidate.key,
           kind: candidate.kind,
           modified: candidate.modified,
           ...(candidate.events && { events: candidate.events }),
@@ -1200,12 +1206,7 @@ export class HistoryFill {
         }
         const { kind } = job.candidate;
         if (!writer.again.has(log.n))
-          writer.checkpoint(
-            log,
-            job.candidate.stamp,
-            job.resume ?? null,
-            kind === "codex" || kind === "copilot" ? kind : null,
-          );
+          writer.checkpoint(log, job.candidate.stamp, job.resume ?? null, checkpointReader(kind));
         tx!.ended.push(job);
 
         if (!job.candidate.kind.includes("title")) done++;

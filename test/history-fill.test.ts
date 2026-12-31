@@ -275,6 +275,52 @@ test("fill 1 any order and any number of readers give the same store", async (t)
   }
 });
 
+test("watched empty logs use the harness of their first write", async (t) => {
+  const h = await home(t);
+  const rollout = await h.codex("loom", "");
+  const events = join(h.root, "session-state", "nest", "events.jsonl");
+  await mkdir(dirname(events), { recursive: true });
+  await writeFile(events, "");
+  const scan = h.scan("record", { roots: [h.sessions, join(h.root, "session-state")] });
+  const fill = new HistoryFill(scan);
+  t.after(() => fill.close());
+  await fill.pass(undefined, [rollout, events]);
+  await appendFile(rollout, child("loom") + prompt(1, "word loom"));
+  await appendFile(
+    events,
+    line({ timestamp: at(0), type: "session.start", id: "c0", data: { sessionId: "nest" } }) +
+      line({
+        timestamp: at(1),
+        type: "user.message",
+        id: "c1",
+        data: { clientTurnId: "t", content: "word nest" },
+      }),
+  );
+  await fill.pass(undefined, [rollout, events]);
+  assert.deepEqual(
+    dump(scan.record)
+      .entries.map((row) => row.body)
+      .sort(),
+    ["word loom", "word nest"],
+  );
+  assert.equal(await fill.pass(), 0);
+});
+
+test("idle rollouts retain their title index across full passes", async (t) => {
+  const h = await home(t);
+  const rollout = await h.codex("loom", child("loom") + prompt(1, "word loom"));
+  const scan = h.scan("record", { roots: [dirname(rollout)] });
+  const fill = new HistoryFill(scan);
+  t.after(() => fill.close());
+  const index = join(h.root, "session_index.jsonl");
+  await writeFile(index, line({ id: "loom", thread_name: "First" }));
+  await fill.pass();
+  assert.equal(dump(scan.record).sessions[0]?.title, "First");
+  await appendFile(index, line({ id: "loom", thread_name: "Changed" }));
+  await fill.pass();
+  assert.equal(dump(scan.record).sessions[0]?.title, "Changed");
+});
+
 test("fill 2 one reader set serves pass after pass, and a title waits for its session", async (t) => {
   const h = await home(t);
   await h.claude("a/s1", title("s2", "Kept for later") + typed("s1", "a1", 1, "word one"));
