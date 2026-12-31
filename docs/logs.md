@@ -37,6 +37,8 @@ Messages typed while Copilot works can lack that ID. The reader keeps them when 
 
 ## Claude Code
 
+The service also scans Claude Code [local session history](privacy.md#local-session-history) at low priority in a separate process. It starts at service startup and checks again 30 seconds after each pass. It includes subagent logs, respects session switch intervals and ignores the decision cutoff. File metadata lets it skip unchanged logs. Changed logs replay by entry id, so a later result completes the existing call. Shortening or deleting a log leaves earlier entries in place. SQLite keeps the text once with an FTS5 word index and supports pattern matches on the text. Its rollback journal disappears after commit, so a read-only session can open the database while the service is stopped.
+
 Setup uses a quoted `projects/*` to read each project folder and watch new ones, including remote-control logs. An empty projects directory is allowed. An individual folder argument still needs session logs.
 
 The log's own marks decide what is the person's:

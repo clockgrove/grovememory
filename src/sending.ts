@@ -53,6 +53,7 @@ export function createSender(
           bound,
           usage: usage?.storage,
           briefs: options.briefs,
+          history: options.history,
           search: run.search,
           settings,
           local,

@@ -1,0 +1,290 @@
+import { createHash } from "node:crypto";
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync } from "node:fs";
+import { stat } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { keptResult, memoryCall, textOf, visitClaude } from "./claude-entries.ts";
+import { switches } from "./connect.ts";
+import { type LogOptions, scanLogs } from "./logs.ts";
+import { notMine } from "./not-mine.ts";
+import { openRecord, openRedactor } from "./open.ts";
+import type { Redactor } from "./redact.ts";
+
+export const historyFolder = (record: string) => resolve(record) + ".sessions";
+export const historyFile = (record: string) => join(historyFolder(record), "history.sqlite");
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+
+// The index has positions, the entries table has the only copy of the text.
+const schema = `
+CREATE TABLE logs(path TEXT PRIMARY KEY, stamp TEXT);
+CREATE TABLE removed(id TEXT PRIMARY KEY);
+CREATE TABLE limits(scope TEXT PRIMARY KEY, until TEXT);
+CREATE TABLE entries(
+  id TEXT UNIQUE, at TEXT, session TEXT, project TEXT, helper TEXT,
+  sessionKey TEXT, projectKey TEXT, kind TEXT, name TEXT, body TEXT, result TEXT,
+  completion TEXT, durationMs INTEGER, failed INTEGER
+);
+CREATE INDEX bySession ON entries(sessionKey);
+CREATE VIRTUAL TABLE words USING fts5(name,body,result,content='entries');
+INSERT INTO words(words,rank) VALUES('secure-delete',1);
+CREATE TRIGGER added AFTER INSERT ON entries BEGIN
+  INSERT INTO words(rowid,name,body,result) VALUES(new.rowid,new.name,new.body,new.result);
+END;
+CREATE TRIGGER gone AFTER DELETE ON entries BEGIN
+  INSERT INTO words(words,rowid,name,body,result) VALUES('delete',old.rowid,old.name,old.body,old.result);
+END;
+CREATE TRIGGER changed AFTER UPDATE OF name,body,result ON entries BEGIN
+  INSERT INTO words(words,rowid,name,body,result) VALUES('delete',old.rowid,old.name,old.body,old.result);
+  INSERT INTO words(rowid,name,body,result) VALUES(new.rowid,new.name,new.body,new.result);
+END;`;
+
+function open(record: string) {
+  const folder = historyFolder(record);
+  const path = historyFile(record);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  if (!lstatSync(folder).isDirectory()) throw new Error("Expected a private history folder.");
+  if (lstatSync(folder).mode & 0o077) chmodSync(folder, 0o700);
+  try {
+    closeSync(openSync(path, "ax", 0o600));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  if (!lstatSync(path).isFile()) throw new Error("Expected a history database.");
+  if (lstatSync(path).mode & 0o077) chmodSync(path, 0o600);
+  const db = new DatabaseSync(path, { timeout: 10000 });
+  try {
+    db.exec("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY");
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='entries'").get()) {
+      db.exec("BEGIN IMMEDIATE");
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='entries'").get()) db.exec(schema);
+      db.exec("COMMIT");
+    }
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+export function forgetIds(record: string, ids: Iterable<string>) {
+  if (!existsSync(historyFile(record))) return;
+  using db = open(record);
+  db.exec("BEGIN IMMEDIATE");
+  const mark = db.prepare("INSERT OR IGNORE INTO removed VALUES(?)");
+  const drop = db.prepare("DELETE FROM entries WHERE id=?");
+  for (const id of ids) {
+    mark.run(id);
+    drop.run(id);
+  }
+  db.exec("COMMIT");
+}
+
+export function forgetHistory(
+  record: string,
+  what: "session" | "project" | "before" | "exclude",
+  value: string,
+) {
+  using db = open(record);
+  db.exec("BEGIN IMMEDIATE");
+  const key = what === "before" ? "all" : (what === "session" ? "s" : "p") + hash(value);
+  const until =
+    what === "before" ? value : what === "project" ? new Date(Date.now() + 1).toISOString() : "~";
+  db.prepare(
+    "INSERT INTO limits VALUES(?,?) ON CONFLICT(scope) DO UPDATE SET until=max(until,excluded.until)",
+  ).run(key, until);
+  const match = "(? OR at < ?) AND (?='all' OR sessionKey=? OR projectKey=?)";
+  const args = [Number(what === "project"), until, key, key, key];
+  db.prepare("INSERT OR IGNORE INTO removed SELECT id FROM entries WHERE " + match).run(...args);
+  const { changes } = db.prepare("DELETE FROM entries WHERE " + match).run(...args);
+  db.exec("COMMIT");
+  return changes;
+}
+
+async function clean(redactor: Redactor, ...values: string[]) {
+  return redactor.redact(values, { readNames: false });
+}
+
+export async function redactHistory(record: string, settings: string) {
+  if (!existsSync(historyFile(record))) return;
+  using db = open(record);
+  db.exec("BEGIN IMMEDIATE");
+  const redactor = openRedactor({ GROVEMEMORY_CONFIG_DIR: settings });
+  const next = db.prepare("SELECT rowid,* FROM entries WHERE rowid>? ORDER BY rowid LIMIT 1");
+  const change = db.prepare(
+    "UPDATE entries SET session=?,project=?,helper=?,name=?,body=?,result=? WHERE rowid=?",
+  );
+  let cursor = 0;
+  for (let row = next.get(cursor); row; row = next.get(cursor)) {
+    cursor = Number(row.rowid);
+    const fields = ["session", "project", "helper", "name", "body", "result"].map((k) =>
+      String(row[k] ?? ""),
+    );
+    const safe = await clean(redactor, ...fields);
+    if (safe.some((s, i) => s !== fields[i])) change.run(...safe, cursor);
+  }
+  db.exec("COMMIT");
+}
+
+// Check keys and values before any escaping can split a private value.
+function* fields(input: unknown): Generator<string> {
+  if (input && typeof input === "object") {
+    for (const [key, value] of Object.entries(input)) {
+      if (!Array.isArray(input)) yield key;
+      yield* fields(value);
+    }
+  } else if (input !== undefined) yield String(input);
+}
+
+export interface Scan extends Pick<LogOptions, "projects" | "withoutTerminal"> {
+  record: string;
+  settings: string;
+  roots: string[];
+}
+
+export async function scanHistory(
+  { record, settings, roots, ...options }: Scan,
+  signal?: AbortSignal,
+) {
+  const claude = roots.filter((root) => !["sessions", "session-state"].includes(basename(root)));
+  if (!claude.length) return 0;
+  const { files } = await scanLogs({ roots: claude }, undefined, true);
+  if (!files.length) return 0;
+  using db = open(record);
+  const logged = db.prepare("SELECT stamp FROM logs WHERE path=?");
+  const checkpoint = db.prepare("INSERT OR REPLACE INTO logs VALUES(?,?)");
+  const present = db.prepare(
+    "SELECT 1 FROM entries WHERE id=? UNION ALL SELECT 1 FROM removed WHERE id=?",
+  );
+  const denied = db.prepare("SELECT 1 FROM limits WHERE scope IN ('all',?,?) AND until>?");
+  const add = db.prepare(
+    "INSERT INTO entries(id,at,session,project,helper,sessionKey,projectKey,kind,name,body,completion) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+  );
+  const call = db.prepare(
+    "SELECT at,completion FROM entries WHERE id=? AND kind='run' AND durationMs IS NULL",
+  );
+  const finish = db.prepare("UPDATE entries SET result=?,durationMs=?,failed=? WHERE id=?");
+  let erased: Set<string> | undefined;
+  const scripted = await notMine(settings);
+  const switchStamp = async () =>
+    stat(join(settings, "switches"), { bigint: true }).then(
+      (info) => String(info.ctimeNs),
+      (error) => {
+        if (error.code === "ENOENT") return "";
+        throw error;
+      },
+    );
+  let read = 0;
+  for (const path of files) {
+    signal?.throwIfAborted();
+    const key = hash(path);
+    const info = await stat(path, { bigint: true });
+    const stamp = [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join("/");
+    if (logged.get(key)?.stamp === stamp) continue;
+    read++;
+    erased ??= new Set(await openRecord({ GROVEMEMORY_DIR: record }).erased());
+    // Start a fresh settings snapshot under the write lock after each batch.
+    // An erase or redact-again between batches therefore wins over stale input.
+    const version = await switchStamp();
+    const { allows } = await switches(settings);
+    let redactor: Redactor;
+    let left = 0;
+
+    function begin() {
+      if (db.isTransaction) return;
+      db.exec("BEGIN IMMEDIATE");
+      left = 128;
+
+      redactor = openRedactor({ GROVEMEMORY_CONFIG_DIR: settings });
+    }
+    async function commit() {
+      signal?.throwIfAborted();
+      if (version !== (await switchStamp()))
+        throw new Error("Session switches changed during the scan.");
+      db.exec("COMMIT");
+    }
+    const end = async () => {
+      if (!--left) await commit();
+    };
+    const unattended = new Set<string>();
+    await visitClaude(
+      [path],
+      { ...options, notMine: scripted, allows },
+      {
+        historyStore: true,
+        signal,
+        title() {},
+        mark(session) {
+          unattended.add(session);
+        },
+        unattended: (session) => unattended.has(session),
+        async entry(entry) {
+          begin();
+          const { id, at, session, project = "", helper = "" } = entry;
+          const s = "s" + hash(session),
+            p = "p" + hash(project);
+          if (
+            !erased!.has(id) &&
+            !present.get(id, id) &&
+            !denied.get(s, p, at) &&
+            allows(session, Date.parse(at))
+          ) {
+            const run = entry.kind === "run" ? entry : undefined;
+            const values = entry.kind === "run" ? [...fields(entry.input)] : [entry.text];
+            const [sid, place, agent, name, ...body] = await clean(
+              redactor,
+              session,
+              project,
+              helper,
+              run?.name ?? "",
+              ...values,
+            );
+            const completion =
+              run && memoryCall(run.name, run.input)
+                ? "omit"
+                : run?.name === "AskUserQuestion"
+                  ? "dialog"
+                  : "keep";
+            add.run(
+              id,
+              at,
+              sid!,
+              place!,
+              agent!,
+              s,
+              p,
+              entry.kind === "typed" && unattended.has(session) ? "message" : entry.kind,
+              name!,
+              body.join("\n"),
+              completion,
+            );
+          }
+          await end();
+        },
+        async result(id, result) {
+          begin();
+          const run = call.get(id);
+          if (run) {
+            if (run.completion === "dialog" && result.answered) {
+              db.prepare("DELETE FROM entries WHERE id=?").run(id);
+              db.prepare("INSERT OR IGNORE INTO removed VALUES(?)").run(id);
+            } else {
+              const [text = ""] =
+                run.completion === "omit" ? [] : await clean(redactor, textOf(result.content));
+              finish.run(
+                keptResult(text),
+                Date.parse(result.at) - Date.parse(String(run.at)),
+                Number(result.failed),
+                id,
+              );
+            }
+          }
+          await end();
+        },
+      },
+    );
+    begin();
+    checkpoint.run(key, stamp);
+    await commit();
+  }
+  return read;
+}

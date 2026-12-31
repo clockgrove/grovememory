@@ -113,6 +113,8 @@ interface Part {
   /** Only history reads observe Claude rows, including those in a helper's own file. */
   observe?: (row: Row, project: () => Promise<string | undefined>) => Promise<void>;
   helper?: boolean;
+  /** SQLite owns identity and statement text for this scan. */
+  historyStore?: boolean;
   path: string;
   from: number;
   /** Where to start reading, for what a message after `from` answers and the session's title. */
@@ -236,7 +238,7 @@ export async function scanLogs(
   const scan = async (folder: string, level: LogLevel): Promise<boolean> => {
     await access(folder, constants.R_OK | constants.X_OK);
     let any = false;
-    if (includeHelpers && level === "project") {
+    if (includeHelpers && (level === "project" || level === "root")) {
       for await (const path of glob(helpers, { cwd: folder })) {
         files.add(join(folder, path));
         any = true;
@@ -295,7 +297,12 @@ export async function scanLogs(
       skipped.add(folder);
     }
   }
-  if (!watchingProjects && !files.size && skipped.size) {
+  if (
+    !watchingProjects &&
+    !files.size &&
+    skipped.size &&
+    !(includeHelpers && !Array.isArray(source) && !firstError)
+  ) {
     if (firstError && !skippedRoot) throw firstError;
     throw noLogs([...skipped].join(", "));
   }
@@ -425,6 +432,7 @@ function wordsOf(
   legacy = false,
   claude = true,
   matchesSaved?: (text: string) => boolean,
+  full = false,
 ): Words {
   const blocks: Row[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
   const whole = blocks
@@ -436,13 +444,14 @@ function wordsOf(
   const read = legacy
     ? originalPastes(typed)
     : // By parts, so that nothing in a paste can take away where it ends.
-      pastes(whole, PASTE, (part) => nameUploads(withoutReminders(part, claude)));
+      pastes(whole, full ? Infinity : PASTE, (part) => nameUploads(withoutReminders(part, claude)));
   const { pasted } = read;
   const any = pasted || typed.replace(UPLOAD, "").trim() !== "";
   const pictures = blocks.filter((block) => block.type === "image").length;
   const note = pictures
     ? `\n[${pictures === 1 ? "picture" : `${pictures} pictures`} attached]`
     : "";
+  if (full) return { typed, body: { text: read.shorter.trim() + note }, cut: false, any, pasted };
   const { cut, ...body } = messageText(read.shorter.trim(), note, matchesSaved);
   return { typed, body, cut: read.cut || cut, any, pasted };
 }
@@ -864,7 +873,7 @@ export async function* find(
     return typeof row.cwd === "string" ? projectAt(row.cwd) : undefined;
   };
 
-  for (const { path, from, start, observe, helper } of parts) {
+  for (const { path, from, start, observe, helper, historyStore } of parts) {
     /** What the session said in this file, in order. */
     const said: { at: string; text: string; model?: string }[] = [];
     let beforeRun: number | undefined;
@@ -889,7 +898,16 @@ export async function* find(
       allows,
       helper,
     )) {
+      if (historyStore && reader) break;
       if (observe && !reader) {
+        if (
+          allows &&
+          !allows(
+            row.forkedFrom?.sessionId ?? row.sessionId,
+            new Date(row.sentAtMs ?? row.timestamp).getTime(),
+          )
+        )
+          continue;
         if (row.isCompactSummary) continue;
         await observe(row, async () => projectOf(row, row.forkedFrom?.sessionId ?? row.sessionId));
         if (helper) continue;
@@ -931,6 +949,7 @@ export async function* find(
         for (const block of blocks)
           if (block.type === "tool_use" && block.name === "AskUserQuestion")
             dialogs.set(block.id, { at: row.timestamp, model: row.message.model });
+        if (historyStore) continue;
         for (const block of blocks) {
           if (block.type !== "tool_use") continue;
           const { names, folders } = placesOf(block.input);
@@ -981,7 +1000,7 @@ export async function* find(
           const original = wordsOf(content, true, !reader, matches);
           if (matches(original.body.text)) return original;
         }
-        return wordsOf(content, false, !reader, matches);
+        return wordsOf(content, false, !reader, matches, historyStore);
       };
       const pointer: string = reader ? row.pointer : `Claude Code session ${session}, row ${uuid}`;
       /** Undefined for a copy, in a resumed or forked session, of a message already found. */
@@ -994,7 +1013,7 @@ export async function* find(
         if (end <= from || (withoutCopied && row.forkedFrom)) return undefined;
         if (saidAt < since) return void count("older, left out");
         if (seen.has(message.id)) return void count("copies");
-        seen.add(message.id);
+        if (!historyStore) seen.add(message.id);
         if (notMine?.(typed)) return void count("written by a script");
         if (terminal && withoutTerminal) return void count("terminal, left out");
         const project = await projectOf(row, session);
@@ -1019,6 +1038,7 @@ export async function* find(
       if (answered) {
         const result = row.toolUseResult;
         const dialog = dialogs.get(answered.tool_use_id);
+        if (historyStore) dialogs.delete(answered.tool_use_id);
         if (!dialog) {
           if (result?.answers) count(UNSEEN); // it was asked before the part that is read
           continue;
@@ -1041,7 +1061,7 @@ export async function* find(
           const original = [...answers, notes ?? []].flat().join("\n").toWellFormed();
           const { shorter: text, cut } = useOriginal?.(id, original)
             ? { shorter: original, cut: false }
-            : pastes(answer.toWellFormed());
+            : pastes(answer.toWellFormed(), historyStore ? Infinity : PASTE);
           const found = await once(
             {
               id,

@@ -16,7 +16,8 @@ const commands = {
     "--check | --owner <email> [--dry-run] [--subdomain <name>] [--new-keys]   Put the server on Cloudflare with CLOUDFLARE_API_TOKEN",
   dream:
     "[--dry-run] [--limit <n>] [--max-usd <dollars>] [--without-terminal] <logs>...   Read logs once",
-  erase: "<id>   Permanently erase a message or note",
+  erase:
+    "<id> | --history session|project|before|exclude <value>   Erase a message, note or local session history",
   export: "<folder>   Export the record to a new or empty folder",
   feed: "[--since <time> | --all] [--max-usd-a-day <dollars>] [--without-terminal] [<logs>...]   Watch session logs",
   holding: "  Prepare the hook's list of decisions",

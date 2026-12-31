@@ -9,6 +9,7 @@ The [installed CLI](../README.md#quick-start) defaults to `~/.grovememory`. To m
 | index | GROVEMEMORY_INDEX_DIR |
 | models | GROVEINDEX_MODELS (defaults to the models folder under GROVEINDEX_STATE) |
 | record | GROVEMEMORY_DIR |
+| record.sessions | [Local session history](privacy.md#local-session-history) follows GROVEMEMORY_DIR with `.sessions` appended |
 | settings | GROVEMEMORY_CONFIG_DIR |
 | usage | GROVEMEMORY_USAGE_DIR |
 

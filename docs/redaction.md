@@ -16,6 +16,8 @@ A removed value becomes `[person:3fa9c1d2e0]`: its type, then part of a hash mad
 
 After a change to a list, run `grovememory redact-again <folder of logs>...`. It keeps the original paste and dialog layout, including messages saved before line marks. Format checks see through the marks when a private value follows its label on another line. It reads the original messages again and puts right the messages, what was read from them, and the search index at its next search. The command waits for the hook's local copy to finish rebuilding before it returns. If the command stops after replacing a file, running it again tells readers to refresh even when no text changes. A running program sees the updated message on its next lookup. If a new decision quotes words missing from the redacted message or reply, the record refuses it, including when it is part of a reading. Sync accepts repaired quotes even when a shorter name in the quote gets a different placeholder from the full name in the message. A note has no original, so in a note only words that `keep.txt` now lists and that a message also held come back. The index's folder can hold the old text for a while: delete it to be sure.
 
+[Local session history](privacy.md#local-session-history) uses steps 1 and 2. It checks whole tool results before keeping at most the first 700 and last 400 characters. Results from calls back into memory are omitted. `redact-again` also checks the retained text directly, even for deleted logs. It cannot restore text already removed from history.
+
 **What it cannot promise.** It lowers what is kept and does not make the record anonymous. These get through:
 
 - a credential in a shape it does not know that looks like words: a passphrase, a recovery phrase, a door code

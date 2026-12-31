@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import { quote } from "./session-help.ts";
 import { parseArgs } from "node:util";
 import { eraseLines } from "./brief.ts";
+import { historyFolder } from "./history-store.ts";
+import { deleteHistory } from "./history.ts";
 import { onlyFeeder } from "./feed.ts";
 import { removeRule } from "./codex-rules.ts";
 import { agents } from "./agents.ts";
@@ -37,6 +39,7 @@ async function deleteRecord() {
 
   let erased = false;
   try {
+    await clear("session history", () => deleteHistory(folder));
     await clear("saved search words", async () => {
       const usage = openUsage("feeder");
       if (usage) await eraseWords(usage.storage);
@@ -100,6 +103,7 @@ async function remaining(rule?: string) {
     ["Briefs", process.env.GROVEMEMORY_BRIEF_DIR],
     ["Cache", process.env.GROVEMEMORY_CACHE_DIR],
     ["Search index", process.env.GROVEMEMORY_INDEX_DIR],
+    ["Session history", historyFolder(folderIn(process.env))],
     ["Record", process.env.GROVEMEMORY_DIR],
   ] as const) {
     if (!folder) continue;

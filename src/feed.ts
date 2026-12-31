@@ -17,6 +17,7 @@ import { momentOf, timeZoneOf } from "./days.ts";
 import { above0 } from "./dream.ts";
 import { openFeed, type Options } from "./feed-run.ts";
 import { askGitHub } from "./github.ts";
+import { collectHistory } from "./history-worker.ts";
 import { isOff } from "./hook.ts";
 import { listen } from "./listen.ts";
 import { openModels } from "./models.ts";
@@ -96,6 +97,17 @@ export async function feed(options: Options, signal: AbortSignal): Promise<void>
   });
   watcher.on("error", ended.reject);
   let line: ReturnType<typeof listen> | undefined;
+  const endHistory =
+    options.history &&
+    collectHistory(
+      {
+        record: options.history,
+        settings,
+        roots: folders.roots,
+        withoutTerminal: options.withoutTerminal,
+      },
+      options.say ?? console.error,
+    );
   const unhear = options.server && options.hearRecord?.(sender.ask, ended.reject);
   try {
     awaitNewDay();
@@ -128,6 +140,7 @@ export async function feed(options: Options, signal: AbortSignal): Promise<void>
       });
     await ended.promise;
   } finally {
+    const closingHistory = endHistory && endHistory();
     unwatch();
     unhear?.();
     line?.end();
@@ -140,6 +153,7 @@ export async function feed(options: Options, signal: AbortSignal): Promise<void>
     sender.stop();
     saver.stop();
     await reader.close();
+    await closingHistory;
   }
 }
 
@@ -216,6 +230,7 @@ if (import.meta.main) {
       openRecord: (models) =>
         openRecord(process.env, openRedactor(process.env, models), usage?.refused),
       openSearch: () => openSearch(),
+      history: folder,
       briefs: process.env.GROVEMEMORY_BRIEF_DIR,
       server: openServer(settings),
       hearRecord: (...heard) => new LocalFolder(folder).watch(...heard),

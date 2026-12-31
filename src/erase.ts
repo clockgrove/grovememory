@@ -8,6 +8,8 @@
  * feeder does by itself.
  */
 import { access } from "node:fs/promises";
+import { eraseHistory } from "./history.ts";
+import { forgetIds } from "./history-store.ts";
 import { decisionId } from "./answers.ts";
 import { eraseLines } from "./brief.ts";
 import type { Item } from "./items.ts";
@@ -47,18 +49,21 @@ export interface Copies {
   usage?: Storage | undefined;
   /** The folder of the briefs. */
   briefs?: string | undefined;
+  /** Record folder beside which this machine keeps session history. */
+  history?: string;
 }
 
 /** Erases the items with these very ids and all that was made from them. Gives every id that went. */
 export async function eraseItems(
   record: MemoryRecord,
   given: readonly string[],
-  { usage, briefs }: Copies,
+  { usage, briefs, history }: Copies,
 ): Promise<ReadonlySet<string>> {
   const known = [...given, ...(await record.erased())];
   const gone = madeFrom(await record.items(), known);
   const ids = new Set([...known, ...gone.map((item) => item.id)]);
   // The record last, since what it still has says what is to go from the others.
+  if (history) forgetIds(history, ids);
   if (usage) await eraseWords(usage);
   if (briefs) await eraseLines(briefs, ids);
   await record.erase(given);
@@ -100,6 +105,10 @@ if (import.meta.main) {
   let search: LocalSearch | undefined;
   try {
     const [id, ...more] = process.argv.slice(2);
+    if (id === "--history") {
+      eraseHistory(more);
+      process.exit(0);
+    }
     if (!id || more.length) throw new Error("Give the id of one message or note.");
     const isThere =
       index &&
@@ -111,6 +120,7 @@ if (import.meta.main) {
     const usage = openUsage("feeder")?.storage;
     const { items, near, isIndexClear } = await erase(openRecord(), id, {
       briefs,
+      history: process.env.GROVEMEMORY_DIR,
       search,
       usage,
     });

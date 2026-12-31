@@ -68,7 +68,7 @@ An addition can be erased by its id. Local erasure waits for the hook writer in 
 
 ## Erasing
 
-`GROVEMEMORY_DIR=<folder> grovememory erase <id>` erases one message or note for good, with everything that was read from it: its readings and decisions, and what was said of those. Set `GROVEMEMORY_INDEX_DIR` and `GROVEMEMORY_BRIEF_DIR` as for the tools, so that it clears the search index and the briefs at once too. The feeder has the server do the same.
+`GROVEMEMORY_DIR=<folder> grovememory erase <id>` erases one message or note for good, with everything that was read from it: its readings and decisions, and what was said of those. Set `GROVEMEMORY_INDEX_DIR` and `GROVEMEMORY_BRIEF_DIR` as for the tools, so that it clears the search index and the briefs at once too. The feeder has the server do the same. Erasing a message here or applying its erasure from the server also clears its [local session history entry](privacy.md#local-session-history).
 
 **A copy of the record on another computer, or a restored backup, still has what was erased since it was made.** When a feeder there syncs that copy with the same server, the server refuses the item and names its record. When that is the copy's own, the feeder erases the item there too, with all that was made from it, from the search index, the briefs and the saved search words. Without a server, or while nothing syncs it, it stays: run the same command with the same id there, or delete the folder.
 
