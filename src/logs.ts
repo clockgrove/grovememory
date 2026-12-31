@@ -110,6 +110,9 @@ type Row = any;
 
 /** One log, or the part of it that was added after the byte `from`. */
 interface Part {
+  /** Only history reads observe Claude rows, including those in a helper's own file. */
+  observe?: (row: Row, project: () => Promise<string | undefined>) => Promise<void>;
+  helper?: boolean;
   path: string;
   from: number;
   /** Where to start reading, for what a message after `from` answers and the session's title. */
@@ -217,17 +220,28 @@ export async function filesOf(
 }
 
 /** An empty folder below a parent is normal. One that cannot be read is reported and makes a scan incomplete. */
-export async function scanLogs(source: LogFolders, skippedRoot?: (folder: string) => void) {
+export async function scanLogs(
+  source: LogFolders,
+  skippedRoot?: (folder: string) => void,
+  includeHelpers = false,
+) {
   let complete = true;
   const files = new Set<string>();
   const skipped = new Set<string>();
   let firstError: unknown;
   let watchingProjects = false;
 
+  const helpers = "*/subagents/agent-*.jsonl";
   // Glob hides inaccessible directories and skips linked projects. Walk the same levels as watchLogs.
   const scan = async (folder: string, level: LogLevel): Promise<boolean> => {
     await access(folder, constants.R_OK | constants.X_OK);
     let any = false;
+    if (includeHelpers && level === "project") {
+      for await (const path of glob(helpers, { cwd: folder })) {
+        files.add(join(folder, path));
+        any = true;
+      }
+    }
     for (const entry of await readdir(folder, { withFileTypes: true })) {
       const child = logChild(level, entry.name);
       if (!child) continue;
@@ -266,7 +280,9 @@ export async function scanLogs(source: LogFolders, skippedRoot?: (folder: string
         watchingProjects = true;
       } else if (Array.isArray(source)) {
         let any = false;
-        for await (const path of glob(projectLogs, { cwd })) {
+        for await (const path of glob(includeHelpers ? [...projectLogs, helpers] : projectLogs, {
+          cwd,
+        })) {
           files.add(join(cwd, path));
           any = true;
         }
@@ -639,6 +655,7 @@ async function* rows(
   count: Count,
   reached: (end: number) => void,
   allows?: LogOptions["allows"],
+  helper = false,
 ) {
   let reader = start ? await readerAt(path) : undefined;
   let firstPrompt = !start;
@@ -666,7 +683,7 @@ async function* rows(
       count("damaged rows"); // or still being written: the next run reads it
       continue;
     }
-    if (row === null || typeof row !== "object" || row.isSidechain) continue;
+    if (row === null || typeof row !== "object" || (row.isSidechain && !helper)) continue;
     reader ??= readerFor(row);
     const offset = reader ? end - Buffer.byteLength(line) - Number(whole) : 0;
     if (reader instanceof CopilotLog && reader.session && !local) {
@@ -847,7 +864,7 @@ export async function* find(
     return typeof row.cwd === "string" ? projectAt(row.cwd) : undefined;
   };
 
-  for (const { path, from, start } of parts) {
+  for (const { path, from, start, observe, helper } of parts) {
     /** What the session said in this file, in order. */
     const said: { at: string; text: string; model?: string }[] = [];
     let beforeRun: number | undefined;
@@ -870,7 +887,13 @@ export async function* find(
       count,
       reached,
       allows,
+      helper,
     )) {
+      if (observe && !reader) {
+        if (row.isCompactSummary) continue;
+        await observe(row, async () => projectOf(row, row.forkedFrom?.sessionId ?? row.sessionId));
+        if (helper) continue;
+      }
       const midTurn = reader instanceof CopilotLog && row.midTurn;
       if (reader instanceof CopilotLog && row.type === "assistant.turn_start") {
         // A tail may begin between calls, out of sight of the initiating prompt.
