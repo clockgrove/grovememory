@@ -19,6 +19,12 @@ test("lowercase paths retain identifiers and hide both home names", async () => 
   assert.deepEqual(rest, paths);
 });
 
+test("lowercase paths retain SHA digests with algorithm names", () => {
+  const hex = "9f2c4e7ab1d05c33";
+  assert.deepEqual(findFormats("~/.ollama/models/blobs/sha256-" + hex.repeat(4)), []);
+  assert.deepEqual(findFormats("store/v3/files/sha512-" + hex.repeat(8)), []);
+});
+
 test("only lowercase slash runs isolate a random component", () => {
   const part = "q9x7w2r8".repeat(5);
   const path = "dir/sub/" + part + "/tail";

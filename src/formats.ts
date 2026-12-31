@@ -285,6 +285,7 @@ function inLink({ groups, indices }: RegExpExecArray): Found[] {
   return found;
 }
 
+const SHA_PREFIX = /^sha\d+-/;
 const UUIDS = new RegExp(UUID, "gi");
 
 function isOpaque(value: string) {
@@ -304,13 +305,13 @@ function* opaque(text: string, links: [start: number, end: number][]): Generator
     if (value.includes("/") && !/[A-Z]/.test(value)) {
       for (const { 0: part, index } of value.matchAll(/[^/]{32,}/g)) {
         // Release directories can start with a hex digest followed by a short build label.
-        if (isOpaque(part.replace(/^[\da-f]{32,}-/, "")))
+        if (!SHA_PREFIX.test(part) && isOpaque(part.replace(/^[\da-f]{32,}-/, "")))
           yield { type: "secret", start: start + index, end: start + index + part.length };
       }
       continue;
     }
     if (!isOpaque(value)) continue;
-    if (/^sha\d+-/.test(value) || /sha\d+:$/.test(text.slice(Math.max(0, start - 9), start)))
+    if (SHA_PREFIX.test(value) || /sha\d+:$/.test(text.slice(Math.max(0, start - 9), start)))
       continue;
     yield { type: "secret", start, end: start + value.length };
   }
