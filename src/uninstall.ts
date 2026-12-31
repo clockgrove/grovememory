@@ -5,7 +5,7 @@ import { quote } from "./session-help.ts";
 import { parseArgs } from "node:util";
 import { eraseLines } from "./brief.ts";
 import { historyFolder } from "./history-store.ts";
-import { deleteHistory } from "./history.ts";
+import { deleteHistory } from "./erase-history.ts";
 import { onlyFeeder } from "./feed.ts";
 import { removeRule } from "./codex-rules.ts";
 import { agents } from "./agents.ts";

@@ -8,7 +8,7 @@
  * feeder does by itself.
  */
 import { access } from "node:fs/promises";
-import { eraseHistory } from "./history.ts";
+import { eraseHistory } from "./erase-history.ts";
 import { forgetIds } from "./history-store.ts";
 import { decisionId } from "./answers.ts";
 import { eraseLines } from "./brief.ts";

@@ -35,9 +35,11 @@ When Copilot is idle, the reader keeps messages with a `clientTurnId`. Ctrl+Q ca
 
 Messages typed while Copilot works can lack that ID. The reader keeps them when `delivery` is `queued` or `steering`. It skips marked subagent turns and automated messages, including those marked `agentAuthored`. A background `parentAgentTaskId` can appear on typed messages too. Use `--without-terminal` to leave out Copilot CLI prompts altogether.
 
-## Claude Code
+## Local session history
 
-The service also scans Claude Code [local session history](privacy.md#local-session-history) at low priority in a separate process. It starts at service startup and checks again 30 seconds after each pass. It includes subagent logs, respects session switch intervals and ignores the decision cutoff. File metadata lets it skip unchanged logs. Changed logs replay by entry id, so a later result completes the existing call. If the result arrives first, the store holds its redacted ends until the call arrives, even across restarts. Shortening or deleting a log leaves earlier entries in place. SQLite keeps the text once with an FTS5 word index and supports pattern matches on the text. Its rollback journal disappears after commit, so a read-only session can open the database while the service is stopped.
+The service scans Claude Code, Codex and Copilot CLI for [local session history](privacy.md#local-session-history) at low priority in a separate process. It starts at service startup and checks again 30 seconds after each pass. It includes subagent logs, respects session switch intervals and ignores the decision cutoff. File metadata lets it skip unchanged logs. Changed logs replay by entry id, so a later result completes the existing call. If the result arrives first, the store holds its redacted ends until the call arrives, even across restarts. Shortening or deleting a log leaves earlier entries in place. SQLite keeps the text once with an FTS5 word index and supports pattern matches on the text. Its rollback journal disappears after commit, so a read-only session can open the database while the service is stopped.
+
+## Claude Code
 
 Setup uses a quoted `projects/*` to read each project folder and watch new ones, including remote-control logs. An empty projects directory is allowed. An individual folder argument still needs session logs.
 
@@ -66,6 +68,10 @@ The log's own marks decide what is the person's:
 - Nothing is left out or joined because the same words stand in several sessions. People do that themselves: they send one instruction to three sessions, or say "yes" in each, and mean another thing every time.
 
 ### Past sessions as entries
+
+`codexEntries` in `src/codex-entries.ts` reads Codex `sessions` folders or directories of rollouts. It reads both plain and Zstandard-compressed rollouts. Saving typed messages still reads only plain logs. The last name for a thread in `session_index.jsonl` supplies its title. A typed entry's `legacyIds` lists any older record ids for that prompt. Assistant statements come from response items, so the completed event for the same statement adds no copy. An exec session has `unattended` set. A helper carries its thread id in `helper`. Both give prompts as messages.
+
+`copilotEntries` in `src/copilot-entries.ts` reads Copilot `session-state` or individual session folders. The name in `workspace.yaml` supplies the title. Subagent turns carry their agent id in `helper`, or their own session id for a detached session. Their prompts and messages from other agents have kind `message`. Copied events belong to the session named by their fork marker.
 
 `claudeEntries` in `src/claude-entries.ts` reads Claude project folders or a quoted `projects/*`. It returns the private, unredacted entries defined in `src/entries.ts`, oldest first. Each has its own time, id, session, harness, project when known and the session's last custom title when present. Copies share ids. Compaction summaries and task notifications supply no entries.
 

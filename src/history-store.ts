@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { stat } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { keptResult, memoryCall, textOf, visitClaude } from "./claude-entries.ts";
+import { visitClaude } from "./claude-entries.ts";
+import { codexPart } from "./codex-entries.ts";
+import { copilotPart } from "./copilot-entries.ts";
+import { keptResult, memoryCall, scriptFailed, visit } from "./history.ts";
 import { switches } from "./connect.ts";
 import { findFormats, type Found } from "./formats.ts";
 import { type LogOptions, scanLogs } from "./logs.ts";
@@ -64,6 +67,7 @@ function open(record: string) {
       if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='entries'").get()) db.exec(schema);
       db.exec("COMMIT");
     }
+    db.exec("CREATE TABLE IF NOT EXISTS aliases(legacy TEXT PRIMARY KEY, current TEXT)");
     return db;
   } catch (error) {
     db.close();
@@ -78,7 +82,10 @@ export function forgetIds(record: string, ids: Iterable<string>) {
   const mark = db.prepare("INSERT OR IGNORE INTO removed VALUES(?)");
   const drop = db.prepare("DELETE FROM entries WHERE id=?");
   const discard = db.prepare("DELETE FROM pending WHERE id=?");
-  for (const id of ids) {
+  const alias = db.prepare("SELECT current FROM aliases WHERE legacy=?");
+  for (const original of ids) {
+    mark.run(original);
+    const id = String(alias.get(original)?.current ?? original);
     mark.run(id);
     drop.run(id);
     discard.run(id);
@@ -186,11 +193,14 @@ export async function scanHistory(
   { record, settings, roots, ...options }: Scan,
   signal?: AbortSignal,
 ) {
-  const claude = roots.filter((root) => !["sessions", "session-state"].includes(basename(root)));
-  if (!claude.length) return 0;
-  const { files } = await scanLogs({ roots: claude }, undefined, true);
+  const readers = new Map<string, "codex" | "copilot">();
+  const { files } = await scanLogs({ roots }, undefined, true, true, readers);
   if (!files.length) return 0;
   using db = open(record);
+  const alias = db.prepare("INSERT OR IGNORE INTO aliases VALUES(?,?)");
+  const replaced = db.prepare("SELECT 1 FROM aliases WHERE legacy=?");
+  const removed = db.prepare("SELECT 1 FROM removed WHERE id=?");
+  const drop = db.prepare("DELETE FROM entries WHERE id=?");
   const logged = db.prepare("SELECT stamp FROM logs WHERE path=?");
   const checkpoint = db.prepare("INSERT OR REPLACE INTO logs VALUES(?,?)");
   const present = db.prepare(
@@ -225,6 +235,7 @@ export async function scanHistory(
       db.prepare("DELETE FROM entries WHERE id=?").run(id);
       markRemoved.run(id);
     } else {
+      if (completion === "exec" && scriptFailed(text)) failed = 1;
       finish.run(completion === "omit" ? "" : text, Date.parse(end) - Date.parse(at), failed, id);
     }
   }
@@ -271,113 +282,123 @@ export async function scanHistory(
       if (!--left) await commit();
     };
     const unattended = new Set<string>();
-    await visitClaude(
-      [path],
-      { ...options, notMine: scripted, allows },
-      {
-        historyStore: true,
-        signal,
-        title() {},
-        mark(session) {
-          unattended.add(session);
-        },
-        unattended: (session) => unattended.has(session),
-        async skippedCall(id) {
-          begin();
-          suppressCall(id);
-          await end();
-        },
-        async entry(entry) {
-          begin();
-          const { id, at, session, project = "", helper = "" } = entry;
-          const s = "s" + hash(session),
-            p = "p" + hash(project);
-          const excluded = denied.get(s, p, at);
-          if (entry.kind === "run" && excluded) {
-            // A late result can fall after the cutoff even when its call cannot.
-            suppressCall(id);
-          } else if (
-            !erased!.has(id) &&
-            !present.get(id, id) &&
-            !excluded &&
-            allows(session, Date.parse(at))
-          ) {
-            const run = entry.kind === "run" ? entry : undefined;
-            const values = [session, project, helper, run?.name ?? ""];
-            const formats = new Map<number, Found[]>();
-            if (entry.kind === "run") inputFields(entry.input, values, formats);
-            else values.push(entry.text);
-            const [sid, place, agent, name, ...body] = await redactor.redact(values, {
-              readNames: false,
-              formats,
-            });
-            const completion =
-              run && memoryCall(run.name, run.input)
-                ? "omit"
-                : run?.name === "AskUserQuestion"
-                  ? "dialog"
-                  : "keep";
-            add.run(
-              id,
-              at,
-              sid!,
-              place!,
-              agent!,
-              s,
-              p,
-              entry.kind === "typed" && unattended.has(session) ? "message" : entry.kind,
-              name!,
-              body.join("\n"),
-              completion,
-            );
-            const earlier = run && pending.get(id);
-            if (earlier) {
-              complete(
-                id,
-                at,
-                completion,
-                String(earlier.at),
-                String(earlier.result),
-                Number(earlier.failed),
-                Boolean(earlier.answered),
-              );
-              discard.run(id);
+    const sink: Parameters<typeof visitClaude>[2] = {
+      historyStore: true,
+      signal,
+      title() {},
+      mark(session) {
+        unattended.add(session);
+      },
+      unattended: (session) => unattended.has(session),
+      async skippedCall(id) {
+        begin();
+        suppressCall(id);
+        await end();
+      },
+      async entry(entry) {
+        begin();
+        const { id, at, session, project = "", helper = "" } = entry;
+        const s = "s" + hash(session),
+          p = "p" + hash(project);
+        if (entry.kind === "typed" && entry.legacyIds) {
+          for (const old of entry.legacyIds) {
+            if (old === id) continue;
+            alias.run(old, id);
+            drop.run(old);
+            if (erased!.has(old) || removed.get(old)) {
+              markRemoved.run(id);
+              drop.run(id);
             }
           }
-          await end();
-        },
-        async result(id, result) {
-          begin();
-          const run = call.get(id);
-          const s = "s" + hash(result.session);
-          const p = "p" + hash(result.project ?? "");
-          if (
-            run ||
-            (!erased!.has(id) &&
-              !present.get(id, id) &&
-              !denied.get(s, p, result.at) &&
-              !pending.get(id))
-          ) {
-            const [text = ""] =
-              run?.completion === "omit" ? [] : await clean(redactor, textOf(result.content));
-            const kept = keptResult(text);
-            if (run)
-              complete(
-                id,
-                String(run.at),
-                String(run.completion),
-                result.at,
-                kept,
-                Number(result.failed),
-                result.answered,
-              );
-            else
-              save.run(id, result.at, s, p, kept, Number(result.failed), Number(result.answered));
+        }
+        const excluded = denied.get(s, p, at) || !allows(session, Date.parse(at));
+        if (entry.kind === "run" && excluded) {
+          // A late result can fall after the cutoff even when its call cannot.
+          suppressCall(id);
+        } else if (!erased!.has(id) && !present.get(id, id) && !excluded && !replaced.get(id)) {
+          const run = entry.kind === "run" ? entry : undefined;
+          const values = [session, project, helper, run?.name ?? ""];
+          const formats = new Map<number, Found[]>();
+          if (entry.kind === "run") inputFields(entry.input, values, formats);
+          else values.push(entry.text);
+          const [sid, place, agent, name, ...body] = await redactor.redact(values, {
+            readNames: false,
+            formats,
+          });
+          const completion =
+            run && memoryCall(run.name, run.input, run.harness)
+              ? "omit"
+              : run?.name === "AskUserQuestion"
+                ? "dialog"
+                : run?.harness === "codex" && run.name === "exec"
+                  ? "exec"
+                  : "keep";
+          add.run(
+            id,
+            at,
+            sid!,
+            place!,
+            agent!,
+            s,
+            p,
+            entry.kind === "typed" && unattended.has(session) ? "message" : entry.kind,
+            name!,
+            body.join("\n"),
+            completion,
+          );
+          const earlier = run && pending.get(id);
+          if (earlier) {
+            complete(
+              id,
+              at,
+              completion,
+              String(earlier.at),
+              String(earlier.result),
+              Number(earlier.failed),
+              Boolean(earlier.answered),
+            );
+            discard.run(id);
           }
-          await end();
-        },
+        }
+        await end();
       },
-    );
+      async result(id, result) {
+        if (!allows(result.session, Date.parse(result.at))) return;
+        begin();
+        const run = call.get(id);
+        const s = "s" + hash(result.session);
+        const p = "p" + hash(result.project ?? "");
+        if (
+          run ||
+          (!erased!.has(id) &&
+            !present.get(id, id) &&
+            !denied.get(s, p, result.at) &&
+            !pending.get(id))
+        ) {
+          const [text = ""] = run?.completion === "omit" ? [] : await clean(redactor, result.text);
+          const kept = keptResult(text);
+          if (run)
+            complete(
+              id,
+              String(run.at),
+              String(run.completion),
+              result.at,
+              kept,
+              Number(result.failed),
+              !!result.answered,
+            );
+          else
+            save.run(id, result.at, s, p, kept, Number(result.failed), Number(!!result.answered));
+        }
+        await end();
+      },
+    };
+    const filters = { ...options, notMine: scripted, allows };
+    const harness = readers.get(path);
+    if (harness) {
+      const part = harness === "codex" ? codexPart(path, sink) : copilotPart(path, sink);
+      await visit([part], filters, harness, sink);
+    } else await visitClaude([path], filters, sink);
     begin();
     checkpoint.run(key, stamp);
     await commit();

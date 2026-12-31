@@ -12,6 +12,7 @@ import { CodexLog } from "./codex-logs.ts";
 import { agents, readerFor } from "./agents.ts";
 import { inOrder } from "./order.ts";
 import { git } from "./git.ts";
+import { createZstdDecompress } from "node:zlib";
 import { createHash } from "node:crypto";
 import { constants, createReadStream, existsSync } from "node:fs";
 import { access, glob, readdir, realpath, stat } from "node:fs/promises";
@@ -96,6 +97,7 @@ type Place = () => Promise<string> | string;
 /** How a message was given: on its own, while the session worked, in a dialog, as `/name words`, as `!`. */
 export type Way = "typed" | "mid-turn" | "dialog" | "command" | "shell";
 interface Found {
+  legacyIds?: string[];
   message: NewMessage;
   way: Way;
   terminal: boolean;
@@ -110,6 +112,14 @@ type Row = any;
 
 /** One log, or the part of it that was added after the byte `from`. */
 interface Part {
+  history?: {
+    harness: "codex" | "copilot";
+    observe: (
+      row: Row,
+      project: () => Promise<string | undefined>,
+      fileSession?: string,
+    ) => Promise<void>;
+  };
   /** Only history reads observe Claude rows, including those in a helper's own file. */
   skippedCall?: (id: string) => Promise<void>;
   observe?: (row: Row, project: () => Promise<string | undefined>) => Promise<void>;
@@ -129,10 +139,13 @@ interface Part {
 export async function* lines(
   path: string,
   start: number,
+  archives = false,
 ): AsyncGenerator<{ line: string; end: number; whole: boolean }> {
   let parts: Buffer[] = [];
   let read = start;
-  for await (const chunk of createReadStream(path, { start, highWaterMark: 1 << 20 })) {
+  const input = createReadStream(path, { start, highWaterMark: 1 << 20 });
+  const stream = archives && path.endsWith(".zst") ? input.compose(createZstdDecompress()) : input;
+  for await (const chunk of stream) {
     let from = 0;
     for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, from)) {
       const line = Buffer.concat([...parts, chunk.subarray(from, end)]).toString();
@@ -227,6 +240,8 @@ export async function scanLogs(
   source: LogFolders,
   skippedRoot?: (folder: string) => void,
   includeHelpers = false,
+  archives = false,
+  readers?: Map<string, "codex" | "copilot">,
 ) {
   let complete = true;
   const files = new Set<string>();
@@ -246,13 +261,18 @@ export async function scanLogs(
       }
     }
     for (const entry of await readdir(folder, { withFileTypes: true })) {
-      const child = logChild(level, entry.name);
+      const child =
+        archives && level === "day" && entry.name.endsWith(".jsonl.zst")
+          ? "log"
+          : logChild(level, entry.name);
       if (!child) continue;
       const path = join(folder, entry.name);
       try {
         const target = entry.isSymbolicLink() ? await stat(path) : entry;
         if (child === "log") {
           if (!target.isFile()) continue;
+          if (level === "day") readers?.set(path, "codex");
+          if (level === "copilot") readers?.set(path, "copilot");
           files.add(path);
           any = true;
         } else if (target.isDirectory()) {
@@ -283,9 +303,16 @@ export async function scanLogs(
         watchingProjects = true;
       } else if (Array.isArray(source)) {
         let any = false;
-        for await (const path of glob(includeHelpers ? [...projectLogs, helpers] : projectLogs, {
-          cwd,
-        })) {
+        for await (const path of glob(
+          archives
+            ? [...projectLogs, "*.jsonl.zst"]
+            : includeHelpers
+              ? [...projectLogs, helpers]
+              : projectLogs,
+          {
+            cwd,
+          },
+        )) {
           files.add(join(cwd, path));
           any = true;
         }
@@ -558,8 +585,8 @@ export const wholeFiles = async (folders: string[]) =>
   (await filesOf(folders)).map((path): Part => ({ path, from: 0, start: 0 }));
 
 /** A tail scan needs the rollout header even when it starts halfway through a turn. */
-async function readerAt(path: string) {
-  for await (const { line } of lines(path, 0)) {
+async function readerAt(path: string, archives = false) {
+  for await (const { line } of lines(path, 0, archives)) {
     if (!line.trim()) continue;
     try {
       return readerFor(JSON.parse(line));
@@ -599,7 +626,7 @@ export async function parentLog(path: string, session: string, files?: string[])
 async function rolloutFile(
   path: string,
   id: string,
-  { files, history }: { files?: string[]; history?: boolean },
+  { files, history, archives }: { files?: string[]; history?: boolean; archives?: boolean },
 ) {
   if (!isSessionId(id)) return;
   const folder = dirname(path);
@@ -607,13 +634,13 @@ async function rolloutFile(
   const dated = basename(root) === "sessions";
   const cwd = dated ? root : folder;
   const pattern = (dated ? "????/??/??/" : "") + "rollout-*" + id + ".jsonl";
-  const candidates = files ?? glob(pattern, { cwd });
+  const candidates = files ?? glob(archives ? [pattern, pattern + ".zst"] : pattern, { cwd });
   for await (const file of candidates) {
     const candidate = files ? file : join(cwd, file);
-    const name = basename(candidate, ".jsonl");
+    const name = basename(basename(candidate, ".zst"), ".jsonl");
     if (!rollout(candidate) || !(name.endsWith("-" + id) || (history && name.endsWith("_" + id))))
       continue;
-    const reader = await readerAt(candidate);
+    const reader = await readerAt(candidate, archives);
     if (!(reader instanceof CodexLog) || !isSessionId(reader.session)) continue;
     if (reader.session === id && name.endsWith("-" + id)) return { path: candidate, reader };
     if (history && name.endsWith("-" + reader.session + "_" + id))
@@ -621,12 +648,12 @@ async function rolloutFile(
   }
 }
 
-async function* rolloutHistory(path: string, reader: CodexLog) {
+async function* rolloutHistory(path: string, reader: CodexLog, archives = false) {
   const seen = new Set<string>();
   while (reader.history && !seen.has(reader.history.rollout)) {
     const { rollout, end } = reader.history;
     seen.add(rollout);
-    const parent = await rolloutFile(path, rollout, { history: true });
+    const parent = await rolloutFile(path, rollout, { history: true, archives });
     if (!parent) return;
     yield { ...parent, end };
     path = parent.path;
@@ -635,11 +662,16 @@ async function* rolloutHistory(path: string, reader: CodexLog) {
 }
 
 /** Replay only the shared prefix into the answer reader. Never yield its prompts. */
-async function inheritedReply(path: string, reader: CodexLog, allows?: LogOptions["allows"]) {
-  for await (const { path: parent, end } of rolloutHistory(path, reader)) {
+async function inheritedReply(
+  path: string,
+  reader: CodexLog,
+  allows?: LogOptions["allows"],
+  archives = false,
+) {
+  for await (const { path: parent, end } of rolloutHistory(path, reader, archives)) {
     let original: CodexLog | undefined;
     let prompted = false;
-    for await (const part of lines(parent, 0)) {
+    for await (const part of lines(parent, 0, archives)) {
       if (part.end > end) break;
       let row: Row;
       try {
@@ -666,6 +698,7 @@ async function* rows(
   reached: (end: number) => void,
   allows?: LogOptions["allows"],
   helper = false,
+  history?: Part["history"],
 ) {
   let reader = start ? await readerAt(path) : undefined;
   let firstPrompt = !start;
@@ -675,7 +708,7 @@ async function* rows(
   let older = false;
   let complete = from;
   let pending: { row: Row; end: number; reader: CodexLog } | undefined;
-  for await (const { line, end, whole } of lines(path, start)) {
+  for await (const { line, end, whole } of lines(path, start, history?.harness === "codex")) {
     // A scan can stop between copied prompts and the marker that names their owner.
     if (!segment.length && complete > from) {
       reached(complete);
@@ -694,6 +727,13 @@ async function* rows(
       continue;
     }
     if (row === null || typeof row !== "object" || (row.isSidechain && !helper)) continue;
+    if (!reader && history) {
+      if (history.harness === "codex" && row.type === "session_meta")
+        reader = new CodexLog(row.payload, true);
+      else if (history.harness === "copilot" && row.type === "session.start")
+        reader = new CopilotLog(row.data, row.timestamp, true);
+      else continue;
+    }
     reader ??= readerFor(row);
     const offset = reader ? end - Buffer.byteLength(line) - Number(whole) : 0;
     if (reader instanceof CopilotLog && reader.session && !local) {
@@ -703,7 +743,9 @@ async function* rows(
         const marker = copilotFork(message);
         if (marker && marker.of !== reader.session) {
           const sessionId = marker.of;
-          const parent = segment.some((item) => item.initial && item.row.type === "user")
+          const parent = segment.some(
+            (item) => item.initial && (item.row.type === "user" || item.row.event),
+          )
             ? await copilotHeader(path, sessionId)
             : undefined;
           for (const item of segment) {
@@ -727,7 +769,7 @@ async function* rows(
         yield* segment;
         segment.length = 0;
       } else {
-        const translated = reader.row(row, offset);
+        const translated = history ? reader.historyRow(row, offset) : reader.row(row, offset);
         if (translated) {
           older ||= time < reader.started;
           segment.push({
@@ -741,7 +783,32 @@ async function* rows(
       }
     }
     if (reader) {
-      row = reader.row(row, offset, allows);
+      const event = row;
+      row =
+        history && reader instanceof CopilotLog
+          ? reader.historyRow(event, offset)
+          : reader.row(event, offset, allows);
+      if (
+        history &&
+        reader instanceof CodexLog &&
+        reader.session &&
+        !reader.copied &&
+        event.type === "response_item" &&
+        (event.payload?.thread_id == null || event.payload.thread_id === reader.session)
+      ) {
+        yield {
+          row: {
+            event,
+            offset,
+            sessionId: reader.session,
+            cwd: reader.cwd,
+            helper: reader.helper,
+            unattended: reader.unattended,
+          },
+          end,
+          reader,
+        };
+      }
       // A review's own task_started follows its entry and identifies inherited turns.
       if (pending?.row.review?.copied) pending = undefined;
       if (!row) continue;
@@ -749,7 +816,7 @@ async function* rows(
 
     if (reader instanceof CodexLog) {
       if (firstPrompt && end > from && !row.reply && reader.history) {
-        row.reply = await inheritedReply(path, reader, allows).catch((error) => {
+        row.reply = await inheritedReply(path, reader, allows, !!history).catch((error) => {
           if (!unavailableFolder(error)) throw error;
         });
       }
@@ -773,6 +840,11 @@ async function* rows(
               ...completed,
               reply: prior.reply,
               legacyIds: prior.legacy ? [prior.uuid] : undefined,
+              ...(history && {
+                historyIds: [
+                  ...new Set([...(completed.legacyIds ?? []), (prior.legacy ? prior : row).uuid]),
+                ],
+              }),
             },
             end: pending.end,
             reader,
@@ -874,7 +946,7 @@ export async function* find(
     return typeof row.cwd === "string" ? projectAt(row.cwd) : undefined;
   };
 
-  for (const { path, from, start, observe, skippedCall, helper, historyStore } of parts) {
+  for (const { path, from, start, observe, helper, history, skippedCall, historyStore } of parts) {
     /** What the session said in this file, in order. */
     const said: { at: string; text: string; model?: string }[] = [];
     let beforeRun: number | undefined;
@@ -898,8 +970,26 @@ export async function* find(
       reached,
       allows,
       helper,
+      history,
     )) {
-      if (historyStore && reader) break;
+      if (historyStore && reader && !history) break;
+      if (history) {
+        const project = async () => projectOf(row, row.sessionId);
+        if (row.event)
+          await history.observe(
+            row,
+            project,
+            reader instanceof CopilotLog ? reader.session : undefined,
+          );
+        if (reader instanceof CodexLog && (reader.helper || reader.unattended)) {
+          if (row.type === "user")
+            await history.observe(
+              { ...row, helper: reader.helper, unattended: reader.unattended },
+              project,
+            );
+          continue;
+        }
+      }
       if (observe && !reader) {
         if (
           allows &&
@@ -1035,7 +1125,13 @@ export async function* find(
           ...(worked.length && { worked: mostUsed(worked) }),
           ...(former.length && { renamed: former }),
         };
-        return { message: { ...base, ...message, ...evidence }, way, terminal };
+        const aliases = history && reader instanceof CodexLog && (row.historyIds ?? row.legacyIds);
+        return {
+          message: { ...base, ...message, ...evidence },
+          way,
+          terminal,
+          ...(aliases && { legacyIds: aliases.map((id: string) => "codex-" + id) }),
+        };
       };
 
       const answered =
