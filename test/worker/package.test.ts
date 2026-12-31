@@ -197,7 +197,13 @@ test("install the packed command and run the memory without a checkout", async (
   assert.ok(!(await readdir(h.dir)).includes("parts"));
 
   // Use the real installer, with the same provider and model substitutes as the setup tests.
+  const registry = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) =>
+      /^(https?_proxy|no_proxy|npm_config_.*proxy)$/i.test(key),
+    ),
+  );
   const online = {
+    ...registry,
     ...h.env,
     PATH: h.root + ":" + process.env.PATH,
     npm_config_cache: process.env.npm_config_cache ?? join(root, "cache"),
@@ -312,7 +318,12 @@ test("install the packed command and run the memory without a checkout", async (
   assert.equal(
     execFileSync(bin, ["deploy", "--check"], {
       ...options,
-      env: { ...env, PATH: process.env.PATH, npm_config_cache: online.npm_config_cache },
+      env: {
+        ...env,
+        ...registry,
+        PATH: process.env.PATH,
+        npm_config_cache: online.npm_config_cache,
+      },
     }).trim(),
     "Local deployment check passed. The Worker builds.",
   );
