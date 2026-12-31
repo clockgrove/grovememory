@@ -58,14 +58,7 @@ test("local session windows, exact continuation and shared passage budget", asyn
       });
       assert.equal(numbers(text).length, 2);
       for (const colour of ["red", "green"])
-        assert.ok(
-          text.includes(
-            "Apr 1, 4:00 AM claude-code kiln-" +
-              (colour === "red" ? "long" : "other") +
-              " · person · typed\n> Émail " +
-              colour,
-          ),
-        );
+        assert.ok(text.includes(`Apr 1, 4:00 AM claude-code "Émail ${colour}" · person · typed`));
     }
     assert.match(await call(name, { ...args, session: "empty" }), /No matching session/);
   }

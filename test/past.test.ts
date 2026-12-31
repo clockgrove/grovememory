@@ -116,8 +116,8 @@ test("past 1 independent lists and title matches", async (t) => {
   const { call } = await setup(t);
   const text = await call("past_find", { query: "blue" });
   assert.match(text, /Person typed \(newest last\)\n#.*person.*\n/);
-  assert.match(text, /Agents said\n#.*agent.*\n> Porcelain wheel\n> blue/);
-  assert.match(text, /Agents ran\n#.*agent.*\n> Porcelain wheel\n> Bash\n> command\n> blue mix/);
+  assert.match(text, /Agents said\n#.*"Porcelain wheel" · agent.*\n> blue/);
+  assert.match(text, /Agents ran\n#.*"Porcelain wheel" · agent.*\n> Bash\n> command\n> blue mix/);
   assert.match(
     await call("past_find", { query: "glaze" }),
     /Answering .*:\n> blue question\?\n> blue glaze/,
@@ -241,10 +241,7 @@ test("past 4 pages through an entry larger than an answer", async (t) => {
     const page = await call("past_read", { entry, start });
     assert.ok(page.length < 29000);
     const next = /\[…\]\nUse past_read .*"start":(\d+)\} for more\.$/.exec(page);
-    read += page.slice(
-      page.indexOf("\n> ", page.indexOf("\n> Porcelain wheel") + 1) + 3,
-      next?.index,
-    );
+    read += page.slice(page.indexOf("\n> ") + 3, next?.index);
     start = next ? Number(next[1]) : undefined;
   }
   assert.ok(read === words);
@@ -271,10 +268,7 @@ test("past 5 shared filters, local time, source and session identity", async (t)
             ? { at: day(1) }
             : {};
     const text = await call(name, { ...args, ...filter });
-    assert.match(
-      text,
-      /#\d+ Apr 3, 2031, 4:00 AM claude-code kiln · person · typed\n> Porcelain wheel/,
-    );
+    assert.match(text, /#\d+ Apr 3, 2031, 4:00 AM claude-code "Porcelain wheel" · person · typed/);
     assert.doesNotMatch(text, /permit|waiting|mix/);
     for (const mismatch of [
       { session: "reed" },
