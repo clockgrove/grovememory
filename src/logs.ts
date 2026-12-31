@@ -34,7 +34,7 @@ export interface LogOptions {
   notMine?: (text: string) => boolean;
   /** Only for re-redaction. Keep the layout the record received. */
   useOriginal?: (id: string, text: string) => boolean;
-  allows?: (session: string, at: number) => boolean;
+  allows?: (session: string, at: number, through?: number) => boolean;
   acceptsContext?: (session: string, project: string | undefined, at: string) => boolean;
   /** The project the owner set for a session, by the session's id. */
   projects?: Readonly<Record<string, string>>;
@@ -98,6 +98,7 @@ type Place = () => Promise<string> | string;
 /** How a message was given: on its own, while the session worked, in a dialog, as `/name words`, as `!`. */
 export type Way = "typed" | "mid-turn" | "dialog" | "command" | "shell";
 interface Found {
+  answeringStart?: number;
   answeringSession?: string;
   answeringProjects?: string[];
   cwd?: string;
@@ -704,7 +705,7 @@ async function* rolloutHistory(path: string, reader: CodexLog, archives = false)
 
 // Codex assembles replies inside its reader, including from parent rollouts.
 // Apply source-project removals there, before text can cross a fork or cwd change.
-type Source = { sourceSession?: string; projects?: string[] };
+type Source = { earliest?: number; sourceSession?: string; projects?: string[] };
 type Context = (row: Row) => Promise<Source | undefined>;
 async function codexSource(reader: CodexLog, row: Row, context: Context) {
   return context({ sessionId: reader.session, cwd: reader.cwd, timestamp: row.timestamp });
@@ -1209,13 +1210,15 @@ export async function* find(
       const row = pendingTitles.get(session);
       if (!row || !observe) return;
       pendingTitles.delete(session);
-      if (next === undefined && allows && !allows(session, Infinity)) return;
       const project = await projectOf(row, session);
       const previous = previousTime.get(session);
+      // An entire off period can pass without a single timed row.
+      const from = previous ?? next ?? Infinity;
+      const to = next ?? Infinity;
+      if (allows && !allows(session, Math.min(from, to), Math.max(from, to))) return;
       const times = [previous, next].filter((time) => time !== undefined);
       if (!times.length) times.push(NaN);
       for (const time of times) {
-        if (allows && !allows(session, time)) return;
         const at = Number.isFinite(time) ? new Date(time).toISOString() : "";
         if (acceptsContext && !acceptsContext(session, project, at)) return;
       }
@@ -1422,6 +1425,8 @@ export async function* find(
         const aliases = history && reader instanceof CodexLog && (row.historyIds ?? row.legacyIds);
         return {
           message: { ...base, ...message, ...evidence },
+          ...(historyStore &&
+            answerSource?.earliest !== undefined && { answeringStart: answerSource.earliest }),
           ...(answerSource?.projects && { answeringProjects: answerSource.projects }),
           ...(answerSource?.sourceSession && { answeringSession: answerSource.sourceSession }),
           way,

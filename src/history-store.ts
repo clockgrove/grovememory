@@ -32,7 +32,7 @@ CREATE TABLE entries(
   sessionKey TEXT, projectKey TEXT, kind TEXT, name TEXT, body TEXT, result TEXT,
   completion TEXT, durationMs INTEGER, failed INTEGER,
   harness TEXT NOT NULL, title TEXT, unattended INTEGER NOT NULL, human INTEGER NOT NULL,
-  answering TEXT, answeringAt TEXT, model TEXT, answeringProjects TEXT, answeringSessionKey TEXT
+  answering TEXT, answeringAt TEXT, answeringStart TEXT, model TEXT, answeringProjects TEXT, answeringSessionKey TEXT
 );
 CREATE INDEX bySession ON entries(sessionKey,harness);
 CREATE VIRTUAL TABLE words USING fts5(name,body,result,content='entries');
@@ -65,7 +65,7 @@ function open(record: string) {
   try {
     db.exec("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY");
     const ready = db.prepare(
-      "SELECT 1 FROM pragma_table_info('entries') WHERE name='answeringSessionKey'",
+      "SELECT 1 FROM pragma_table_info('entries') WHERE name='answeringStart'",
     );
     if (!ready.get()) {
       db.exec("BEGIN IMMEDIATE");
@@ -129,8 +129,8 @@ export function forgetHistory(
   db.prepare("DELETE FROM pending WHERE " + match).run(...args);
   const { changes } = db.prepare("DELETE FROM entries WHERE " + match).run(...args);
   const clear =
-    "UPDATE entries SET answering=NULL, answeringAt=NULL, model=NULL, answeringProjects=NULL, answeringSessionKey=NULL WHERE ";
-  if (what === "before") db.prepare(clear + "answeringAt < ?").run(until);
+    "UPDATE entries SET answering=NULL, answeringAt=NULL, answeringStart=NULL, model=NULL, answeringProjects=NULL, answeringSessionKey=NULL WHERE ";
+  if (what === "before") db.prepare(clear + "coalesce(answeringStart, answeringAt) < ?").run(until);
   else if (what === "session") db.prepare(clear + `answeringSessionKey IN (${family})`).run(key);
   else db.prepare(clear + "? IN (SELECT value FROM json_each(answeringProjects))").run(key);
   db.exec("COMMIT");
@@ -245,7 +245,7 @@ export async function scanHistory(
   ) SELECT id FROM ancestors`);
   const denied = db.prepare("SELECT 1 FROM limits WHERE scope IN ('all',?,?) AND until>?");
   const add = db.prepare(
-    "INSERT INTO entries(id,at,session,project,helper,sessionKey,projectKey,kind,name,body,completion,harness,title,unattended,human,answering,answeringAt,model,answeringProjects,answeringSessionKey) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO entries(id,at,session,project,helper,sessionKey,projectKey,kind,name,body,completion,harness,title,unattended,human,answering,answeringAt,answeringStart,model,answeringProjects,answeringSessionKey) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
   );
   const call = db.prepare(
     "SELECT at,completion FROM entries WHERE id=? AND kind='run' AND durationMs IS NULL",
@@ -400,11 +400,11 @@ export async function scanHistory(
       }
       return ancestors;
     }
-    function allowed(session: string, time: number) {
-      if (!allows(session, time)) return false;
+    function allowed(session: string, time: number, through?: number) {
+      if (!allows(session, time, through)) return false;
       for (const key of lineage(session)) {
         const id = switched.get(key);
-        if (id && !allows(id, time)) return false;
+        if (id && !allows(id, time, through)) return false;
       }
       return true;
     }
@@ -579,6 +579,9 @@ export async function scanHistory(
             Number(human),
             answering || null,
             reply?.answeringAt ?? null,
+            reply && location?.answeringStart !== undefined
+              ? new Date(location.answeringStart).toISOString()
+              : null,
             model || null,
             reply && location?.answeringProjects
               ? JSON.stringify(location.answeringProjects.map((project) => "p" + hash(project)))

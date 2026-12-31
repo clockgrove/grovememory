@@ -352,3 +352,33 @@ test("stored 5 clears inherited answers when their source session is erased", as
     ["spool", "Yes", null, null, null],
   ]);
 });
+
+test("stored 5 removes a multipart reply that spans the cutoff", async (t) => {
+  const h = await setup(t);
+  const part = (n: number, text: string) =>
+    cx(n, "event_msg", {
+      type: "item_completed",
+      item: { type: "AgentMessage", content: [{ type: "Text", text }] },
+    });
+  await h.write("", meta() + part(1, "Old") + part(3, "New") + prompt(4), start);
+  await h.scan();
+  const reply = () => h.rows("answering,answeringAt", "WHERE kind='typed'");
+  assert.deepEqual(reply(), [["Old\nNew", at(3)]]);
+  forgetHistory(h.record, "before", at(2));
+  assert.deepEqual(reply(), [[null, null]]);
+});
+
+test("stored 6 keeps an untimed rename private after the switch comes back on", async (t) => {
+  const h = await setup(t);
+  const local = await switches(h.settings);
+  await local.apply([{ id: "loom", revision: "a", on: false }], Date.parse(at(2)));
+  await h.write(said(1, "one") + untimed("hidden"), meta(), start);
+  await h.scan();
+  await local.apply([{ id: "loom", revision: "b", on: true }], Date.parse(at(4)));
+  await appendFile(h.a, said(5, "two"));
+  await h.scan();
+  assert.deepEqual(h.rows("title"), [[null], [null]]);
+  await appendFile(h.a, untimed("visible"));
+  await h.scan();
+  assert.deepEqual(h.rows("title"), [["visible"], ["visible"]]);
+});

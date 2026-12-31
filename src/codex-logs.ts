@@ -66,7 +66,15 @@ export class CodexLog {
   }
   #turn = 0;
   #last = { timestamp: undefined as unknown, count: 0 };
-  #reply: { projects?: string[]; at: string; text: string; model: string | undefined } | undefined;
+  #reply:
+    | {
+        earliest?: number;
+        projects?: string[];
+        at: string;
+        text: string;
+        model: string | undefined;
+      }
+    | undefined;
   #items = false;
 
   readonly helper?: string;
@@ -223,8 +231,13 @@ export class CodexLog {
     const previous = this.#items ? this.#reply?.text : undefined;
     if (previous && this.#reply?.projects)
       projects = [...new Set([...this.#reply.projects, ...(projects ?? [])])];
+    const earliest =
+      previous && this.#reply
+        ? Math.min(this.#reply.earliest ?? Date.parse(this.#reply.at), Date.parse(at))
+        : undefined;
     this.#items = item;
     this.#reply = {
+      ...(earliest !== undefined && Number.isFinite(earliest) && { earliest }),
       ...(projects && { projects }),
       at,
       text: previous ? previous + "\n" + text.trim() : text.trim(),
