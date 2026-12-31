@@ -425,8 +425,8 @@ test("it says why an earlier update was given up before it deploys it again", as
 });
 
 test("the image of GroveIndex is the one for text, of the package's release", async () => {
-  const { dependencies } = JSON.parse(await readFile(join(ROOT, "package.json"), "utf8"));
-  assert.equal((await publishedImage()).tag, `${dependencies["@clockgrove/groveindex"]}-text`);
+  const { devDependencies } = JSON.parse(await readFile(join(ROOT, "package.json"), "utf8"));
+  assert.equal((await publishedImage()).tag, `${devDependencies["@clockgrove/groveindex"]}-text`);
 });
 
 test("what was deployed in this run is not deployed again", async () => {

@@ -1,21 +1,16 @@
+import { projectName } from "./items.ts";
+import { openProjects } from "./open.ts";
+import { readSecret } from "./models.ts";
 /** One tool call from a connected session. Never take the session id from an argument. */
 import { isSearchOnly, decisionsOff } from "./search-only.ts";
 import { shellAgent, shellSession as session } from "./agents.ts";
 import { localRecord, recordPathError, setting } from "./local-settings.ts";
 import { stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { isPast, pastInputs } from "./past-tools.ts";
 import { past } from "./past.ts";
-import { toolInputs } from "./mcp.ts";
 import { outside, writable, writeFailure } from "./sandbox.ts";
-import { serveLocal } from "./stdio.ts";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { isConnected, isOff, switches } from "./connect.ts";
-import { projectName } from "./items.ts";
-import { openProjects } from "./open.ts";
-import { readSecret } from "./models.ts";
 import { sessionHelp, toolCommand } from "./session-help.ts";
 
 const { GROVEMEMORY_CONFIG_DIR: settings, GROVEMEMORY_SERVER: override } = process.env;
@@ -49,9 +44,10 @@ async function call(folder: string, id: string, given: string[], home?: string) 
     process.exitCode = 1;
   }
   if (!name) return fail(sessionHelp(folder, await isSearchOnly(folder)));
-  const inputs = { ...toolInputs(), ...pastInputs };
+  const inputs = isPast(name) ? pastInputs : (await import("./mcp.ts")).toolInputs();
   const tool = JSON.stringify(name);
-  if (!Object.hasOwn(inputs, name)) return fail(`Unknown GroveMemory tool ${tool}.`);
+  const schema = Object.entries(inputs).find(([key]) => key === name)?.[1];
+  if (!schema) return fail(`Unknown GroveMemory tool ${tool}.`);
   if (extra.length) return fail(`Give ${tool} only one JSON argument, in quotes.`);
   let args;
   try {
@@ -62,7 +58,7 @@ async function call(folder: string, id: string, given: string[], home?: string) 
   if (!args || typeof args !== "object" || Array.isArray(args))
     return fail(`Give ${tool} a JSON object as its argument.`);
   if (name === "add_note") args.session = id;
-  const checked = inputs[name as keyof typeof inputs].safeParse(args);
+  const checked = schema.safeParse(args);
   if (!checked.success) {
     const issue = checked.error.issues[0];
     if (!issue) return fail(`Invalid arguments for ${tool}.`);
@@ -87,6 +83,7 @@ async function call(folder: string, id: string, given: string[], home?: string) 
     return;
   }
   const address = override ?? (await setting(folder, "server"));
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const client = new Client({ name: "grovememory-session", version: "1" });
   let unreachable: string | undefined;
   let closeLocal: (() => Promise<void>) | undefined;
@@ -108,6 +105,9 @@ async function call(folder: string, id: string, given: string[], home?: string) 
         const project = projectName(args.project);
         if (project) args.project = (await openProjects(process.env))(project);
       }
+      const { StreamableHTTPClientTransport } = await import(
+        "@modelcontextprotocol/sdk/client/streamableHttp.js"
+      );
       await client.connect(
         new StreamableHTTPClientTransport(url, {
           async fetch(input, init) {
@@ -154,7 +154,9 @@ async function call(folder: string, id: string, given: string[], home?: string) 
       if (usage && !(await writable(join(usage, "events")))) env.GROVEMEMORY_USAGE_DIR = "";
       // The agent reads what is printed here. What a library remarks on the machine is no answer.
       console.warn = () => {};
+      const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
       const [caller, server] = InMemoryTransport.createLinkedPair();
+      const { serveLocal } = await import("./stdio.ts");
       closeLocal = await serveLocal(server, env, (error) => writeFailure(error, target || folder));
       await client.connect(caller);
     }

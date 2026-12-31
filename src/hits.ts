@@ -6,12 +6,7 @@
  */
 import { scriptMessages } from "./readings.ts";
 import { createHash } from "node:crypto";
-import {
-  GroveIndexError,
-  type Index,
-  type IndexHit,
-  type PutDocument,
-} from "@clockgrove/groveindex/client";
+import type { Index, IndexHit, PutDocument } from "@clockgrove/groveindex/client";
 import type { Decision, Item, Message, Note } from "./items.ts";
 import { type Standing, standings } from "./view.ts";
 
@@ -170,6 +165,7 @@ export async function putTexts<Document>(
     await index.put(some.map(([, hit]) => toDocument(hit, textOf(hit))));
     return [];
   } catch (error) {
+    const { GroveIndexError } = await import("@clockgrove/groveindex/client");
     if (!(error instanceof GroveIndexError && OF_A_TEXT.includes(error.code))) throw error;
     if (some.length === 1) {
       console.error(`The search index refuses a text: ${error.name} ${error.code}`);

@@ -4,7 +4,7 @@ The details behind [installing the web app](web-app.md#install-it).
 
 `grovememory deploy --owner <email address>` makes the buckets, the keys, the Worker with its settings and the search index's server, and the Access application, and then looks at the server from outside. It changes nothing that is right already, so run it again after a stop, or to deploy newer code.
 
-Use the [installed command](../README.md#quick-start) on Linux or macOS (x64 or arm64). It includes Wrangler, the Cloudflare SDK and the Worker. The settings folder defaults to `~/.grovememory/settings`. For another location, export `GROVEMEMORY_CONFIG_DIR` for `grovememory deploy` and the sessions that use it.
+Use the [installed command](../README.md#quick-start) on Linux or macOS (x64 or arm64). The first deployment command for each release (including `deploy --check`) fetches Wrangler, the Cloudflare SDK, GroveIndex and their dependencies into `~/.grovememory/parts/deploy` (about 1.3 GB on disk). If the download fails, rerun the command. The settings folder defaults to `~/.grovememory/settings`. For another location, export `GROVEMEMORY_CONFIG_DIR` for `grovememory deploy` and the sessions that use it.
 
 **Once, in Cloudflare's dashboard.** A phone will do:
 
