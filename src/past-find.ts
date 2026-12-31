@@ -117,10 +117,12 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
       String(a.at).localeCompare(String(b.at)) || Number(a.rowid) - Number(b.rowid);
     // Identical full texts tie on rank. A lower-ranked entry can still show
     // the same passage when only the omitted text differs.
+    // Inspect at most one extra page for those copies after the list fills.
+    let remaining = limit;
     let oldestCut: Row | undefined;
     for (const hit of hits) {
       if (selected.size === limit) {
-        if (!oldestCut || hit.at === undefined) break;
+        if (!oldestCut || hit.at === undefined || remaining-- === 0) break;
         if (compare(hit, oldestCut) <= 0) continue;
       }
       const row = get.get(hit.rowid!)!;

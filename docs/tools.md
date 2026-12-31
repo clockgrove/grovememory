@@ -43,9 +43,9 @@ All four accept `session` (part of a title in any case or the start of a session
 
 `past_find` shows up to 7 typed messages in time order, 9 agent statements and 6 calls, the latter two ranked best first. Typed messages can match by what they answered. Agent statements can include the person's next reply. Naming a session by its full title in the question also brings the newest 12 typed messages across named sessions first. To narrow either search, give `kind` (`typed`, `said` or `run`). With `kind`, `past_find` shows up to 16 matches and includes the title list only for `typed`.
 
-`past_grep` shows the newest 25 matches, oldest first, around each entry's first match. `past_typed` shows the newest 60 messages. Repeat either call with the suggested `to` to see earlier entries.
+`past_grep` shows the newest 25 matches, oldest first, around each entry's first match. `past_typed` shows the newest 60 messages. Repeat either call with the suggested `to` to see earlier entries. When a page splits entries with the same timestamp, keep the suggested `#` and entry number after the timestamp.
 
-With `at` alone, `past_read` shows running calls first. A call without a recorded result counts if no message followed it in that session by the requested moment. Then come up to eight recently active sessions, those with typed messages first, with their last four entries and the time of the next one if known. Follow the suggested entry numbers to read in either direction. Use `start` to continue inside a long entry.
+With `at` alone, `past_read` shows running calls first. A call without a recorded result counts if no message followed it in that session by the requested moment. Then come the eight most recently active sessions (or fewer if there are fewer), ordered with those with typed messages first, with their last four entries and the time of the next one if known. Follow the suggested entry numbers to read in either direction. Use `start` to continue inside a long entry.
 
 Answers stay under 29,000 characters by shortening passages as needed. The answer warns while filling or when the history service cannot be seen running.
 

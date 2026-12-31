@@ -155,3 +155,14 @@ test("the newest identical passage represents even a higher-ranked match", async
     ["claude-said-u2-0"],
   );
 });
+
+test("a full list bounds further passage reads for common matches", async (t) => {
+  const { search, ctx } = await setup(t, [
+    "Kiln",
+    Array.from({ length: 100 }, (_, i) => said("glaze " + i + " " + "clay ".repeat(210 + i))),
+  ]);
+  const reads = t.mock.method(ctx.hidden, "has");
+  const rows = search("how do we release the glaze", "said")[0]!;
+  assert.equal(rows.length, 16);
+  assert.ok(reads.mock.callCount() <= 32);
+});

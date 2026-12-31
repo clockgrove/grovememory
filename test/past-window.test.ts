@@ -95,3 +95,43 @@ test("local session windows, exact continuation and shared passage budget", asyn
   const short = await call("past_typed", { session, from: at(100), to: at(101) });
   assert.match(short, /Answering Apr 1, 5:39 AM: \[…\]z+answer end\nOK/);
 });
+
+test("grep and typed page through entries sharing a timestamp", async (t) => {
+  const { logs, settings, env } = await home(t);
+  await mkdir(settings, { recursive: true });
+  await mkdir(join(logs, "pots"));
+  const timestamp = "2031-04-01T09:00:00.000Z";
+  const rows = Array.from({ length: 61 }, (_, i) =>
+    JSON.stringify({
+      sessionId: "tiles",
+      uuid: "tile" + i,
+      timestamp,
+      type: "user",
+      origin: { kind: "human" },
+      message: { content: "glaze " + i },
+    }),
+  );
+  await writeFile(join(logs, "pots/tiles.jsonl"), rows.join("\n") + "\n");
+  await scanHistory({ record: env.GROVEMEMORY_DIR, settings, roots: [logs], readers: 1 });
+  for (const [name, args, sizes] of [
+    ["past_grep", { pattern: "glaze" }, [25, 25, 11]],
+    ["past_typed", {}, [60, 1]],
+  ] as const) {
+    let to: string | undefined;
+    const ids: number[] = [];
+    for (const size of sizes) {
+      const response = await past(name, { ...args, to }, env);
+      const text = response.content[0]!.text;
+      assert.equal(response.isError, false, text);
+      const page = Array.from(text.matchAll(/^#(\d+) /gm), (m) => Number(m[1]));
+      assert.equal(page.length, size);
+      ids.unshift(...page);
+      to = text.match(/"to":"([^"]+)"/)?.[1];
+      assert.equal(to, ids.length < 61 ? timestamp + "#" + page[0] : undefined);
+    }
+    assert.deepEqual(
+      ids,
+      Array.from({ length: 61 }, (_, i) => i + 1),
+    );
+  }
+});

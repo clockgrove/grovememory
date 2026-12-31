@@ -70,13 +70,18 @@ test("moment looks up running calls and the latest visible entries by index", as
   );
   assert.deepEqual(
     result.sessions.map((s) => s.rows[0]!.session),
-    ["kiln", "wheel14", "wheel13", "wheel12", "wheel11", "wheel10", "wheel9", "wheel8"],
+    ["wheel14", "wheel13", "wheel12", "wheel11", "wheel10", "wheel9", "wheel8", "wheel7"],
+  );
+  const earlier = snapshot(db, day(12), filter, new Set());
+  assert.deepEqual(
+    earlier.sessions.map((s) => s.rows[0]!.session),
+    ["kiln", "wheel12", "wheel11", "wheel10", "wheel9", "wheel8", "wheel7", "wheel6"],
   );
   assert.deepEqual(
-    result.sessions[0]!.rows.map((r) => String(r.body).split("\n").at(-1)),
+    earlier.sessions[0]!.rows.map((r) => String(r.body).split("\n").at(-1)),
     ["stale", "waiting", "sift", "weigh"],
   );
-  assert.equal(result.sessions[0]!.next, day(16));
+  assert.equal(earlier.sessions[0]!.next, day(16));
   assert.equal(result.more, true);
   assert.equal(result.omitted, false);
   const hidden = new Set([

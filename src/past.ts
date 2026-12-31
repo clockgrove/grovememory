@@ -99,7 +99,7 @@ function moment(time: string, zone: string) {
 
 function filters(db: DatabaseSync, args: PastArgs, zone: string): Filter | undefined {
   const terms = ["1"];
-  const values: string[] = [];
+  const values: Filter["values"] = [];
   if (args.session !== undefined) {
     const key = "s" + hash(args.session);
     const part = args.session.toLowerCase();
@@ -138,8 +138,14 @@ function filters(db: DatabaseSync, args: PastArgs, zone: string): Filter | undef
     values.push(moment(args.from, zone));
   }
   if (args.to) {
-    terms.push("at<?");
-    values.push(moment(args.to, zone));
+    const cursor = /^(.+Z)#([1-9]\d*)$/.exec(args.to);
+    if (cursor) {
+      terms.push("(at,rowid)<(?,?)");
+      values.push(moment(cursor[1]!, zone), Number(cursor[2]));
+    } else {
+      terms.push("at<?");
+      values.push(moment(args.to, zone));
+    }
   }
   return { where: terms.join(" AND "), values, timed: !!(args.from || args.to) };
 }
@@ -257,8 +263,12 @@ async function lookup(
     }
     return result;
   }
-  function earlier(row: { at?: SQLOutputValue }) {
-    lines.push(`For earlier entries use "to":"${row.at}".`);
+  function earlier(
+    row: { at?: SQLOutputValue; rowid?: SQLOutputValue },
+    previous: { at?: SQLOutputValue },
+  ) {
+    const tie = previous.at === row.at ? "#" + row.rowid : "";
+    lines.push(`For earlier entries use "to":"${row.at}${tie}".`);
   }
   if (args.query !== undefined) {
     for (const section of find(db, args, filter, {
@@ -278,12 +288,13 @@ async function lookup(
   } else if (args.pattern !== undefined) {
     const result = await grep(
       db,
-      { ...filter, file, pattern: args.pattern, flags: args.flags ?? "i", hidden, take: 25 },
+      { ...filter, file, pattern: args.pattern, flags: args.flags ?? "i", hidden, take: 26 },
       grepTimeoutMs,
     );
     omitted = result.omitted;
     lines.push(`${result.count} matches. Narrow with kind, session, from or to.`);
     const get = db.prepare("SELECT * FROM entries WHERE rowid=? AND id=?");
+    const previous = result.hits.length > 25 ? result.hits.shift() : undefined;
     for (const hit of result.hits) {
       const row = get.get(hit.rowid, hit.id);
       if (!row) continue;
@@ -300,7 +311,7 @@ async function lookup(
         );
       });
     }
-    if (result.count > 25) earlier(result.hits[0]!);
+    if (previous) earlier(result.hits[0]!, previous);
     lines.push("Use past_read with an entry number for more.");
   } else if (name === "past_typed") {
     const rows = take(
@@ -311,8 +322,7 @@ async function lookup(
         .iterate(...values),
       61,
     );
-    const more = rows.length > 60;
-    if (more) rows.pop();
+    const previous = rows.length > 60 ? rows.pop() : undefined;
     lines.push("Person typed (newest last)");
     for (const row of rows.reverse()) {
       const text = String(row.body ?? "");
@@ -328,7 +338,7 @@ async function lookup(
       });
     }
     if (!rows.length) lines.push("No entries.");
-    if (more) earlier(rows[0]!);
+    if (previous) earlier(rows[0]!, previous);
     lines.push("Use past_read with an entry number for more.");
   } else if (args.entry || (at && args.session)) {
     const center = args.entry

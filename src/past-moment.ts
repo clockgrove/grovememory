@@ -46,15 +46,20 @@ export function snapshot(
       if (visible(row)) rows.push(row);
       if (rows.length === 5) break;
     }
-    if (rows.length) candidates.push({ pair, rows, human: !!typed.get(Number(n), at) });
+    if (rows.length) candidates.push({ pair, rows, n: Number(n) });
   }
   candidates.sort(
     (a, b) =>
-      Number(b.human) - Number(a.human) ||
       String(b.rows[0]!.at).localeCompare(String(a.rows[0]!.at)) ||
       Number(b.rows[0]!.rowid) - Number(a.rows[0]!.rowid),
   );
-  const sessions = candidates.slice(0, 8).map(({ pair, rows }) => {
+  const latest = candidates.slice(0, 8).map(({ pair, rows, n }) => ({
+    pair,
+    rows,
+    human: !!typed.get(n, at),
+  }));
+  latest.sort((a, b) => Number(b.human) - Number(a.human));
+  const sessions = latest.map(({ pair, rows }) => {
     const following = next.get(...values, ...pair, at);
     const showNext = following && visible(following);
     return {
