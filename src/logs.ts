@@ -192,9 +192,12 @@ async function* archiveChunks(input: ReadStream) {
   }
 }
 
+const MAX_LINE = 64 << 20;
+
 /**
  * Each line and the byte after it, and whether it is whole or its end is not there yet. By bytes, as
  * `readline` also breaks a line at U+2028, which JSON leaves inside a string.
+ * Report oversized rows as blank so checkpoints still advance over their bytes.
  */
 export async function* lines(
   path: string,
@@ -210,15 +213,21 @@ export async function* lines(
   for await (const chunk of stream) {
     let from = 0;
     for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, from)) {
-      const line = Buffer.concat([...parts, chunk.subarray(from, end)]).toString();
       const size = held + end - from;
+      const line =
+        size > MAX_LINE
+          ? ""
+          : parts.length
+            ? Buffer.concat([...parts, chunk.subarray(from, end)]).toString()
+            : chunk.toString("utf8", from, end);
       parts = [];
       held = 0;
       from = end + 1;
       yield { line, end: read + from, whole: true, size };
     }
-    parts.push(chunk.subarray(from));
     held += chunk.length - from;
+    if (held > MAX_LINE) parts.length = 0;
+    else if (from < chunk.length) parts.push(chunk.subarray(from));
     read += chunk.length;
   }
   yield { line: Buffer.concat(parts).toString(), end: read, whole: false, size: held };
@@ -541,7 +550,7 @@ function wordsOf(
 ): Words {
   const blocks: Row[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
   const whole = blocks
-    .filter((block) => block.type === "text")
+    .filter((block) => block?.type === "text" && typeof block.text === "string")
     .map((block) => block.text)
     .join("\n")
     .toWellFormed();
@@ -552,7 +561,7 @@ function wordsOf(
       pastes(whole, full ? Infinity : PASTE, (part) => nameUploads(withoutReminders(part, claude)));
   const { pasted } = read;
   const any = pasted || typed.replace(UPLOAD, "").trim() !== "";
-  const pictures = blocks.filter((block) => block.type === "image").length;
+  const pictures = blocks.filter((block) => block?.type === "image").length;
   const note = pictures
     ? `\n[${pictures === 1 ? "picture" : `${pictures} pictures`} attached]`
     : "";
@@ -653,7 +662,7 @@ function statement(row: Row) {
   if (synthetic && !row.isApiErrorMessage) return;
   const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
   const text = blocks
-    .map((block) => (block.type === "text" ? block.text : ""))
+    .map((block) => (block?.type === "text" && typeof block.text === "string" ? block.text : ""))
     .join("")
     .trim();
   if (text) return { at: row.timestamp, text, model: synthetic ? undefined : row.message.model };
@@ -665,7 +674,7 @@ function answeringOf({ at, text, model }: { at: string; text: string; model?: st
   return {
     answering: text.toWellFormed(),
     ...(!Number.isNaN(time.getTime()) && { answeringAt: time.toISOString() }),
-    ...(model && { model }),
+    ...(typeof model === "string" && model && { model }),
   };
 }
 
@@ -754,7 +763,13 @@ async function* rolloutHistory(path: string, reader: CodexLog, archives = false)
 type Source = { earliest?: number; sourceSession?: string; projects?: string[] };
 type Context = (row: Row) => Promise<Source | undefined>;
 async function codexSource(reader: CodexLog, row: Row, context: Context) {
-  return context({ sessionId: reader.session, cwd: reader.cwd, timestamp: row.timestamp });
+  // A rewritten fork can carry its parent’s answer into the first local turn.
+  const thread = row.payload?.thread_id;
+  const sessionId =
+    typeof thread === "string" && thread && thread !== reader.session
+      ? thread
+      : (reader.copied && reader.forkedFrom) || reader.session;
+  return context({ sessionId, cwd: reader.cwd, timestamp: row.timestamp });
 }
 
 type HistoryRead = Part["history"] & { placeOf: (from: string) => Place | undefined };
@@ -795,11 +810,24 @@ async function inheritedReply(
         if (history) registerRepository(original, row.payload, history);
       } else if (row) {
         const source = context ? await codexSource(original, row, context) : {};
-        if (original.row(row, 0, source ? allows : () => false, source?.projects)) prompted = true;
+        if (
+          original.row(
+            row,
+            0,
+            source ? allows : () => false,
+            source?.projects,
+            source?.sourceSession,
+          )
+        )
+          prompted = true;
       }
       if (part.end === end) break;
     }
-    if (original?.lastReply) return { ...original.lastReply, sourceSession: original.session };
+    if (original?.lastReply)
+      return {
+        ...original.lastReply,
+        sourceSession: original.lastReply.sourceSession ?? original.session,
+      };
     if (!original || prompted) return;
   }
 }
@@ -815,6 +843,13 @@ async function* storeLines(path: string, start: number, highWaterMark?: number) 
   }
 }
 
+function invalidHeader(row: Row) {
+  return (
+    (row.type === "session_meta" && typeof row.payload?.id !== "string") ||
+    (row.type === "session.start" && typeof row.data?.sessionId !== "string")
+  );
+}
+
 /** Read only enough of a changed log to link helpers before importing any entries. */
 export async function historyHeader(path: string, harness?: "codex" | "copilot") {
   for await (const { line } of storeLines(path, 0, 8192)) {
@@ -824,12 +859,14 @@ export async function historyHeader(path: string, harness?: "codex" | "copilot")
     } catch {
       continue;
     }
+    if (typeof row?.type !== "string" || invalidHeader(row)) continue;
     if ((!harness || harness === "codex") && row?.type === "session_meta")
       return { harness: "codex" as const, header: new CodexLog(row.payload, true) };
     if ((!harness || harness === "copilot") && row?.type === "session.start")
       return { harness: "copilot" as const, header: new CopilotLog(row.data, row.timestamp, true) };
     // An explicit directory may contain Claude logs. Stop at their first valid row.
-    if (!harness) return { harness: "claude-code" as const };
+    if (!harness && typeof (row.forkedFrom?.sessionId ?? row.sessionId) === "string")
+      return { harness: "claude-code" as const };
   }
 }
 
@@ -917,6 +954,7 @@ async function* rows(
     }
     if (row === null || typeof row !== "object" || (row.isSidechain && !helper)) continue;
     if (!reader && history) {
+      if (invalidHeader(row)) continue;
       let header: CodexLog | CopilotLog;
       if (history.harness === "codex" && row.type === "session_meta") {
         header = new CodexLog(row.payload, true);
@@ -1013,7 +1051,13 @@ async function* rows(
       row =
         history && reader instanceof CopilotLog
           ? reader.historyRow(event, offset)
-          : reader.row(event, offset, source ? allows : () => false, source?.projects);
+          : reader.row(
+              event,
+              offset,
+              source ? allows : () => false,
+              source?.projects,
+              source?.sourceSession,
+            );
       if (
         history &&
         reader instanceof CodexLog &&
@@ -1174,7 +1218,7 @@ export async function* find(
   const projectAt = async (folder: string) => (await placeAt(folder))?.();
   const projectOf = (row: Row, session: string) => {
     const set = projects[session] ?? projects[row.sessionId];
-    if (set !== undefined) return projectName(set) || undefined;
+    if (typeof set === "string") return projectName(set) || undefined;
     return typeof row.cwd === "string" ? projectAt(row.cwd) : undefined;
   };
 
@@ -1195,6 +1239,7 @@ export async function* find(
     async function context(row: Row): Promise<Source | undefined> {
       const session = row.forkedFrom?.sessionId ?? row.sessionId;
       if (!acceptsContext || !session) return {};
+      if (typeof session !== "string") return;
       let project = await projectOf(row, session);
       if (!project && history?.fallback && projects[session] === undefined) {
         const place = row.repository ? placeOf(row.repository) : row.place;
@@ -1280,6 +1325,7 @@ export async function* find(
               (block) =>
                 block?.type === "tool_use" &&
                 block.name === "AskUserQuestion" &&
+                typeof block.id === "string" &&
                 block.id === dialogId,
             )
           )
@@ -1330,6 +1376,7 @@ export async function* find(
             if (
               block?.type === "tool_use" &&
               block.name === "AskUserQuestion" &&
+              typeof block.id === "string" &&
               ids.has(placeKey(String(block.id)))
             ) {
               dialogs.set(block.id, { ...source, at: row.timestamp, model: row.message.model });
@@ -1367,7 +1414,7 @@ export async function* find(
         const at = Number.isFinite(time) ? new Date(time).toISOString() : "";
         if (acceptsContext && !acceptsContext(session, project, at)) return;
       }
-      await observe(row, async () => project);
+      await observe({ ...row, sentAtMs: previous ?? next }, async () => project);
     }
 
     prompts: for await (const item of rows(
@@ -1399,15 +1446,16 @@ export async function* find(
       if (
         historyStore &&
         !reader &&
-        typeof row.sessionId !== "string" &&
-        typeof row.forkedFrom?.sessionId !== "string"
+        typeof (row.forkedFrom?.sessionId ?? row.sessionId) !== "string"
       )
         continue;
       const owner = row.forkedFrom?.sessionId ?? row.sessionId;
       if (placed && !reader && row.type === "assistant" && !row.isCompactSummary) {
         const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
         const asked = blocks.flatMap((block) =>
-          block?.type === "tool_use" && block.name === "AskUserQuestion"
+          block?.type === "tool_use" &&
+          block.name === "AskUserQuestion" &&
+          typeof block.id === "string"
             ? [placeKey(String(block.id))]
             : [],
         );
@@ -1521,12 +1569,21 @@ export async function* find(
         }
         if (
           historyStore &&
-          blocks.some((block) => block.type === "tool_use" && block.name === "AskUserQuestion")
+          blocks.some(
+            (block) =>
+              block?.type === "tool_use" &&
+              block.name === "AskUserQuestion" &&
+              typeof block.id === "string",
+          )
         )
           dialogs.clear();
         if (!dialogs.size) dialogPlaces.clear();
         for (const block of blocks)
-          if (block.type === "tool_use" && block.name === "AskUserQuestion") {
+          if (
+            block?.type === "tool_use" &&
+            block.name === "AskUserQuestion" &&
+            typeof block.id === "string"
+          ) {
             dialogs.set(block.id, { ...source, at: row.timestamp, model: row.message.model });
             if (begin !== undefined) dialogPlaces.set(block.id, [begin, end]);
           }
@@ -1536,7 +1593,7 @@ export async function* find(
           continue;
         }
         for (const block of blocks) {
-          if (block.type !== "tool_use") continue;
+          if (block?.type !== "tool_use") continue;
           const { names, folders } = placesOf(block.input);
           for (const name of names) if (projectName(name)) work(() => named(name));
           if (byFolder) for (const folder of folders) work(await placeAt(folder));
@@ -1562,7 +1619,7 @@ export async function* find(
       const uuid: string = row.uuid;
       const session: string = row.forkedFrom?.sessionId ?? row.sessionId;
       const when = new Date(row.sentAtMs ?? row.timestamp);
-      if (!uuid || !session || Number.isNaN(when.getTime())) {
+      if (typeof uuid !== "string" || !uuid || !session || Number.isNaN(when.getTime())) {
         count("damaged rows");
         continue;
       }
@@ -1627,7 +1684,10 @@ export async function* find(
       };
 
       const answered =
-        Array.isArray(content) && content.find((part) => part.type === "tool_result");
+        Array.isArray(content) &&
+        content.find(
+          (part) => part?.type === "tool_result" && typeof part.tool_use_id === "string",
+        );
       if (answered) {
         const result = row.toolUseResult;
         let dialog = dialogs.get(answered.tool_use_id);
@@ -1639,14 +1699,22 @@ export async function* find(
           if (result?.answers) count(UNSEEN); // it was asked before the part that is read
           continue;
         }
-        if (!result?.answers || !result.questions) {
+        if (!result?.answers || !Array.isArray(result.questions)) {
           count("dialogs dismissed");
           continue;
         }
         answerSource = dialog;
         for (const [at, question] of result.questions.entries()) {
+          if (
+            typeof question?.question !== "string" ||
+            !Array.isArray(question.options) ||
+            question.options.some((option: Row) => typeof option?.label !== "string")
+          )
+            continue;
           const notes = result.annotations?.[question.question]?.notes;
-          const answers = [result.answers[question.question] ?? []].flat();
+          const answers = [result.answers[question.question] ?? []]
+            .flat()
+            .filter((value) => typeof value === "string");
           const answer = [...answers.map((value) => dialogAnswer(question, value)), notes ?? []]
             .flat()
             .join("\n");

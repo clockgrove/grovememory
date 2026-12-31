@@ -14,6 +14,8 @@ Reader threads check and redact whole values before handing text to the writer. 
 
 The empty `record.sessions/history.gate` lock file gives an erase, limit or redaction command the next turn after the current write transaction. The service holds an exclusive lock on the empty `record.sessions/history.service` file so readers can tell when it stops. SQLite removes its rollback journal after commit. Read-only sessions can search while the service fills the store and after it stops. If a commit was interrupted, restart the service to recover the database before reading it. Deleting the history on uninstall removes both lock files too.
 
+Removing history before a day also removes earlier session titles. For an untimed Claude Code title the service uses the surrounding events. For a Codex or Copilot title without a date it uses the file modification time. A log need not say which message supplied its title, so erasing a message clears the session’s current title. The tools show the first 12 characters of the session id until a newer title with different text appears. The store remembers the title’s order and a hash to prevent a replay from restoring it.
+
 Erasing a message by id also removes its history entry, including when this computer learns of the erasure from the server. An agent may have repeated the erased words later in the session. To remove the whole session, including those repetitions, use the first command below. Substitute your session id, project name or day.
 
 | Command | Effect on local history |
@@ -23,7 +25,7 @@ Erasing a message by id also removes its history entry, including when this comp
 | `grovememory erase --history before YYYY-MM-DD` | Remove entries earlier than midnight at the start of the day in the configured time zone. |
 | `grovememory erase --history exclude <name>` | Remove the project and leave it out from then on. |
 
-These commands leave the original logs and decision record alone. Use the repository name as in [session logs](logs.md). Erasing a session clears replies copied from it or its helpers into other sessions. Removing or excluding a project also clears replies copied from it into messages in other projects. The store remembers removals across scans. Uninstall lists the retained store. `grovememory uninstall --delete-record` removes it, including its local exclusion rules.
+These commands leave the original logs and decision record alone. Use the repository name as in [session logs](logs.md). Erasing a session clears replies copied from it or its helpers into other sessions, including forks in Claude Code, Codex and Copilot. Removing or excluding a project also clears replies copied from it into messages in other projects. The store remembers removals across scans. Uninstall lists the retained store. `grovememory uninstall --delete-record` removes it, including its local exclusion rules.
 
 ## Hosted processing
 

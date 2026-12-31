@@ -59,6 +59,7 @@ export class CodexLog {
   #copied = false;
   #automated = false;
   #review: { text: string; turn: number; copied: boolean; legacyIds: string[] } | undefined;
+  readonly forkedFrom?: string;
   readonly history?: { rollout: string; end: number };
 
   get lastReply() {
@@ -68,6 +69,7 @@ export class CodexLog {
   #last = { timestamp: undefined as unknown, count: 0 };
   #reply:
     | {
+        sourceSession?: string;
         earliest?: number;
         projects?: string[];
         at: string;
@@ -108,6 +110,7 @@ export class CodexLog {
           meta.thread_source === "tui_side_chat"))
     ) {
       this.session = meta.id;
+      if (typeof meta.forked_from_id === "string") this.forkedFrom = meta.forked_from_id;
       const base = meta.history_base;
       if (
         typeof base?.thread_id === "string" &&
@@ -124,6 +127,7 @@ export class CodexLog {
     offset: number,
     allows?: (session: string, at: number) => boolean,
     projects?: string[],
+    sourceSession?: string,
   ) {
     if (!this.session || !payload) return;
     if (type === "turn_context") {
@@ -150,14 +154,15 @@ export class CodexLog {
     const session = this.session;
     const allowed = () => !allows || allows(session, Date.parse(timestamp));
     if (type === "response_item" && payload.type === "message" && payload.role === "assistant") {
-      if (allowed()) this.reply(timestamp, textOf(payload, "output_text", "\n"), false, projects);
+      if (allowed())
+        this.reply(timestamp, textOf(payload, "output_text", "\n"), false, projects, sourceSession);
       return;
     }
     if (type !== "event_msg") return;
     if (payload.type === "agent_message" && typeof payload.message === "string" && allowed())
-      return this.reply(timestamp, payload.message, false, projects);
+      return this.reply(timestamp, payload.message, false, projects, sourceSession);
     if (payload.type === "item_completed" && payload.item?.type === "AgentMessage" && allowed())
-      return this.reply(timestamp, textOf(payload.item, "Text"), true, projects);
+      return this.reply(timestamp, textOf(payload.item, "Text"), true, projects, sourceSession);
     // Review entry precedes task_started, so both turn flags still belong to the previous turn.
     const review = customReview(payload);
     const prompt = review ?? codexPrompt(payload);
@@ -224,7 +229,13 @@ export class CodexLog {
       .slice(0, 32);
   }
 
-  private reply(at: string, text?: string, item = false, projects?: string[]) {
+  private reply(
+    at: string,
+    text?: string,
+    item = false,
+    projects?: string[],
+    sourceSession?: string,
+  ) {
     if (!text?.trim() || (this.#items && !item)) return;
     this.#review = undefined;
     // The same answer can also appear as a response item or a legacy event.
@@ -236,7 +247,10 @@ export class CodexLog {
         ? Math.min(this.#reply.earliest ?? Date.parse(this.#reply.at), Date.parse(at))
         : undefined;
     this.#items = item;
+    if (sourceSession === this.session) sourceSession = undefined;
+    if (previous && this.#reply?.sourceSession) sourceSession = this.#reply.sourceSession;
     this.#reply = {
+      ...(sourceSession && { sourceSession }),
       ...(earliest !== undefined && Number.isFinite(earliest) && { earliest }),
       ...(projects && { projects }),
       at,
