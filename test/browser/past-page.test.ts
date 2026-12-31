@@ -208,17 +208,18 @@ test("the page puts newest replies first and dims only their context in both vie
   const scan = { roots: [logs], settings, record, projects: { kiln: "pots" }, readers: 1 };
   assert.equal(await scanHistory(scan), 1);
   const short = "Should we keep the satin finish or the cobalt?";
+  const followUp = "So, " + short.toLowerCase() + "\nWhy?";
   await writeFile(
     join(logs, "pots/tiles.jsonl"),
-    [short, "Keep the second."]
+    [short, "Keep the second.", followUp, "It matches the bowls."]
       .map(
         (text, i) =>
           JSON.stringify({
-            ...rows[i + 1],
+            ...rows[(i % 2) + 1],
             uuid: "tile" + i,
             sessionId: "tiles",
             timestamp: day(i + 4),
-            message: { content: i ? text : [{ type: "text", text }] },
+            message: { content: i % 2 ? text : [{ type: "text", text }] },
           }) + "\n",
       )
       .join(""),
@@ -320,5 +321,6 @@ test("the page puts newest replies first and dims only their context in both vie
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await visible(page, '.hit[value="3"] .answer', "cobalt");
   await visible(page, '.hit:has-text("Keep the second.") .answer', short);
+  await visible(page, '.hit:has-text("It matches the bowls.") .answer', followUp);
   await visible(page, '.hit[value="3"] .answer', "The cobalt batch came out glossy.");
 });

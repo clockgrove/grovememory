@@ -120,7 +120,8 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
       };
     }
     const full = parts(Infinity);
-    // Near the end, let the page fill its three lines from the bottom.
+    // Keep short questions intact, including a brief second line. Near the
+    // end of a longer question, fill the three lines from the bottom.
     // Elsewhere leave about a phone line before the match, limiting hard
     // breaks so they cannot push it out of view.
     let preview: Passage["parts"] = full;
@@ -130,7 +131,9 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
     ) {
       const before = answering.slice(Math.max(0, answerHit - 40), answerHit);
       let start = answerHit - before.length;
-      if (start > 0 || before.indexOf("\n") !== before.lastIndexOf("\n")) {
+      if (answering.length <= 100 && answering.indexOf("\n") === answering.lastIndexOf("\n")) {
+        start = 0;
+      } else if (start > 0 || before.indexOf("\n") !== before.lastIndexOf("\n")) {
         start += before.includes("\n") ? before.lastIndexOf("\n") + 1 : before.search(/\s/) + 1;
       }
       preview = {
