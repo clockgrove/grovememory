@@ -169,9 +169,6 @@ importers:
 
   .:
     dependencies:
-      '@clockgrove/groveindex':
-        specifier: 1.6.0
-        version: 1.6.0(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)
       '@fontsource-variable/familjen-grotesk':
         specifier: 5.3.1
         version: 5.3.1
@@ -187,9 +184,6 @@ importers:
       ai:
         specifier: 7.1.20
         version: 7.1.20(zod@4.6.7)
-      cloudflare:
-        specifier: 7.5.0
-        version: 7.5.0
       jose:
         specifier: 6.3.1
         version: 6.3.1
@@ -199,9 +193,6 @@ importers:
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
-      wrangler:
-        specifier: 4.177.0
-        version: 4.177.0(@types/node@24.19.5)
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -212,12 +203,18 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.12
         version: 2.6.12
+      '@clockgrove/groveindex':
+        specifier: 1.6.0
+        version: 1.6.0(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)
       '@cloudflare/workers-types':
         specifier: 5.20261223.1
         version: 5.20261223.1
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
+      cloudflare:
+        specifier: 7.5.0
+        version: 7.5.0
       happy-dom:
         specifier: 21.0.4
         version: 21.0.4
@@ -227,6 +224,9 @@ importers:
       typescript:
         specifier: 7.1.2
         version: 7.1.2
+      wrangler:
+        specifier: 4.177.0
+        version: 4.177.0(@types/node@24.19.5)
 
 packages:
 
