@@ -591,7 +591,7 @@ class Writer {
       if (!session) q.wait!.run(op.s, op.harness, log.n);
       else if (ord >= String(session.titled ?? "")) q.rename!.run(op.title, ord, Number(session.n));
     } else if (op.t === "result") this.#orphan(op, log);
-    else this.#entry(op, log);
+    else if (op.t === "entry") this.#entry(op, log);
   }
 
   #orphan(op: ResultOp, log: LogRef) {
@@ -1142,7 +1142,7 @@ export class HistoryFill {
         }
         return;
       }
-      const log = writer.log(job.candidate.key);
+
       if (job.version === -1 && message.type !== "done") {
         if (message.type === "ask") send(slot, { type: "needs", job: message.job });
         return;
@@ -1151,9 +1151,10 @@ export class HistoryFill {
         send(slot, {
           type: "needs",
           job: message.job,
-          needs: message.asks.map((ask) => writer.wants(ask, log)),
+          needs: message.asks.map((ask) => writer.wants(ask, job.candidate)),
         });
       } else if (message.type === "ops") {
+        const log = writer.log(job.candidate.key);
         tx!.stamps.add(message.stamp);
         // A helper's parent that was not known before: nothing that was read without it is
         // written. The link is kept, and this log and those in flight are read again.
@@ -1176,6 +1177,7 @@ export class HistoryFill {
       } else {
         end();
         if (job.version === -1) return void queue.unshift(job.candidate);
+        const log = writer.log(job.candidate.key);
         tx!.stamps.add(message.stamp);
         if (message.at !== undefined && message.state) {
           const [dev = "", ino = ""] = job.candidate.stamp.split("/");
@@ -1257,6 +1259,7 @@ export class HistoryFill {
           }
           const [slot, message] = heard[0]!;
           if (
+            message.type !== "ask" &&
             message.type !== "unavailable" &&
             message.type !== "failed" &&
             message.type !== "dropped" &&

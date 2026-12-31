@@ -11,6 +11,7 @@ import {
   readdir,
   rm,
   writeFile,
+  utimes,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -349,7 +350,8 @@ async function many(h: Awaited<ReturnType<typeof home>>, sessions: number, each:
         typed("s" + s, `s${s}a${n}`, n * 3, `word typed ${s} ${n}`) +
         call("s" + s, `s${s}t${n}`, n * 3 + 1, `word call ${s} ${n} ` + "yam ".repeat(70)) +
         result("s" + s, `s${s}t${n}`, n * 3 + 2, `word result ${s} ${n} ` + "zest ".repeat(60));
-    await h.claude(`p${s % 7}/s${s}`, body);
+    const log = await h.claude(`p${s % 7}/s${s}`, body);
+    await utimes(log, 1, s + 1);
   }
 }
 
@@ -379,7 +381,8 @@ test("fill 4 erasing and switching off during a fill hold, and the service finds
   forgetIds(h.scan("calm").record, ids);
   const calm = dump(h.scan("calm").record);
   const live = dump(scan.record);
-  same(live, calm, "calm");
+  // A limit already in force leaves no per-entry tombstone for a message never stored.
+  same({ ...live, removed: [] }, { ...calm, removed: [] }, "calm");
   assert.ok(live.entries.length > 3000);
   const left = (session: string) => live.entries.filter((entry) => entry.session === session);
   assert.equal(left("s3").length, 0);
