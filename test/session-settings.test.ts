@@ -101,3 +101,16 @@ test("feeder ignores a session server without an environment address", async (t)
   await writeFile(join(settings, "server"), "https://memory.invalid\n");
   assert.equal(openServer(settings, {}), undefined);
 });
+
+test("past-page rejects a relative record-dir before printing an address", async (t) => {
+  const { root, settings, options } = await setup(t);
+  await writeFile(join(settings, "record-dir"), "relative\n");
+  const result = spawnSync(process.execPath, ["src/grovememory.ts", "past-page"], {
+    ...options,
+    env: { ...options.env, HOME: root },
+    timeout: 5000,
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.equal(result.stderr, "Set the local record-dir to an absolute path.\n");
+});

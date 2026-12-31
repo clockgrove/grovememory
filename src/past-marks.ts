@@ -2,11 +2,16 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Item } from "./items.ts";
 import { deadlineOf, standings, type Standing } from "./view.ts";
 
-function change(one: Standing, hidden: ReadonlySet<string>, local: (at: string) => string) {
+function change(
+  one: Standing,
+  hidden: ReadonlySet<string> | undefined,
+  local: (at: string) => string,
+) {
   const { state, by, correction, shown } = one;
   if (
     (state === "ended" || state === "replaced") &&
     by &&
+    hidden &&
     (hidden.has(by.message) || (by.permission && (!by.permission.all || by.lasts === "once")))
   )
     return "";
@@ -24,11 +29,12 @@ function change(one: Standing, hidden: ReadonlySet<string>, local: (at: string) 
   }
 }
 
-/** The record can be ahead of the history scan. Only a known agent entry rules out a source. */
+/** Only the local owner passes undefined for hidden, including private replacements.
+ * The record can be ahead of the history scan. Only a known agent entry rules out a source. */
 export function pastMarks(
   db: DatabaseSync,
   record: readonly Item[],
-  hidden: ReadonlySet<string>,
+  hidden: ReadonlySet<string> | undefined,
   local: (at: string) => string,
 ) {
   const marks = new Map<string, string[]>();
