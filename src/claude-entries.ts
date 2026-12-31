@@ -27,11 +27,7 @@ interface Result {
 const memoryTools = new Set(Object.keys(toolInputs()));
 
 function memoryCall(name: string, input: Row) {
-  if (name.startsWith("mcp__"))
-    return (
-      /^mcp__grove[-_]?memory__/i.test(name) ||
-      memoryTools.has(name.slice(name.lastIndexOf("__") + 2))
-    );
+  if (name.startsWith("mcp__grovememory__")) return true;
   if (name !== "Bash" || typeof input?.command !== "string") return false;
   // Both forms printed by sessionHelp, including quoted paths and settings prefixes.
   const command: string = input.command;
@@ -54,7 +50,11 @@ function finish(run: Run, result: Result): Run | undefined {
   if (text.length <= 1100) return { ...done, result: text };
   const first = text.slice(0, 700).replace(/[\uD800-\uDBFF]$/, "");
   const last = text.slice(-400).replace(/^[\uDC00-\uDFFF]/, "");
-  return { ...done, result: first + last, [wholeResult]: text };
+  return {
+    ...done,
+    result: `${first}\n[cut from ${text.length} characters]\n${last}`,
+    [wholeResult]: text,
+  };
 }
 
 type Options = Pick<LogOptions, "projects" | "notMine" | "withoutTerminal" | "nowCalled">;

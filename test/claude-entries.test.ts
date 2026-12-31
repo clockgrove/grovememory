@@ -122,7 +122,7 @@ test("completing parallel calls preserves ids and private cut context", async ()
   assert.ok(a?.kind === "run" && !a.running && b?.kind === "run" && !b.running);
   assert.deepEqual(
     [a.durationMs, a.failed, a.result, a[wholeResult]],
-    [3000, true, first + last, full],
+    [3000, true, first + "\n[cut from 1114 characters]\n" + last, full],
   );
   assert.ok(!JSON.stringify(a).includes("omitted middle"));
   assert.deepEqual([b.failed, b.result, b[wholeResult]], [false, "one\ntwo", undefined]);
@@ -142,14 +142,14 @@ test("answered questions replace the dialog and memory calls omit output", async
       call("s", "Bash", { command: "grovememory session what_holds" }),
       call("m", "mcp__grovememory__search_memory"),
       call("src", "Bash", { command: "node '/tools/session.ts' what_changed" }),
-      call("alias", "mcp__kiln__add_note"),
+      call("note", "mcp__kiln__add_note"),
       call("other", "mcp__kiln__list"),
     ),
     user(4, [
       result("s", "hidden"),
       result("m", "hidden"),
       result("src", "hidden"),
-      result("alias", "hidden"),
+      result("note", "saved"),
       result("other", "visible"),
     ]),
   );
@@ -166,7 +166,7 @@ test("answered questions replace the dialog and memory calls omit output", async
       ["Bash", 1000, undefined, undefined],
       ["mcp__grovememory__search_memory", 1000, undefined, undefined],
       ["Bash", 1000, undefined, undefined],
-      ["mcp__kiln__add_note", 1000, undefined, undefined],
+      ["mcp__kiln__add_note", 1000, "saved", undefined],
       ["mcp__kiln__list", 1000, "visible", undefined],
     ],
   );
