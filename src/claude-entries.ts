@@ -78,7 +78,7 @@ export async function visitClaude(
     )?.[1];
     async function observe(row: Row, project: () => Promise<string | undefined>) {
       const session = row.forkedFrom?.sessionId ?? row.sessionId;
-      if (!session) return;
+      if (typeof session !== "string" || !session) return;
       if (row.type === "custom-title" && typeof row.customTitle === "string") {
         await sink.title(session, row.customTitle.trim().toWellFormed());
         return;
@@ -94,18 +94,20 @@ export async function visitClaude(
       const marks = queued ? row.attachment : row;
       const content = queued ? marks.prompt : row.message?.content;
       const time = new Date(row.sentAtMs ?? row.timestamp);
-      if (!row.uuid || !Number.isFinite(time.getTime())) return;
+      if (typeof row.uuid !== "string" || !row.uuid || !Number.isFinite(time.getTime())) return;
       const at = time.toISOString();
       const source = {
         session,
         at,
         harness: "claude-code",
-        ...(helper && { helper: row.agentId ?? helper }),
+        ...(helper && {
+          helper: row.agentId && typeof row.agentId === "string" ? row.agentId : helper,
+        }),
       };
       if (row.type === "assistant" && Array.isArray(content)) {
         if (row.message.model === "<synthetic>" && !row.isApiErrorMessage) return;
         for (const [index, block] of content.entries()) {
-          if (block.type === "text" && typeof block.text === "string" && block.text.trim()) {
+          if (block?.type === "text" && typeof block.text === "string" && block.text.trim()) {
             const id = `claude-said-${row.uuid}-${index}`;
             await sink.entry({
               ...source,
@@ -114,7 +116,13 @@ export async function visitClaude(
               kind: "said",
               text: block.text,
             });
-          } else if (block.type === "tool_use" && block.id && block.name) {
+          } else if (
+            block?.type === "tool_use" &&
+            typeof block.id === "string" &&
+            block.id &&
+            typeof block.name === "string" &&
+            block.name
+          ) {
             const id = `claude-run-${block.id}`;
             await sink.entry({
               ...source,
@@ -132,7 +140,12 @@ export async function visitClaude(
       if (!queued && row.type !== "user") return;
       if (Array.isArray(content)) {
         for (const block of content) {
-          if (block?.type !== "tool_result" || !block.tool_use_id) continue;
+          if (
+            block?.type !== "tool_result" ||
+            typeof block.tool_use_id !== "string" ||
+            !block.tool_use_id
+          )
+            continue;
           await sink.result(`claude-run-${block.tool_use_id}`, {
             session,
             project: sink.historyStore ? await project() : undefined,

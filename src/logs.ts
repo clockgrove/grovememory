@@ -550,7 +550,7 @@ function wordsOf(
 ): Words {
   const blocks: Row[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
   const whole = blocks
-    .filter((block) => block.type === "text")
+    .filter((block) => block?.type === "text" && typeof block.text === "string")
     .map((block) => block.text)
     .join("\n")
     .toWellFormed();
@@ -561,7 +561,7 @@ function wordsOf(
       pastes(whole, full ? Infinity : PASTE, (part) => nameUploads(withoutReminders(part, claude)));
   const { pasted } = read;
   const any = pasted || typed.replace(UPLOAD, "").trim() !== "";
-  const pictures = blocks.filter((block) => block.type === "image").length;
+  const pictures = blocks.filter((block) => block?.type === "image").length;
   const note = pictures
     ? `\n[${pictures === 1 ? "picture" : `${pictures} pictures`} attached]`
     : "";
@@ -662,7 +662,7 @@ function statement(row: Row) {
   if (synthetic && !row.isApiErrorMessage) return;
   const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
   const text = blocks
-    .map((block) => (block.type === "text" ? block.text : ""))
+    .map((block) => (block?.type === "text" && typeof block.text === "string" ? block.text : ""))
     .join("")
     .trim();
   if (text) return { at: row.timestamp, text, model: synthetic ? undefined : row.message.model };
@@ -674,7 +674,7 @@ function answeringOf({ at, text, model }: { at: string; text: string; model?: st
   return {
     answering: text.toWellFormed(),
     ...(!Number.isNaN(time.getTime()) && { answeringAt: time.toISOString() }),
-    ...(model && { model }),
+    ...(typeof model === "string" && model && { model }),
   };
 }
 
@@ -763,7 +763,13 @@ async function* rolloutHistory(path: string, reader: CodexLog, archives = false)
 type Source = { earliest?: number; sourceSession?: string; projects?: string[] };
 type Context = (row: Row) => Promise<Source | undefined>;
 async function codexSource(reader: CodexLog, row: Row, context: Context) {
-  return context({ sessionId: reader.session, cwd: reader.cwd, timestamp: row.timestamp });
+  // A rewritten fork can carry its parent’s answer into the first local turn.
+  const thread = row.payload?.thread_id;
+  const sessionId =
+    typeof thread === "string" && thread && thread !== reader.session
+      ? thread
+      : (reader.copied && reader.forkedFrom) || reader.session;
+  return context({ sessionId, cwd: reader.cwd, timestamp: row.timestamp });
 }
 
 type HistoryRead = Part["history"] & { placeOf: (from: string) => Place | undefined };
@@ -804,11 +810,24 @@ async function inheritedReply(
         if (history) registerRepository(original, row.payload, history);
       } else if (row) {
         const source = context ? await codexSource(original, row, context) : {};
-        if (original.row(row, 0, source ? allows : () => false, source?.projects)) prompted = true;
+        if (
+          original.row(
+            row,
+            0,
+            source ? allows : () => false,
+            source?.projects,
+            source?.sourceSession,
+          )
+        )
+          prompted = true;
       }
       if (part.end === end) break;
     }
-    if (original?.lastReply) return { ...original.lastReply, sourceSession: original.session };
+    if (original?.lastReply)
+      return {
+        ...original.lastReply,
+        sourceSession: original.lastReply.sourceSession ?? original.session,
+      };
     if (!original || prompted) return;
   }
 }
@@ -824,6 +843,13 @@ async function* storeLines(path: string, start: number, highWaterMark?: number) 
   }
 }
 
+function invalidHeader(row: Row) {
+  return (
+    (row.type === "session_meta" && typeof row.payload?.id !== "string") ||
+    (row.type === "session.start" && typeof row.data?.sessionId !== "string")
+  );
+}
+
 /** Read only enough of a changed log to link helpers before importing any entries. */
 export async function historyHeader(path: string, harness?: "codex" | "copilot") {
   for await (const { line } of storeLines(path, 0, 8192)) {
@@ -833,6 +859,7 @@ export async function historyHeader(path: string, harness?: "codex" | "copilot")
     } catch {
       continue;
     }
+    if (typeof row?.type !== "string" || invalidHeader(row)) continue;
     if ((!harness || harness === "codex") && row?.type === "session_meta")
       return { harness: "codex" as const, header: new CodexLog(row.payload, true) };
     if ((!harness || harness === "copilot") && row?.type === "session.start")
@@ -926,6 +953,7 @@ async function* rows(
     }
     if (row === null || typeof row !== "object" || (row.isSidechain && !helper)) continue;
     if (!reader && history) {
+      if (invalidHeader(row)) continue;
       let header: CodexLog | CopilotLog;
       if (history.harness === "codex" && row.type === "session_meta") {
         header = new CodexLog(row.payload, true);
@@ -1022,7 +1050,13 @@ async function* rows(
       row =
         history && reader instanceof CopilotLog
           ? reader.historyRow(event, offset)
-          : reader.row(event, offset, source ? allows : () => false, source?.projects);
+          : reader.row(
+              event,
+              offset,
+              source ? allows : () => false,
+              source?.projects,
+              source?.sourceSession,
+            );
       if (
         history &&
         reader instanceof CodexLog &&
@@ -1408,8 +1442,7 @@ export async function* find(
       if (
         historyStore &&
         !reader &&
-        typeof row.sessionId !== "string" &&
-        typeof row.forkedFrom?.sessionId !== "string"
+        typeof (row.forkedFrom?.sessionId ?? row.sessionId) !== "string"
       )
         continue;
       const owner = row.forkedFrom?.sessionId ?? row.sessionId;
@@ -1530,12 +1563,12 @@ export async function* find(
         }
         if (
           historyStore &&
-          blocks.some((block) => block.type === "tool_use" && block.name === "AskUserQuestion")
+          blocks.some((block) => block?.type === "tool_use" && block.name === "AskUserQuestion")
         )
           dialogs.clear();
         if (!dialogs.size) dialogPlaces.clear();
         for (const block of blocks)
-          if (block.type === "tool_use" && block.name === "AskUserQuestion") {
+          if (block?.type === "tool_use" && block.name === "AskUserQuestion") {
             dialogs.set(block.id, { ...source, at: row.timestamp, model: row.message.model });
             if (begin !== undefined) dialogPlaces.set(block.id, [begin, end]);
           }
@@ -1545,7 +1578,7 @@ export async function* find(
           continue;
         }
         for (const block of blocks) {
-          if (block.type !== "tool_use") continue;
+          if (block?.type !== "tool_use") continue;
           const { names, folders } = placesOf(block.input);
           for (const name of names) if (projectName(name)) work(() => named(name));
           if (byFolder) for (const folder of folders) work(await placeAt(folder));
@@ -1571,7 +1604,7 @@ export async function* find(
       const uuid: string = row.uuid;
       const session: string = row.forkedFrom?.sessionId ?? row.sessionId;
       const when = new Date(row.sentAtMs ?? row.timestamp);
-      if (!uuid || !session || Number.isNaN(when.getTime())) {
+      if (typeof uuid !== "string" || !uuid || !session || Number.isNaN(when.getTime())) {
         count("damaged rows");
         continue;
       }
@@ -1636,7 +1669,7 @@ export async function* find(
       };
 
       const answered =
-        Array.isArray(content) && content.find((part) => part.type === "tool_result");
+        Array.isArray(content) && content.find((part) => part?.type === "tool_result");
       if (answered) {
         const result = row.toolUseResult;
         let dialog = dialogs.get(answered.tool_use_id);
@@ -1648,14 +1681,22 @@ export async function* find(
           if (result?.answers) count(UNSEEN); // it was asked before the part that is read
           continue;
         }
-        if (!result?.answers || !result.questions) {
+        if (!result?.answers || !Array.isArray(result.questions)) {
           count("dialogs dismissed");
           continue;
         }
         answerSource = dialog;
         for (const [at, question] of result.questions.entries()) {
+          if (
+            typeof question?.question !== "string" ||
+            !Array.isArray(question.options) ||
+            question.options.some((option: Row) => typeof option?.label !== "string")
+          )
+            continue;
           const notes = result.annotations?.[question.question]?.notes;
-          const answers = [result.answers[question.question] ?? []].flat();
+          const answers = [result.answers[question.question] ?? []]
+            .flat()
+            .filter((value) => typeof value === "string");
           const answer = [...answers.map((value) => dialogAnswer(question, value)), notes ?? []]
             .flat()
             .join("\n");

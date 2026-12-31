@@ -858,11 +858,13 @@ export class HistoryFill {
           one.stamp.split("/").slice(0, 2).join("/") ||
         one.size < Number(saved.stamp?.split("/")[2])
       ) {
-        const detected = await historyHeader(path, readers.get(path));
-        // A create event can arrive before the first complete row. Wait for it
-        // before saving a Claude cursor that would bypass header detection.
-        if (!detected && !readers.has(path)) return;
-        if (detected && detected.harness !== "claude-code") {
+        const detected = await historyHeader(path, readers.get(path)).catch(() => undefined);
+        // Checkpoint only the stamp. A changed log must go through header discovery again.
+        if (!detected) {
+          found.push({ ...one, kind: "unreadable" });
+          return;
+        }
+        if (detected.harness !== "claude-code") {
           const { harness, header } = detected;
           readers.set(path, harness);
           if (header.session && header.parentSession)
@@ -1147,10 +1149,6 @@ export class HistoryFill {
         slot.job = undefined;
         running.delete(job.job.job);
       };
-      if (message.type === "unavailable") {
-        end();
-        return;
-      }
       if (message.type === "failed") {
         end();
         throw new Error("Could not read session history.");
@@ -1287,7 +1285,6 @@ export class HistoryFill {
           const [slot, message] = heard[0]!;
           if (
             message.type !== "ask" &&
-            message.type !== "unavailable" &&
             message.type !== "failed" &&
             message.type !== "dropped" &&
             !begin()
