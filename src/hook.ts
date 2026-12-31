@@ -18,7 +18,7 @@ import { bySaidAt } from "./order.ts";
 import { draftOf } from "./whole-file.ts";
 import "./network.ts";
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -678,20 +678,26 @@ async function searchHelpDue(settings: string, input: HookInput) {
   const { session_id, hook_event_name: event, copilot } = input;
   const folder = join(settings, "looks");
   const pending = join(folder, session_id + ".search-help");
-  if (copilot && (event === "SessionStart" || event === "PreCompact")) {
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    await writeFile(pending, "", { mode: 0o600 });
+  const start = event === "SessionStart" || (copilot && event === "PreCompact");
+  if (!start && !copilot && event !== "UserPromptSubmit") return false;
+  if (!start && !existsSync(pending)) return false;
+  if (
+    (start && copilot) ||
+    (await isOff(settings)) ||
+    !(await switches(settings)).allows(session_id)
+  ) {
+    if (start) {
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      await writeFile(pending, "", { mode: 0o600 });
+    }
     return false;
   }
-  if (!copilot && event !== "SessionStart") return false;
-  if ((await isOff(settings)) || !(await switches(settings)).allows(session_id)) return false;
-  if (!copilot) return true;
-  // Only one prompt or tool result can claim the pending instructions.
+  // A fresh start also clears any instructions owed from an earlier pause.
   try {
     await unlink(pending);
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return start;
     throw error;
   }
 }

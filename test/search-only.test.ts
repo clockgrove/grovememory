@@ -9,6 +9,7 @@ import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { switches } from "../src/connect.ts";
 import { feed } from "../src/feed.ts";
 import { historyFile } from "../src/history-store.ts";
 import { MemoryRecord } from "../src/record.ts";
@@ -33,6 +34,36 @@ test("interactive search only skips GitHub, keys, prices and model downloads", a
   );
   assert.equal(existsSync(join(h.root, "asked")), false);
   assert.deepEqual(JSON.parse(await read(h.config)), { searchOnly: true });
+});
+
+test("paused search starts deliver help once on the next enabled prompt", async (t) => {
+  const h = await home(t);
+  Object.assign(h.env, { CLAUDE_CODE_SESSION_ID: "kiln" });
+  h.cli(["setup", "--search-only"]);
+  h.cli(["connect", "on"]);
+  const run = (event: string) =>
+    execFileSync(process.execPath, ["src/grovememory.ts", "hook"], {
+      input: JSON.stringify({ session_id: "kiln", hook_event_name: event, cwd: h.root }),
+      env: h.env,
+      encoding: "utf8",
+    });
+  const pause = join(h.settings, "off");
+  await writeFile(pause, "");
+  assert.equal(run("SessionStart"), "");
+  assert.equal(run("UserPromptSubmit"), "");
+  await rm(pause);
+  assert.equal(run("PostToolUse"), "");
+  const output = JSON.parse(run("UserPromptSubmit")).hookSpecificOutput;
+  assert.equal(output.hookEventName, "UserPromptSubmit");
+  assert.match(output.additionalContext, /session past_find/);
+  assert.equal(run("UserPromptSubmit"), "");
+
+  const session = await switches(h.settings);
+  await session.apply([{ id: "kiln", revision: "1", on: false }], 1);
+  assert.equal(run("SessionStart"), "");
+  await session.apply([{ id: "kiln", revision: "2", on: true }], 2);
+  assert.deepEqual(JSON.parse(run("UserPromptSubmit")).hookSpecificOutput, output);
+  assert.equal(run("UserPromptSubmit"), "");
 });
 
 test("Copilot defers search help until the next prompt or tool result", async (t) => {

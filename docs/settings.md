@@ -32,7 +32,7 @@ The [installed CLI](../README.md#quick-start) defaults to `~/.grovememory`. To m
 | `keep.txt` | Words and phrases that are never removed, one on each line. Put your own name here if it should stay |
 | `key` | The key of the placeholders, made at the first use. Keep a copy: the record takes no item with another one |
 | `local-only` | `grovememory take-down` sets this flag so setup ignores `GROVEMEMORY_SERVER` and any previous service address. A successful deploy clears it. |
-| `looks/` | How far into each log the hook has told each session, plus ids and fingerprints of delivered decisions. No text. |
+| `looks/` | With search only, an empty `<session>.search-help` file while a session waits for instructions. With decisions on, log positions, waiting and delivered message ids and fingerprints of delivered decisions. No text. |
 | `not-mine` | One message opening per line to [leave a script’s notes out](reading.md#leaving-a-scripts-notes-out) |
 | `off` | The global pause follows the server switch. The hook goes quiet and decision reading pauses. The feeder still screens and saves messages |
 | `origins/` | Ancestor ids for copies with logs, used to inherit connection settings |
