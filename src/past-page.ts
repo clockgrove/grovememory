@@ -29,7 +29,7 @@ input,select { display:block; width:100%; font-size:16px; margin-top:3px }
 .passage { color:var(--ink) }
 .answer,.follow { color:var(--mid); font-size:15px }
 .answer { display:flex; flex-direction:column; justify-content:flex-end; max-height:3lh; overflow:hidden; margin-bottom:8px }
-.answer.matched { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3 }
+button.hit .answer { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3 }
 .follow { margin-top:8px }
 .hit { display:block; width:100%; text-align:left; background:var(--card); box-shadow:var(--shadow); border:1px solid var(--line); border-radius:16px; margin:10px 0; padding:15px; overflow-wrap:anywhere }
 button.hit:hover, #selected { border-color:var(--ok) }
@@ -53,8 +53,7 @@ function render({ notes, lists, session }: OwnerHistory, form: URLSearchParams, 
     [
       `<small>${escape(entry.header)}</small>`,
       ...entry.marks.map((mark) => `<strong>${escape(mark)}</strong>`),
-      entry.answer &&
-        `<span class="answer${entry.answerMatched ? " matched" : ""}">${escape(entry.answer)}</span>`,
+      entry.answer && `<span class="answer">${escape(entry.answer)}</span>`,
       `<span class="passage">${escape(entry.text)}</span>`,
       entry.follow && `<span class="follow">${escape(entry.follow)}</span>`,
     ].join("");

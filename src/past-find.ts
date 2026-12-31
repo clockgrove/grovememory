@@ -18,7 +18,7 @@ function joined({ answer, text, follow }: Parts) {
   return [answer, text, follow].filter(Boolean).join("\n");
 }
 interface Passage {
-  parts: Parts & { answerMatched?: boolean };
+  parts: Parts;
   row: Row;
   body: string;
   render: (max: number) => string;
@@ -120,35 +120,26 @@ export function find(db: DatabaseSync, args: PastArgs, { where, values }: Filter
       };
     }
     const full = parts(Infinity);
-    // If little follows the match, let the browser fill the preview from
-    // the bottom. A short follow-up line still leaves room for the question.
-    const tail = answerHit < 0 ? "" : answering.slice(answerHit, answerHit + 61);
-    const lines = tail.split("\n");
-    const nearEnd =
-      tail.length <= 60 &&
-      (lines.length === 1 || (lines.length === 2 && lines.every((line) => line.length <= 30)));
-    let preview: Passage["parts"] = full;
-    if (answerHit >= 0 && !nearEnd) {
-      // Leave about a phone line before the match, limiting hard breaks
-      // so they cannot push it out of view.
-      const before = answering.slice(Math.max(0, answerHit - 40), answerHit);
-      let start = answerHit - before.length;
-      if (answering.length <= 100 && answering.indexOf("\n") === answering.lastIndexOf("\n")) {
-        start = 0;
-      } else if (start > 0 || before.indexOf("\n") !== before.lastIndexOf("\n")) {
-        // Keep a complete preceding line when it fits in that space.
-        const lastBreak = before.lastIndexOf("\n");
-        const previousBreak = before.slice(0, lastBreak).lastIndexOf("\n");
-        if (lastBreak < 0) start += before.search(/\s/) + 1;
-        else start += (previousBreak < 0 ? lastBreak : previousBreak) + 1;
-      }
-      preview = {
-        ...full,
-        answerMatched: true,
-        answer: prefix + (start ? "[…]" : "") + cut(answering.slice(start), 450),
-      };
+    function preview() {
+      const flatten = (value: string) => value.replace(/\r\n?|[\n\u2028\u2029]/g, " ");
+      if (answerHit < 100) return prefix + flatten(cut(answering, 450));
+
+      const before = Array.from(flatten(answering.slice(0, answerHit)));
+      if (before.length < 100) return prefix + flatten(cut(answering, 450));
+      // Include one extra character to discard any word crossing the boundary.
+      const context = before
+        .slice(-61)
+        .join("")
+        .replace(/^\S*\s*/, "");
+      return prefix + "[…]" + cut(context + flatten(answering.slice(answerHit)), 450);
     }
-    return { row, parts: preview, body: joined(full), render: (max: number) => joined(parts(max)) };
+    const previewParts = { ...full, answer: preview() };
+    return {
+      row,
+      parts: previewParts,
+      body: joined(full),
+      render: (max: number) => joined(parts(max)),
+    };
   }
 
   function list(label: string, hits: Iterable<Row>, limit: number, size: number, typed: boolean) {
