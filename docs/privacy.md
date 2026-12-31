@@ -6,7 +6,7 @@
 
 ## Local session history
 
-The service also keeps entries from Claude Code, Codex and Copilot CLI, including helper agents, in `record.sessions/history.sqlite` beside the record. This includes your messages, agent statements, commands, tool inputs and parts of tool results. It includes sessions before the start date for decisions. Entries **outlive the harness’s own logs**. The service checks known formats, random strings and `remove.txt` locally. Names can remain. This store stays on your computer and supplies no text to models, the record, usage reporting or sync.
+The service also keeps entries from Claude Code, Codex and Copilot CLI, including helper agents, in `record.sessions/history.sqlite` beside the record. This includes your messages, agent statements, commands, tool inputs and parts of tool results. Each entry identifies the harness and carries the session title when known. Messages you type include the reply or question you answered, its time and model when available. The same local checks, erasure and `grovememory redact-again` cover this text. It includes sessions before the start date for decisions. Entries **outlive the harness’s own logs**. The service checks known formats, random strings and `remove.txt` locally. Names can remain. This store stays on your computer and supplies no text to models, the record, usage reporting or sync.
 
 Erasing a message by id also removes its history entry, including when this computer learns of the erasure from the server. An agent may have repeated the erased words later in the session. To remove the whole session, including those repetitions, use the first command below. Substitute your session id, project name or day.
 

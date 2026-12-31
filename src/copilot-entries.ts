@@ -7,7 +7,7 @@ import { scanLogs, unavailableFolder } from "./logs.ts";
 // biome-ignore lint/suspicious/noExplicitAny: private Copilot event payloads.
 type Row = any;
 
-async function titleOf(folder: string) {
+export async function titleOf(folder: string) {
   try {
     const doc = parseDocument(await readFile(join(folder, "workspace.yaml"), "utf8"));
     const name = doc.get("name");
@@ -78,6 +78,7 @@ export function copilotPart(path: string, sink: Sink) {
         );
       return;
     }
+    let unattended = false;
     const text = data.content;
     if (!id || typeof text !== "string" || !text.trim()) return;
     if (type === "user.message") {
@@ -94,6 +95,7 @@ export function copilotPart(path: string, sink: Sink) {
           (data.agentMode != null && data.agentMode !== "plan" && data.agentMode !== "autopilot")
         )
           return;
+        unattended = true;
         if (sink instanceof History) sink.unattended.add(session);
       }
     }
@@ -101,6 +103,7 @@ export function copilotPart(path: string, sink: Sink) {
     await sink.entry(
       {
         ...source,
+        ...(unattended && { unattended }),
         id: `copilot-${kind}-${id}`,
         project: await project(),
         kind,

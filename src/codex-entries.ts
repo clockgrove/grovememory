@@ -26,7 +26,7 @@ function argumentsOf(value: unknown) {
   }
 }
 
-async function readTitles(home: string, history: History) {
+export async function* codexTitles(home: string) {
   try {
     for await (const { line } of lines(join(home, "session_index.jsonl"), 0)) {
       let row: Row;
@@ -36,7 +36,11 @@ async function readTitles(home: string, history: History) {
         continue;
       }
       if (typeof row?.id === "string" && typeof row.thread_name === "string")
-        history.titles.set(row.id, row.thread_name.trim().toWellFormed());
+        yield {
+          session: row.id as string,
+          title: row.thread_name.trim().toWellFormed() as string,
+          at: Date.parse(row.updated_at),
+        };
     }
   } catch (error) {
     if (!unavailableFolder(error)) throw error;
@@ -56,7 +60,8 @@ export async function codexEntries(folders: string[], options: Options = {}) {
       homes.add(basename(sessions) === "sessions" ? dirname(sessions) : folder);
       return codexPart(path, history);
     });
-  await Promise.all([...homes].map((home) => readTitles(home, history)));
+  for (const home of homes)
+    for await (const { session, title } of codexTitles(home)) history.titles.set(session, title);
   return history.read(parts, options, "codex");
 }
 

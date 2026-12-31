@@ -198,6 +198,16 @@ test("metadata4 Copilot keeps one script prompt and marks only its session unatt
     ["user.message", typed],
     ["user.message", { delivery: "idle", agentMode: "interactive", content: "Again." }],
   ]);
+  const scan = { settings: f.home, record: join(f.home, "record"), roots: [f.state] };
+  await scanHistory(scan);
+  using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+  assert.deepEqual(
+    db
+      .prepare("SELECT session, unattended FROM entries ORDER BY session")
+      .all()
+      .map(({ session, unattended }) => [session, unattended]),
+    [...Array(4).fill(["job", 1]), ...Array(2).fill(["manual", 0])],
+  );
   const entries = await copilotEntries([f.state], options);
   const rows = (id: string) =>
     entries

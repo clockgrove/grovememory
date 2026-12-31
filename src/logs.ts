@@ -35,6 +35,7 @@ export interface LogOptions {
   /** Only for re-redaction. Keep the layout the record received. */
   useOriginal?: (id: string, text: string) => boolean;
   allows?: (session: string, at: number) => boolean;
+  acceptsContext?: (session: string, project: string | undefined, at: string) => boolean;
   /** The project the owner set for a session, by the session's id. */
   projects?: Readonly<Record<string, string>>;
   /**
@@ -121,6 +122,10 @@ interface Part {
     fallback?: {
       repositories: Map<string, { cwd: string; place: Place }>;
       parents: Map<string, string>;
+      resolve(
+        session: string,
+        location: { cwd?: string; place?: Place },
+      ): Promise<string | undefined>;
     };
     observe: (
       row: Row,
@@ -134,6 +139,7 @@ interface Part {
   helper?: boolean;
   /** SQLite owns identity and statement text for this scan. */
   historyStore?: boolean;
+
   path: string;
   from: number;
   /** Where to start reading, for what a message after `from` answers and the session's title. */
@@ -593,6 +599,17 @@ const asked = (question: Row) =>
     .join("\n")
     .toWellFormed();
 
+function statement(row: Row) {
+  const synthetic = row.message?.model === "<synthetic>";
+  if (synthetic && !row.isApiErrorMessage) return;
+  const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
+  const text = blocks
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .join("")
+    .trim();
+  if (text) return { at: row.timestamp, text, model: synthetic ? undefined : row.message.model };
+}
+
 /** What a message was answering: its text, the model that wrote it and when. */
 function answeringOf({ at, text, model }: { at: string; text: string; model?: string }) {
   const time = new Date(at);
@@ -683,12 +700,19 @@ async function* rolloutHistory(path: string, reader: CodexLog, archives = false)
   }
 }
 
+// Codex assembles replies inside its reader, including from parent rollouts.
+// Apply source-project removals there, before text can cross a fork or cwd change.
+async function acceptsCodex(reader: CodexLog, row: Row, context: (row: Row) => Promise<boolean>) {
+  return context({ sessionId: reader.session, cwd: reader.cwd, timestamp: row.timestamp });
+}
+
 /** Replay only the shared prefix into the answer reader. Never yield its prompts. */
 async function inheritedReply(
   path: string,
   reader: CodexLog,
   allows?: LogOptions["allows"],
   archives = false,
+  context?: (row: Row) => Promise<boolean>,
 ) {
   for await (const { path: parent, end } of rolloutHistory(path, reader, archives)) {
     let original: CodexLog | undefined;
@@ -705,7 +729,10 @@ async function inheritedReply(
         const first = readerFor(row);
         if (!(first instanceof CodexLog)) return;
         original = first;
-      } else if (row && original.row(row, 0, allows)) prompted = true;
+      } else if (row) {
+        const permitted = !context || (await acceptsCodex(original, row, context));
+        if (original.row(row, 0, permitted ? allows : () => false)) prompted = true;
+      }
       if (part.end === end) break;
     }
     if (!original || prompted || original.lastReply) return original?.lastReply;
@@ -766,10 +793,34 @@ async function* rows(
   allows?: LogOptions["allows"],
   helper = false,
   history?: Part["history"] & { placeOf: (from: string) => Place | undefined },
+  context?: (row: Row) => Promise<boolean>,
 ) {
   let reader = start ? await readerAt(path) : undefined;
   let firstPrompt = !start;
   const segment: { row: Row; end: number; reader: CopilotLog; initial: boolean }[] = [];
+  // A Copilot fork can copy gigabytes before naming the owner. For history,
+  // remember the byte range and translate it once the marker arrives.
+  let range: { start: number; end: number; reader: CopilotLog } | undefined;
+  async function* buffered() {
+    yield* segment;
+    if (!range) return;
+    const { start, end, reader } = range;
+    range = undefined;
+    for await (const part of lines(path, start)) {
+      if (part.end > end) break;
+      let event: Row;
+      try {
+        event = JSON.parse(part.line);
+      } catch {
+        continue;
+      }
+      if (!event || event.isSidechain) continue;
+      const offset = part.end - Buffer.byteLength(part.line) - Number(part.whole);
+      const row = reader.historyRow(event, offset);
+      if (row) yield { row, end: part.end, reader, initial: reader.changedCwd === undefined };
+      if (part.end === end) break;
+    }
+  }
   let sawSegmentStart = start === 0;
   let local = false;
   let older = false;
@@ -781,7 +832,7 @@ async function* rows(
       : lines(path, start, history?.harness === "codex");
   for await (const { line, end, whole } of source) {
     // A scan can stop between copied prompts and the marker that names their owner.
-    if (!segment.length && complete > from) {
+    if (!segment.length && !range && complete > from) {
       reached(complete);
       complete = from;
     }
@@ -843,12 +894,12 @@ async function* rows(
         const marker = copilotFork(message);
         if (marker && marker.of !== reader.session) {
           const sessionId = marker.of;
-          const parent = segment.some(
-            (item) => item.initial && (item.row.type === "user" || item.row.event),
-          )
-            ? await copilotHeader(path, sessionId)
-            : undefined;
-          for (const item of segment) {
+          const parent =
+            range ||
+            segment.some((item) => item.initial && (item.row.type === "user" || item.row.event))
+              ? await copilotHeader(path, sessionId)
+              : undefined;
+          for await (const item of buffered()) {
             item.row.forkedFrom = { sessionId };
             item.row.sessionId = sessionId;
             if (item.initial) {
@@ -862,6 +913,7 @@ async function* rows(
         reader.changedCwd = undefined;
         reader.changedRepository = undefined;
         sawSegmentStart = true;
+        range = undefined;
         segment.length = 0;
         older = false;
         continue;
@@ -870,10 +922,18 @@ async function* rows(
       if (time > reader.started) {
         local = true;
         older = false;
-        yield* segment;
+        yield* buffered();
         segment.length = 0;
       } else {
-        const translated = history ? reader.historyRow(row, offset) : reader.row(row, offset);
+        if (history) {
+          if (row.type !== "session.start") {
+            range ??= { start: offset, end, reader };
+            range.end = end;
+            older ||= time < reader.started;
+          }
+          continue;
+        }
+        const translated = reader.row(row, offset);
         if (translated) {
           older ||= time < reader.started;
           segment.push({
@@ -888,10 +948,12 @@ async function* rows(
     }
     if (reader) {
       const event = row;
+      const permitted =
+        !context || !(reader instanceof CodexLog) || (await acceptsCodex(reader, event, context));
       row =
         history && reader instanceof CopilotLog
           ? reader.historyRow(event, offset)
-          : reader.row(event, offset, allows);
+          : reader.row(event, offset, permitted ? allows : () => false);
       if (
         history &&
         reader instanceof CodexLog &&
@@ -920,9 +982,11 @@ async function* rows(
 
     if (reader instanceof CodexLog) {
       if (firstPrompt && end > from && !row.reply && reader.history) {
-        row.reply = await inheritedReply(path, reader, allows, !!history).catch((error) => {
-          if (!unavailableFolder(error)) throw error;
-        });
+        row.reply = await inheritedReply(path, reader, allows, !!history, context).catch(
+          (error) => {
+            if (!unavailableFolder(error)) throw error;
+          },
+        );
       }
       firstPrompt = false;
       // Hold one prompt so a legacy event and its completed item can arrive
@@ -963,7 +1027,7 @@ async function* rows(
   }
   // A first local prompt can share the timestamp of session.start.
   if (!older) {
-    yield* segment;
+    yield* buffered();
     if (complete > from) reached(complete);
   }
   if (pending) yield pending;
@@ -974,6 +1038,7 @@ export async function* find(
   parts: Part[],
   {
     allows,
+    acceptsContext,
     useOriginal,
     hasLegacy,
     notMine,
@@ -1058,6 +1123,64 @@ export async function* find(
   for (const { path, from, start, observe, helper, history, skippedCall, historyStore } of parts) {
     /** What the session said in this file, in order. */
     const said: { at: string; text: string; model?: string }[] = [];
+    // Store scans need only the latest reply and the two Copilot turn boundaries.
+    // A delayed prompt can predate that reply. Replay the prefix in that rare case.
+    type Reply = (typeof said)[number];
+    let latest: Reply | undefined;
+    let runReply: Reply | undefined;
+    let callReply: Reply | undefined;
+    let runEnd = Infinity;
+    let callEnd = Infinity;
+    const sourceHistory = history && { ...history, placeOf };
+    async function context(row: Row) {
+      const session = row.forkedFrom?.sessionId ?? row.sessionId;
+      if (!acceptsContext || !session) return true;
+      let project = await projectOf(row, session);
+      if (!project && history?.fallback && projects[session] === undefined) {
+        const place = row.repository ? placeOf(row.repository) : row.place;
+        project = await history.fallback.resolve(session, { cwd: row.cwd, place });
+      }
+      return acceptsContext(session, project, row.timestamp);
+    }
+    async function earlier(until: number, at: string, dialogId?: string) {
+      let reply: Reply | undefined;
+      for await (const item of rows(
+        path,
+        start,
+        from,
+        count,
+        () => {},
+        allows,
+        helper,
+        sourceHistory,
+      )) {
+        if (item.end >= until) break;
+        const row = item.row;
+        if (row.type !== "assistant" || row.timestamp > at || row.isCompactSummary) continue;
+        if (
+          allows &&
+          !allows(row.forkedFrom?.sessionId ?? row.sessionId, Date.parse(row.timestamp))
+        )
+          continue;
+        if (dialogId) {
+          const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
+          if (
+            blocks.some(
+              (block) =>
+                block?.type === "tool_use" &&
+                block.name === "AskUserQuestion" &&
+                block.id === dialogId,
+            ) &&
+            (await context(row))
+          )
+            reply = { at: row.timestamp, text: "", model: row.message.model };
+        } else {
+          const value = statement(row);
+          if (value && (await context(row))) reply = value;
+        }
+      }
+      return reply;
+    }
     let beforeRun: number | undefined;
     let beforeCall: number | undefined;
     /** The model that asked and when, by the id of the call. */
@@ -1079,34 +1202,35 @@ export async function* find(
       reached,
       allows,
       helper,
-      history && { ...history, placeOf },
+      sourceHistory,
+      acceptsContext ? context : undefined,
     )) {
       if (historyStore && reader && !history) break;
+      const owner = row.forkedFrom?.sessionId ?? row.sessionId;
+      let place: Promise<string | undefined> | undefined;
+      const rowProject = async () => (place ??= Promise.resolve(projectOf(row, owner)));
       if (history) {
         if (reader instanceof CopilotLog && row.repository) row.place = placeOf(row.repository);
-        const project = async () => projectOf(row, row.sessionId);
         if (row.event)
           await history.observe(
             row,
-            project,
+            rowProject,
             reader instanceof CopilotLog ? reader.session : undefined,
           );
         if (reader instanceof CodexLog && (reader.helper || reader.unattended)) {
           if (row.type === "user")
             await history.observe(
               { ...row, helper: reader.helper, unattended: reader.unattended },
-              project,
+              rowProject,
             );
           continue;
         }
       }
       if (observe && !reader) {
+        const time = row.sentAtMs ?? row.timestamp;
         if (
-          allows &&
-          !allows(
-            row.forkedFrom?.sessionId ?? row.sessionId,
-            new Date(row.sentAtMs ?? row.timestamp).getTime(),
-          )
+          (allows && !allows(owner, new Date(time).getTime())) ||
+          (acceptsContext && owner && !acceptsContext(owner, await rowProject(), time))
         ) {
           if (skippedCall && row.type === "assistant" && Array.isArray(row.message?.content))
             for (const block of row.message.content)
@@ -1114,13 +1238,19 @@ export async function* find(
           continue;
         }
         if (row.isCompactSummary) continue;
-        await observe(row, async () => projectOf(row, row.forkedFrom?.sessionId ?? row.sessionId));
+        await observe(row, rowProject);
         if (helper) continue;
       }
       const midTurn = reader instanceof CopilotLog && row.midTurn;
       if (reader instanceof CopilotLog && row.type === "assistant.turn_start") {
         // A tail may begin between calls, out of sight of the initiating prompt.
-        if (row.newRun || (!start && beforeRun === undefined)) beforeRun = said.length;
+        if (row.newRun || (!start && beforeRun === undefined)) {
+          beforeRun = said.length;
+          runReply = latest;
+          runEnd = end;
+        }
+        callReply = latest;
+        callEnd = end;
         beforeCall = said.length;
         continue;
       }
@@ -1151,22 +1281,27 @@ export async function* find(
 
       if (row.type === "assistant") {
         const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
+        if (historyStore && reader && !(await context(row))) continue;
+        if (
+          historyStore &&
+          blocks.some((block) => block.type === "tool_use" && block.name === "AskUserQuestion")
+        )
+          dialogs.clear();
         for (const block of blocks)
           if (block.type === "tool_use" && block.name === "AskUserQuestion")
             dialogs.set(block.id, { at: row.timestamp, model: row.message.model });
-        if (historyStore) continue;
+        if (historyStore) {
+          latest = statement(row) ?? latest;
+          continue;
+        }
         for (const block of blocks) {
           if (block.type !== "tool_use") continue;
           const { names, folders } = placesOf(block.input);
           for (const name of names) if (projectName(name)) work(() => named(name));
           if (byFolder) for (const folder of folders) work(await placeAt(folder));
         }
-        // Claude Code writes some rows itself. Only its error is something the person saw.
-        const synthetic = row.message?.model === "<synthetic>";
-        if (synthetic && !row.isApiErrorMessage) continue;
-        const model = synthetic ? undefined : row.message?.model;
-        const text = blocks.map((block) => (block.type === "text" ? block.text : "")).join("");
-        if (text.trim()) said.push({ at: row.timestamp, text: text.trim(), model });
+        const reply = statement(row);
+        if (reply) said.push(reply);
         continue;
       }
 
@@ -1221,7 +1356,7 @@ export async function* find(
         if (!historyStore) seen.add(message.id);
         if (notMine?.(typed)) return void count("written by a script");
         if (terminal && withoutTerminal) return void count("terminal, left out");
-        const project = await projectOf(row, session);
+        const project = await rowProject();
         const worked: string[] = [];
         for (const place of places) worked.push(await place()); // one after another: each asks its host
         const here = new Set([project, ...worked]);
@@ -1249,7 +1384,9 @@ export async function* find(
         Array.isArray(content) && content.find((part) => part.type === "tool_result");
       if (answered) {
         const result = row.toolUseResult;
-        const dialog = dialogs.get(answered.tool_use_id);
+        let dialog = dialogs.get(answered.tool_use_id);
+        if (historyStore && !dialog && result?.answers && answered.tool_use_id)
+          dialog = await earlier(end, saidAt, answered.tool_use_id);
         if (historyStore) dialogs.delete(answered.tool_use_id);
         if (!dialog) {
           if (result?.answers) count(UNSEEN); // it was asked before the part that is read
@@ -1290,13 +1427,19 @@ export async function* find(
         continue;
       }
 
+      const recent =
+        !midTurn || beforeTurn === undefined ? latest : midTurn === "queued" ? runReply : callReply;
       const before =
         reader instanceof CodexLog
           ? row.reply
-          : said.findLast(
-              ({ at }, index) =>
-                at <= saidAt && (!midTurn || beforeTurn === undefined || index < beforeTurn),
-            );
+          : historyStore
+            ? recent && recent.at > saidAt
+              ? await earlier(!midTurn ? end : midTurn === "queued" ? runEnd : callEnd, saidAt)
+              : recent
+            : said.findLast(
+                ({ at }, index) =>
+                  at <= saidAt && (!midTurn || beforeTurn === undefined || index < beforeTurn),
+              );
       const answering = before && answeringOf(before);
       const origin = marks.origin?.kind;
       if (row.isCompactSummary) {
