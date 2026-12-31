@@ -6,7 +6,7 @@
  */
 import { scriptMessages } from "./readings.ts";
 import { createHash } from "node:crypto";
-import { type Index, type IndexHit, type PutDocument } from "@clockgrove/groveindex/client";
+import type { Index, IndexHit, PutDocument } from "@clockgrove/groveindex/client";
 import type { Decision, Item, Message, Note } from "./items.ts";
 import { type Standing, standings } from "./view.ts";
 
