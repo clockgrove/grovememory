@@ -290,6 +290,8 @@ export interface Scan extends Pick<LogOptions, "projects" | "withoutTerminal"> {
   roots: string[];
   /** How many logs are read at once. */
   readers?: number;
+  /** Only the long-lived history service advertises its process. */
+  servicePid?: number;
   /** For order-independence tests: the order of paths in place of the most recently changed first. */
   order?: "recent" | "path" | "reverse";
 }
@@ -360,8 +362,9 @@ class Writer {
   readonly #projects = new Map<string, number>();
   readonly #q: Record<string, StatementSync>;
 
-  constructor(record: string) {
+  constructor(record: string, servicePid?: number) {
     const db = (this.db = open(record));
+    if (servicePid) db.prepare("INSERT OR REPLACE INTO meta VALUES('service',?)").run(servicePid);
     this.#gate = gate(record, 0);
     for (const row of db.prepare("SELECT n,path,stamp,resume,reader FROM logs").all()) {
       this.logs.set(String(row.path), {
@@ -900,7 +903,8 @@ export class HistoryFill {
     const { record } = this.#scan;
     this.#passes++;
     this.#arrivals.clear();
-    if (!this.#writer && existsSync(historyFile(record))) this.#writer = new Writer(record);
+    if (!this.#writer && existsSync(historyFile(record)))
+      this.#writer = new Writer(record, this.#scan.servicePid);
     const listed = performance.now();
     const listing = await this.#candidates(this.#writer, signal, only && [...only]);
     if (!only) this.listMs = performance.now() - listed;
@@ -910,7 +914,7 @@ export class HistoryFill {
     let { links } = listing;
     const { files } = this.#listing;
     if (!found.length && !this.#writer && !existsSync(historyFile(record))) return 0;
-    const writer = (this.#writer ??= new Writer(record));
+    const writer = (this.#writer ??= new Writer(record, this.#scan.servicePid));
     let read = 0;
     for (let round = 0; ; round++) {
       const changed = found.filter(({ key, stamp }) => writer.logs.get(key)?.stamp !== stamp);

@@ -38,7 +38,7 @@ if (import.meta.main && process.send) {
   process.on("disconnect", end);
   process.on("SIGTERM", end);
   process.once("message", async (scan: Scan) => {
-    const fill = new HistoryFill(scan);
+    const fill = new HistoryFill({ ...scan, servicePid: process.pid });
     // The system says which log was written to, so a new line is read as it lands. Where it
     // cannot watch, and for what a watch misses, every log is asked about as before.
     let named = new Set<string>();

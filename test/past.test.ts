@@ -1,0 +1,320 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test, type TestContext } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { connect, switches } from "../src/connect.ts";
+import { historyFile, scanHistory } from "../src/history-store.ts";
+import { openRecord } from "../src/open.ts";
+import { past } from "../src/past.ts";
+import type { PastName } from "../src/past-tools.ts";
+import { sessionHelp } from "../src/session-help.ts";
+import { day, said } from "./helpers/items.ts";
+import { testRedactor } from "./helpers/redactor.ts";
+
+const line = (row: object) => JSON.stringify(row) + "\n";
+const row = (n: number, content: unknown, type = "user") => ({
+  uuid: "u" + n,
+  timestamp: day(n),
+  sessionId: "kiln",
+  origin: { kind: "human" },
+  type,
+  message: { content },
+});
+const agent = (n: number, text: string) => row(n, [{ type: "text", text }], "assistant");
+const names = ["past_find", "past_grep", "past_read", "past_typed"] as const;
+async function setup(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), "past-"));
+  t.after(async () => {
+    await chmod(dirname(historyFile(record)), 0o700).catch(() => {});
+    await rm(root, { recursive: true, force: true });
+  });
+  const settings = join(root, "settings");
+  const record = join(root, "record");
+  const env = {
+    GROVEMEMORY_CONFIG_DIR: settings,
+    GROVEMEMORY_DIR: record,
+    GROVEMEMORY_TIME_ZONE: "America/Chicago",
+  };
+  const roots = ["projects", "sessions", "session-state"].map((name) => join(root, name));
+  await mkdir(settings);
+  async function write(path: string, ...rows: object[]) {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, rows.map(line).join(""));
+  }
+  await write(
+    join(roots[0]!, "pots/kiln.jsonl"),
+    { type: "custom-title", sessionId: "kiln", customTitle: "Porcelain wheel" },
+    row(1, "blue permit"),
+    agent(2, "blue question?"),
+    row(3, "blue glaze"),
+    row(
+      4,
+      [{ type: "tool_use", name: "Bash", input: { command: "blue mix" }, id: "mix" }],
+      "assistant",
+    ),
+    agent(5, "blue waiting"),
+    row(7, [{ type: "tool_result", tool_use_id: "mix", content: "finished batch" }]),
+    row(8, "last piece"),
+  );
+  await write(join(roots[0]!, "pots/kiln/subagents/agent-a.jsonl"), {
+    ...agent(9, "clay helper"),
+    isSidechain: true,
+  });
+  await write(
+    join(roots[1]!, "2031/04/01/rollout-date-fern.jsonl"),
+    {
+      timestamp: day(1),
+      type: "session_meta",
+      payload: { id: "fern", source: "cli", timestamp: day(1) },
+    },
+    {
+      timestamp: day(2),
+      type: "event_msg",
+      payload: { type: "user_message", message: "fern leaf" },
+    },
+  );
+  await write(
+    join(roots[2]!, "reed/events.jsonl"),
+    { id: "e1", timestamp: day(1), type: "session.start", data: { sessionId: "reed" } },
+    {
+      id: "e2",
+      timestamp: day(3),
+      type: "user.message",
+      data: { clientTurnId: "t", content: "reed stem" },
+    },
+  );
+  await write(join(roots[0]!, "pots/auto.jsonl"), {
+    ...agent(10, "automatic work"),
+    sessionId: "auto",
+    origin: undefined,
+    isNonInteractive: true,
+  });
+  await scanHistory({
+    roots,
+    settings,
+    record,
+    readers: 1,
+    projects: { kiln: "pots", fern: "leaves", reed: "leaves" },
+  });
+  const file = historyFile(record);
+  const call = async (name: PastName, input: object = {}, session?: string) => {
+    const answer = await past(name, input, env, session);
+    const text = answer.content[0]!.text;
+    assert.equal(answer.isError, false, text);
+    return text;
+  };
+  return { settings, record, env, roots, file, call };
+}
+
+test("past 1 independent lists and title matches", async (t) => {
+  const { call } = await setup(t);
+  const text = await call("past_find", { query: "blue", limit: 1 });
+  assert.match(text, /Person typed\n#.*person.*\n/);
+  assert.match(text, /Agents said\n#.*agent.*\nblue/);
+  assert.match(text, /Agents ran\n#.*agent.*\nBash\ncommand\nblue mix/);
+  assert.match(
+    await call("past_find", { query: "glaze" }),
+    /Answering .*blue question\?\nblue glaze/,
+  );
+  assert.match(
+    await call("past_find", { query: "porcelain", limit: 1 }),
+    /Newest typed in matching sessions\n#.*\nAnswering .*blue waiting\nlast piece/,
+  );
+});
+
+test("past 2 ordered regex pages and recovery after timeout", async (t) => {
+  const { call, file, env } = await setup(t);
+  const text = await call("past_grep", { pattern: "^blue ", limit: 2 });
+  assert.match(text, /blue permit[\s\S]*blue question\?[\s\S]*2 more matches/);
+  assert.match(await call("past_grep", { pattern: "batch$" }), /blue mix/);
+  {
+    using db = new DatabaseSync(file);
+    db.prepare("UPDATE items SET body=? WHERE id='claude-u1'").run("a".repeat(80) + "!");
+  }
+  const error = await past("past_grep", { pattern: "^(a+)+$" }, env);
+  assert.ok(error.isError);
+  assert.match(error.content[0]!.text, /too long/);
+  assert.match(await call("past_grep", { pattern: "piece" }), /last piece/);
+});
+
+test("past 3 typed chronologically across sessions and within one", async (t) => {
+  const { call } = await setup(t);
+  const all = await call("past_typed", { from: day(2), to: day(8) });
+  assert.match(all, /fern leaf[\s\S]*blue glaze/);
+  assert.match(all, /reed stem/);
+  assert.doesNotMatch(all, /permit|last piece|waiting/);
+  const one = await call("past_typed", { session: "kiln" });
+  assert.match(one, /blue permit[\s\S]*blue glaze[\s\S]*last piece/);
+  assert.doesNotMatch(one, /fern leaf|reed stem/);
+});
+
+test("past 4 around a number, from a moment and outstanding calls", async (t) => {
+  const { call, file } = await setup(t);
+  const entry = Number(/#(\d+)/.exec(await call("past_find", { query: "glaze" }))![1]);
+  assert.match(
+    await call("past_read", { entry, limit: 3 }),
+    /blue question[\s\S]*blue glaze[\s\S]*blue mix/,
+  );
+  const onward = await call("past_read", { session: "kiln", at: day(5) });
+  assert.match(onward, /blue waiting[\s\S]*last piece/);
+  assert.doesNotMatch(onward, /blue mix|fern/);
+  const snapshot = await call("past_read", { at: day(6) });
+  assert.match(snapshot, /blue mix\nStill running[\s\S]*blue waiting/);
+  assert.match(snapshot, /fern leaf/);
+  assert.match(snapshot, /reed stem/);
+  assert.doesNotMatch(snapshot, /finished batch|last piece/);
+  assert.doesNotMatch(await call("past_read", { at: day(7) }), /blue mix/);
+  using db = new DatabaseSync(file);
+  db.prepare("UPDATE items SET body=? WHERE n=?").run("bonfire ".repeat(500) + "tail", entry);
+  const first = await call("past_read", { entry });
+  const next = JSON.parse(/Use past_read (\{.*?\})/.exec(first)![1]!);
+  assert.equal(next.entry, entry);
+  assert.doesNotMatch(first, /tail/);
+  assert.match(await call("past_read", next), /tail/);
+});
+
+test("past 5 shared filters, local time, source and session identity", async (t) => {
+  const { call } = await setup(t);
+  const filter = {
+    session: "kiln",
+    project: "pots",
+    harness: "claude-code",
+    from: day(3),
+    to: day(4),
+  };
+  for (const name of names) {
+    const args =
+      name === "past_find"
+        ? { query: "blue" }
+        : name === "past_grep"
+          ? { pattern: "blue" }
+          : name === "past_read"
+            ? { at: day(1) }
+            : {};
+    const text = await call(name, { ...args, ...filter });
+    assert.match(
+      text,
+      /#\d+ 2031-04-03T04:00:00-05:00 claude-code Porcelain wheel .*person .*typed/,
+    );
+    assert.doesNotMatch(text, /permit|waiting|mix/);
+    for (const mismatch of [
+      { session: "reed" },
+      { project: "leaves" },
+      { harness: "codex" },
+      { to: day(3) },
+    ])
+      assert.doesNotMatch(await call(name, { ...args, ...filter, ...mismatch }), /blue glaze/);
+  }
+  assert.match(await call("past_find", { query: "automatic" }), /unattended run/);
+  assert.match(await call("past_find", { query: "clay" }), /helper a/);
+  assert.match(await call("past_typed", { harness: "copilot" }), /copilot reed/);
+});
+
+test("past 6 permission text stays in its audience on every path", async (t) => {
+  const { call, env } = await setup(t);
+  const record = openRecord(env, testRedactor());
+  for (const { receivedAt: _, ...item } of said(
+    "permit",
+    1,
+    { text: "blue permit", permission: { all: false, sensitive: false } },
+    { session: "kiln", id: "claude-u1" },
+  )) {
+    if (item.kind === "decision") item.message = "claude-u1";
+    await record.add(item);
+  }
+  await record.finishChanges();
+  for (const name of names) {
+    const args =
+      name === "past_find"
+        ? { query: "blue" }
+        : name === "past_grep"
+          ? { pattern: "blue" }
+          : name === "past_read"
+            ? { session: "kiln", at: day(1) }
+            : {};
+    for (const caller of ["fern", undefined]) {
+      const text = await call(name, args, caller);
+      assert.match(text, /left out/);
+      assert.match(text, /give no permission/);
+      assert.doesNotMatch(text, /blue permit/);
+    }
+    assert.match(await call(name, args, "kiln"), /blue permit/);
+  }
+});
+
+test("past 7 local stdio and session CLI, server settings and switches", async (t) => {
+  const { env, settings, file } = await setup(t);
+  await connect(settings, "kiln", true);
+  await writeFile(join(settings, "server"), "https://invalid.invalid");
+  await chmod(file, 0o400);
+  await chmod(dirname(file), 0o500);
+  const cli = (key: string) =>
+    spawnSync(process.execPath, ["src/grovememory.ts", "session", "past_typed"], {
+      env: { ...env, [key]: "kiln" },
+      encoding: "utf8",
+    });
+  for (const key of ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "COPILOT_AGENT_SESSION_ID"]) {
+    const result = cli(key);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /blue glaze/);
+  }
+  const client = new Client({ name: "test", version: "1" });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: ["src/stdio.ts"],
+      env: { ...env, CLAUDE_CODE_SESSION_ID: "kiln" },
+    }),
+  );
+  t.after(() => client.close());
+  const tools = (await client.listTools()).tools;
+  for (const name of names) {
+    assert.ok(sessionHelp(settings).includes(name));
+    assert.match(tools.find((tool) => tool.name === name)!.description!, /what_holds/);
+  }
+  const read = async () =>
+    JSON.stringify(await client.callTool({ name: "past_typed", arguments: {} }));
+  assert.match(await read(), /reed stem/);
+  await writeFile(join(settings, "off"), "");
+  assert.match(await read(), /is off/);
+  assert.equal(cli("CODEX_THREAD_ID").status, 1);
+  await rm(join(settings, "off"));
+  await (await switches(settings)).apply([{ id: "kiln", on: false, revision: "1" }], 1);
+  assert.match(await read(), /is off/);
+  assert.equal(cli("COPILOT_AGENT_SESSION_ID").status, 1);
+});
+
+test("past 8 only the store is needed without logs, models or a record", async (t) => {
+  const { call, roots, record, file } = await setup(t);
+  for (const root of [...roots, record]) await rm(root, { recursive: true, force: true });
+  assert.match(await call("past_typed"), /blue glaze/);
+  assert.deepEqual(await readdir(dirname(file)), ["history.gate", "history.sqlite"]);
+  await assert.rejects(readdir(record), { code: "ENOENT" });
+});
+
+test("past 9 incomplete and stopped history reported by all tools", async (t) => {
+  const { file, call } = await setup(t);
+  using db = new DatabaseSync(file);
+  db.prepare("UPDATE meta SET value=? WHERE name='progress'").run(
+    JSON.stringify({ left: 3, logs: 4, at: day(1) }),
+  );
+  for (const name of names) {
+    const text = await call(
+      name,
+      name === "past_find"
+        ? { query: "blue" }
+        : name === "past_grep"
+          ? { pattern: "blue" }
+          : name === "past_read"
+            ? { at: day(3) }
+            : {},
+    );
+    assert.match(text, /still being filled. 3 logs left/);
+    assert.match(text, /service is not running/);
+  }
+});

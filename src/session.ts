@@ -4,6 +4,8 @@ import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { isPast, pastInputs } from "./past-tools.ts";
+import { past } from "./past.ts";
 import { toolInputs } from "./mcp.ts";
 import { outside, writable, writeFailure } from "./sandbox.ts";
 import { serveLocal } from "./stdio.ts";
@@ -54,7 +56,7 @@ async function call(folder: string, id: string, given: string[], home?: string) 
     process.exitCode = 1;
   }
   if (!name) return fail(sessionHelp(folder));
-  const inputs = toolInputs();
+  const inputs = { ...toolInputs(), ...pastInputs };
   const tool = JSON.stringify(name);
   if (!Object.hasOwn(inputs, name)) return fail(`Unknown GroveMemory tool ${tool}.`);
   if (extra.length) return fail(`Give ${tool} only one JSON argument, in quotes.`);
@@ -75,6 +77,19 @@ async function call(folder: string, id: string, given: string[], home?: string) 
     return fail(
       `Invalid argument${field ? " " + String(field) : ""} for ${tool}. ${issue.message}`,
     );
+  }
+
+  if (isPast(name)) {
+    const record =
+      process.env.GROVEMEMORY_DIR ??
+      ((await setting(folder, "record-dir")) || (home && join(home, "record")));
+    if (!record || !isAbsolute(record))
+      return fail("Set the local record-dir to an absolute path.");
+    const result = await past(name, checked.data, { ...process.env, GROVEMEMORY_DIR: record }, id);
+    const text = result.content[0]!.text;
+    if (result.isError) return fail(text);
+    console.log(text);
+    return;
   }
 
   const address = override ?? (await setting(folder, "server"));
