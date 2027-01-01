@@ -73,8 +73,10 @@ export async function offer(ask?: Ask, setup = false) {
     if (
       ask &&
       !["", "y", "yes"].includes((await ask("Enable better ordering? [Y/n]")).trim().toLowerCase())
-    )
+    ) {
+      if (setup && previous?.pool) await configure({ pool: null });
       return;
+    }
   }
   if (packages) {
     const target = release("decisions");

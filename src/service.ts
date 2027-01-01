@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { createConnection } from "node:net";
 import { homedir, userInfo } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { socketPath } from "./rerank-config.ts";
 import { packed, release } from "./parts.ts";
 import { cli, environment, read, save, settings } from "./installation.ts";
 
@@ -219,11 +221,27 @@ function start() {
     system("start", unit);
   }
 }
+
+function scoringAvailable() {
+  return new Promise<boolean>((resolve) => {
+    const socket = createConnection({ path: socketPath });
+    function finish(available: boolean) {
+      socket.destroy();
+      resolve(available);
+    }
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+    socket.setTimeout(1500, () => finish(false));
+  });
+}
+
 // An update can replace the global CLI without changing the installed command.
 export async function restartRunningFeeder() {
-  if ((await read(path)) === undefined || !running()) return;
-  if (mac) launch("kickstart", "-k", target);
-  else system("restart", unit);
+  if ((await read(path)) === undefined || !running() || (await scoringAvailable())) return;
+  if (mac) {
+    await service("stop");
+    start();
+  } else system("restart", unit);
 }
 
 export async function service(action: string, expected?: string) {

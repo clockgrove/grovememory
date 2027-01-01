@@ -1,10 +1,10 @@
-import { fork } from "node:child_process";
+import { fork, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
-import { writeFile, readFile, rm } from "node:fs/promises";
+import { writeFile, readFile, rm, mkdir } from "node:fs/promises";
 import { home } from "./helpers/setup.ts";
 import { fakeCard } from "./helpers/rerank.ts";
 
@@ -61,6 +61,55 @@ test("setup renews consent when installed model files disappear", async (t) => {
   const out = h.setup("search\nn\n", 0, false, true);
   assert.match(out, /600 MB.*Enable better ordering/s);
   assert.doesNotMatch(out, /install model/);
+  assert.match(h.cli(["status"]), /Better ordering: off/);
+  assert.doesNotMatch(h.cli(["setup", "--search-only"]), /Enable better ordering|install model/);
+});
+
+test("macOS restarts gracefully only when the scoring socket is unavailable", async (t) => {
+  const h = await home(t);
+  const agents = join(h.root, "Library/LaunchAgents");
+  await mkdir(agents, { recursive: true });
+  await writeFile(join(agents, "com.clockgrove.grovememory.plist"), "installed");
+  await writeFile(join(h.root, "running"), "");
+  const log = join(h.root, "actions");
+  await writeFile(
+    join(h.root, "launchctl"),
+    `#!/bin/sh
+cd "$HOME"
+case "$1" in
+  print) test -f running && echo 'state = running' ;;
+  print-disabled) exit 0 ;;
+  bootout) echo bootout >> actions; rm running ;;
+  bootstrap) echo bootstrap >> actions; touch running ;;
+  *) echo "$*" >> actions ;;
+esac
+`,
+  );
+  // Simulate launchd and the socket connection on Linux too.
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import {syncBuiltinESMExports} from "node:module";
+    import net from "node:net";
+    Object.defineProperty(process,"platform",{value:"darwin"});
+    const { restartRunningFeeder } = await import("./src/service.ts");
+    await restartRunningFeeder();
+    net.createConnection = () => {
+      const socket = new net.Socket();
+      process.nextTick(() => socket.emit("connect"));
+      return socket;
+    };
+    syncBuiltinESMExports();
+    await restartRunningFeeder();
+  `,
+    ],
+    { env: h.env },
+  );
+  assert.equal(await readFile(log, "utf8"), "bootout\nbootstrap\n");
+  assert.ok(existsSync(join(h.root, "running")));
 });
 
 test("both ways of enabling ordering restart an existing search-only feeder", async (t) => {

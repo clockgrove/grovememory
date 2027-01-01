@@ -55,9 +55,10 @@ case "$*" in
   "--user is-enabled"*) test -f enabled && echo enabled ;;
   "--user is-active"*) test -f running ;;
   "--user enable"*) touch enabled ;;
-  "--user restart"*|"kickstart -k"*) touch restarted running ;;
+  "--user restart"*) touch restarted running ;;
+  bootout*) touch restarted; rm -f running ;;
   "--user start"*|bootstrap*|kickstart*) touch running ;;
-  "--user stop"*|bootout*) rm -f running ;;
+  "--user stop"*) rm -f running ;;
   "--user disable"*) rm -f running enabled ;;
   "show-user"*) test -f linger && echo yes ;;
   enable-linger) touch linger ;;
