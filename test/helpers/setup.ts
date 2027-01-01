@@ -1,3 +1,4 @@
+import { fakeCard } from "./rerank.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -35,7 +36,8 @@ export async function home(t: TestContext, withLogs = true) {
     };
   `;
   const env = {
-    NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(providers),
+    NODE_OPTIONS:
+      "--import=data:text/javascript," + encodeURIComponent(providers) + " " + fakeCard(),
     HOME: root,
     PATH: root + ":/usr/bin:/bin",
     TZ: "UTC",
