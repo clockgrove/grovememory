@@ -219,6 +219,13 @@ function start() {
     system("start", unit);
   }
 }
+// An update can replace the global CLI without changing the installed command.
+export async function restartRunningFeeder() {
+  if ((await read(path)) === undefined || !running()) return;
+  if (mac) launch("kickstart", "-k", target);
+  else system("restart", unit);
+}
+
 export async function service(action: string, expected?: string) {
   const current = await read(path);
   if (action === "check")

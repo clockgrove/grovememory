@@ -10,17 +10,22 @@ export const modelsDir = join(home, "rerank");
 const option = join(home, "rerank.json");
 const timing = join(modelsDir, "last-ms");
 export type Pool = 100 | 60 | 30;
-type Choice = { pool: Pool; provider: "coreml" | "cuda" } | { pool: null };
+type Choice = { pool: Pool; provider: "coreml" | "cuda"; files?: string[] } | { pool: null };
 
 export function choice(): Choice | undefined {
   try {
-    const { pool, provider } = JSON.parse(readFileSync(option, "utf8"));
+    const { pool, provider, files } = JSON.parse(readFileSync(option, "utf8"));
     if (pool === null) return { pool };
     if (
       (pool === 100 || pool === 60 || pool === 30) &&
       (provider === "coreml" || provider === "cuda")
     )
-      return { pool, provider };
+      return {
+        pool,
+        provider,
+        files:
+          Array.isArray(files) && files.every((f) => typeof f === "string") ? files : undefined,
+      };
   } catch {
     // A missing or unreadable option leaves ordinary search available.
   }

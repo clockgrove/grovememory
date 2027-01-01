@@ -91,3 +91,30 @@ test("scoring falls back for no service, a model error, wrong score count or a l
   answer.resolve([1]);
   assert.equal(await late, undefined);
 });
+
+test("a failed card session is disposed before the next search reloads it", async (t) => {
+  let loads = 0,
+    disposed = 0;
+  const service = scoringService(
+    async () => {
+      const id = ++loads;
+      return {
+        async score() {
+          if (id === 1) throw Error("card busy");
+          return [1];
+        },
+        async dispose() {
+          disposed++;
+        },
+      };
+    },
+    () => true,
+    async () => {},
+  );
+  t.after(service.stop);
+  const connect = connection(service);
+  assert.equal(await scoreTexts("pine", ["oak"], connect), undefined);
+  assert.deepEqual([loads, disposed], [1, 1]);
+  assert.deepEqual(await scoreTexts("pine", ["oak"], connect), [1]);
+  assert.deepEqual([loads, disposed], [2, 1]);
+});

@@ -60,11 +60,14 @@ export function scoringService(
             const scores = await model.score(query, texts);
             socket.end(JSON.stringify(scores));
             await timing(performance.now() - start).catch(() => {});
-          } finally {
-            idle = setTimeout(() => {
-              pending = pending.then(release);
-            }, 600_000);
+          } catch (error) {
+            // A failed device session can stay on CPU until replaced.
+            await release();
+            throw error;
           }
+          idle = setTimeout(() => {
+            pending = pending.then(release);
+          }, 600_000);
         })
         .then(
           () => {},

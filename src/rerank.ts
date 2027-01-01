@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { packed, parts, prepare, problem, release } from "./parts.ts";
+import { restartRunningFeeder } from "./service.ts";
 import { card } from "./rerank-card.ts";
 import { choice, configure, modelsDir } from "./rerank-config.ts";
 
@@ -49,7 +50,14 @@ export async function offer(ask?: Ask, setup = false) {
     return;
   }
   const packages = packed && !!(await problem("decisions"));
-  if (!setup || !previous?.pool) {
+  if (
+    !setup ||
+    !previous?.pool ||
+    previous.provider !== provider ||
+    packages ||
+    !previous.files?.length ||
+    !previous.files.every((file) => existsSync(join(modelsDir, file)))
+  ) {
     const size =
       provider === "cuda"
         ? "300 MB for the model and 717 MB for NVIDIA files"
@@ -79,6 +87,7 @@ export async function offer(ask?: Ask, setup = false) {
   if (result.error) throw result.error;
   if (result.status !== 0)
     throw new Error("Could not prepare better ordering. Try grovememory rerank on again.");
+  if (choice()?.pool) await restartRunningFeeder();
 }
 
 export async function rerank(args: string[]) {

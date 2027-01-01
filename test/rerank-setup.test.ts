@@ -1,8 +1,10 @@
+import { fork } from "node:child_process";
+import { once } from "node:events";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
-import { writeFile, readFile } from "node:fs/promises";
+import { writeFile, readFile, rm } from "node:fs/promises";
 import { home } from "./helpers/setup.ts";
 import { fakeCard } from "./helpers/rerank.ts";
 
@@ -39,4 +41,62 @@ test("decisions setup asks once and a failed optional download leaves setup read
   assert.match(out, /Ready\./);
   assert.match(out, /download failed/);
   assert.match(h.cli(["status"]), /off/);
+});
+
+test("closing the ordering prompt skips the download but pressing Enter accepts", async (t) => {
+  const h = await home(t);
+  h.env.NODE_OPTIONS = fakeCard("coreml");
+  const closed = h.setup("search\n", 0, false, true);
+  assert.match(closed, /Enable better ordering/);
+  assert.doesNotMatch(closed, /install model/);
+  assert.match(h.setup("search\n\n", 0, false, true), /install model/);
+});
+
+test("setup renews consent when installed model files disappear", async (t) => {
+  const h = await home(t);
+  h.env.NODE_OPTIONS = fakeCard("coreml");
+  h.cli(["setup", "--search-only"]);
+  assert.doesNotMatch(h.setup("search\n", 0, false, true), /Enable better ordering/);
+  await rm(join(h.dir, "rerank", "weights"));
+  const out = h.setup("search\nn\n", 0, false, true);
+  assert.match(out, /600 MB.*Enable better ordering/s);
+  assert.doesNotMatch(out, /install model/);
+});
+
+test("both ways of enabling ordering restart an existing search-only feeder", async (t) => {
+  const h = await home(t);
+  h.env.NODE_OPTIONS = fakeCard("coreml");
+  h.cli(["setup", "--search-only", "--no-rerank"]);
+  const restarted = join(h.root, "restarted");
+  assert.ok(!existsSync(restarted));
+  h.cli(["setup", "--search-only"]);
+  assert.ok(existsSync(restarted));
+  await rm(restarted);
+  h.cli(["rerank", "on", "--yes"]);
+  assert.ok(existsSync(restarted));
+});
+
+test("a socket startup failure is reported once and history still scans", async (t) => {
+  const h = await home(t);
+  h.env.NODE_OPTIONS = fakeCard("coreml");
+  h.cli(["rerank", "on", "--yes"]);
+  await writeFile(join(h.dir, "run"), "blocked");
+  const child = fork("src/history-worker.ts", [], { env: h.env, execArgv: [] });
+  t.after(() => {
+    child.kill();
+  });
+  const reports: unknown[] = [];
+  const closed = once(child, "exit");
+  child.on("message", (status) => {
+    reports.push(status);
+    if (status === "done" || status === "failed") child.disconnect();
+  });
+  child.send({
+    record: h.env.GROVEMEMORY_DIR,
+    settings: h.settings,
+    roots: [h.logs],
+    decisionsSince: false,
+  });
+  assert.deepEqual(await closed, [0, null]);
+  assert.deepEqual(reports, ["scoring-failed", "done"]);
 });

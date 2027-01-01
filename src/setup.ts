@@ -60,6 +60,7 @@ function questions() {
     process.stdout.write(prompt + " ");
     const line = await lines.next();
     if (secret) console.log();
+    if (line.done && optional) return "n";
     const answer = line.done ? "" : line.value.trim();
     if (!optional && !answer) throw new Error("No answer. Run " + repair + " again.");
     return answer;

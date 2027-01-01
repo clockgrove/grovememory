@@ -18,9 +18,10 @@ export function fakeCard(provider?: "cuda" | "coreml", fail = false) {
           let ready=${provider === "coreml"};
           export async function installCuda(){console.log("install CUDA");}
           export async function probeCuda(){ready=true;return {available:true};}
-          export async function setupModel({manifest}){
+          export async function setupModel({manifest,modelsDir}){
             if(!ready || manifest!==GTE_RERANKER_MANIFEST)throw Error("wrong model or order");
             if(${fail}) throw Error("download failed");
+            (await import("node:fs")).writeFileSync(modelsDir+"/weights","");
             console.log("install model");
           }
           export async function loadReranker(){

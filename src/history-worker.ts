@@ -5,7 +5,11 @@ import { constants, setPriority } from "node:os";
 import { isOff } from "./connect.ts";
 import { HistoryFill, type Scan } from "./history-store.ts";
 import { privateWrites } from "./storage.ts";
+import { rerankPool } from "./rerank-config.ts";
 import { serveScores } from "./rerank-service.ts";
+
+export const scoringFailure =
+  "Could not start the local scoring socket. Searches will use ordinary ordering.";
 
 /** Give the OS a separate process to schedule behind both saving and deciding. */
 export function collectHistory(scan: Scan, say: (line: string) => void) {
@@ -15,6 +19,7 @@ export function collectHistory(scan: Scan, say: (line: string) => void) {
   );
   child.on("error", () => say("Could not start session history."));
   child.on("message", (status) => {
+    if (status === "scoring-failed") say(scoringFailure);
     if (status === "failed") say("Could not update session history. Will try again.");
   });
   child.send(scan);
@@ -45,13 +50,15 @@ if (import.meta.main && process.send) {
 export async function watchHistory(
   scan: Scan,
   signal: AbortSignal,
-  report: (status: "done" | "failed") => void,
+  report: (status: "done" | "failed" | "scoring-failed") => void,
 ) {
   setPriority(0, constants.priority.PRIORITY_LOW);
   let wake: (() => void) | undefined;
   signal.addEventListener("abort", () => wake?.(), { once: true });
   const fill = new HistoryFill({ ...scan, service: true });
-  const stopScoring = await serveScores().catch(() => undefined);
+  const stopScoring = rerankPool()
+    ? await serveScores().catch(() => report("scoring-failed"))
+    : undefined;
   // The system says which log was written to, so a new line is read as it lands. Where it
   // cannot watch, and for what a watch misses, every log is asked about as before.
   let named = new Set<string>();
