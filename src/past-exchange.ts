@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import { candidates, ordered, passages, type Context } from "./past-find.ts";
+import { bestWindow, candidates, ordered, passages, type Context } from "./past-find.ts";
 import type { Filter } from "./past-grep.ts";
 import { quote } from "./past-quote.ts";
 import type { PastArgs } from "./past-tools.ts";
@@ -34,15 +34,20 @@ function exchanges(db: DatabaseSync, window: Filter) {
     function read(ref: Row | undefined) {
       if (ref && ref.n !== row.rowid) return get.get(ref.n!, ...window.values);
     }
-    return [
-      ["Opening typed", read(opening)],
-      ["Last reply", read(reply)],
-      ["Next typed", read(following)],
-    ] as const;
+    return {
+      last: read(reply),
+      get context() {
+        return [
+          ["Opening typed", read(opening)],
+          ["Last reply", this.last],
+          ["Next typed", read(following)],
+        ] as const;
+      },
+    };
   };
 }
 
-export function findAnswer(
+function prepareAnswer(
   db: DatabaseSync,
   args: PastArgs,
   filter: Filter,
@@ -142,7 +147,7 @@ export function findAnswer(
     add(row, "", text);
     if (source && !seen.has(Number(source.rowid)) && !ctx.hidden.has(String(source.id)))
       add(source, "Answering ", passage(source, 450, true).render(Infinity));
-    for (const [label, item] of exchange(row)) {
+    for (const [label, item] of exchange(row).context) {
       if (
         !item ||
         numbers.has(Number(item.rowid)) ||
@@ -176,12 +181,69 @@ export function findAnswer(
     shown.add(entry.key);
     if (++count === 12) break;
   }
-  for (const entry of ordered(choices.groups.map((group) => distinct(group.hits)))) {
-    const { text, numbers } = render(entry);
-    if (length + text.length + 1 >= 29000) break;
-    append(text, numbers);
-    if (length >= 20000) break;
+  const streams = choices.groups.map((group) => distinct(group.hits));
+  function answer(entries: Iterable<Candidate> = ordered(streams)) {
+    for (const entry of entries) {
+      if (seen.has(Number(entry.row.rowid))) continue;
+      const { text, numbers } = render(entry);
+      if (length + text.length + 1 >= 29000) break;
+      append(text, numbers);
+      if (length >= 20000) break;
+    }
+    if (lines.length === notes.length) lines.push("No entries.");
+    return [...lines, footer].join("\n");
   }
-  if (lines.length === notes.length) lines.push("No entries.");
-  return [...lines, footer].join("\n");
+
+  async function ranked(pool: number, score: Scorer) {
+    const terms = new Set(choices.distinct);
+    const texts: string[] = [];
+    const indices = new Map<number, number>();
+    function index(row: Row) {
+      const id = Number(row.rowid);
+      const existing = indices.get(id);
+      if (existing !== undefined) return existing;
+      const output = row.kind === "run" && row.durationMs !== null ? row.result : "";
+      const text = [row.name, row.body, output].filter(Boolean).join("\n");
+      indices.set(id, texts.length);
+      return texts.push(bestWindow(text, terms)) - 1;
+    }
+    const groups = streams.map((stream, i) =>
+      stream.take(pool === 100 ? (choices.groups[i]!.typed ? 34 : 33) : pool / 3),
+    );
+    const entries = Array.from(ordered(groups), (entry) => {
+      const match = index(entry.row);
+      const reply = exchange(entry.row).last;
+      const last = reply && !ctx.hidden.has(String(reply.id)) ? index(reply) : match;
+      return { entry, match, last };
+    });
+    if (!entries.length) return answer([]);
+    const scores = await score(args.query!, texts);
+    if (!scores || scores.length !== texts.length || !scores.every(Number.isFinite)) return;
+    const byScore = entries.map(({ entry, match, last }) => ({
+      entry,
+      score: Math.max(scores[match]!, scores[last]!),
+    }));
+    return answer(byScore.sort((a, b) => b.score - a.score).map(({ entry }) => entry));
+  }
+  return { answer, ranked };
+}
+
+type Scorer = (query: string, texts: string[]) => Promise<number[] | undefined>;
+
+export function findAnswer(...input: Parameters<typeof prepareAnswer>) {
+  return prepareAnswer(...input).answer();
+}
+
+export async function rankedAnswer(
+  pool: number | undefined,
+  score: Scorer,
+  ...input: Parameters<typeof prepareAnswer>
+) {
+  if (pool) {
+    const result = await prepareAnswer(...input)
+      .ranked(pool, score)
+      .catch(() => undefined);
+    if (result !== undefined) return result;
+  }
+  return findAnswer(...input);
 }
