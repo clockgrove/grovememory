@@ -3,8 +3,9 @@ import { chmod, mkdir, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import type { Duplex } from "node:stream";
 import { dirname } from "node:path";
-import { maxRequest, scoringDeadline } from "./rerank-client.ts";
+import { loadingDeadline, maxRequest, scoringDeadline } from "./rerank-client.ts";
 import { recordTiming, rerankPool, socketPath } from "./rerank-config.ts";
+import { scoringWorker } from "./rerank-worker.ts";
 
 interface Model {
   score(query: string, texts: string[]): Promise<number[]>;
@@ -12,13 +13,15 @@ interface Model {
 }
 
 export function scoringService(
-  load: () => Promise<Model> = async () => (await import("./rerank.ts")).loadModel(),
+  source: (() => Promise<Model>) | ReturnType<typeof scoringWorker> = scoringWorker(),
   enabled: () => boolean = () => !!rerankPool(),
   timing = recordTiming,
 ) {
+  const load = typeof source === "function" ? source : source.load;
   let model: Model | undefined;
   let idle: NodeJS.Timeout | undefined;
   let stopped = false;
+  let failedLoads = 0;
   let pending = Promise.resolve();
   async function release() {
     const previous = model;
@@ -36,12 +39,17 @@ export function scoringService(
     });
     socket.on("end", () => {
       const start = performance.now();
+      const failures = failedLoads;
+      const deadline = model ? scoringDeadline : loadingDeadline;
+      // Signal a cold request before queuing it. Leading whitespace keeps the reply valid JSON.
+      if (!model) socket.write("\n");
       pending = pending
         .then(async () => {
           if (
             stopped ||
             socket.destroyed ||
-            performance.now() - start >= scoringDeadline ||
+            failures !== failedLoads ||
+            performance.now() - start >= deadline ||
             !enabled()
           )
             return socket.end();
@@ -57,13 +65,17 @@ export function scoringService(
           clearTimeout(idle);
           try {
             model ??= await load();
-            const scores = await model.score(query, texts);
-            socket.end(JSON.stringify(scores));
-            await timing(performance.now() - start).catch(() => {});
-          } catch (error) {
+            if (!stopped && !socket.destroyed && performance.now() - start < deadline) {
+              const scores = await model.score(query, texts);
+              socket.end(JSON.stringify(scores));
+              await timing(performance.now() - start).catch(() => {});
+            } else socket.end();
+          } catch {
+            socket.end();
+            // Other requests already waiting for this load must see the same failure.
+            if (!model) failedLoads++;
             // A failed device session can stay on CPU until replaced.
-            await release();
-            throw error;
+            return release();
           }
           idle = setTimeout(() => {
             pending = pending.then(release);
@@ -82,6 +94,7 @@ export function scoringService(
     await pending;
     clearTimeout(idle);
     await release();
+    if (typeof source !== "function") await source.stop();
   }
   return { accept, stop };
 }
@@ -95,6 +108,7 @@ export async function serveScores(path = socketPath, service = scoringService())
 
   const server = createServer({ allowHalfOpen: true }, (socket) => {
     socket.setTimeout(5000, () => socket.destroy());
+    socket.once("end", () => socket.setTimeout(loadingDeadline));
     service.accept(socket);
   });
   server.maxConnections = 16;

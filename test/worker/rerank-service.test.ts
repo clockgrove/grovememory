@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm, stat } from "node:fs/promises";
-import { createConnection } from "node:net";
+import { createConnection, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -47,4 +47,44 @@ test("a private socket returns scores alone and refuses oversized requests", asy
     [0, 1],
   );
   assert.equal(calls, 1);
+});
+
+test("a cold socket allows the full six seconds and signals before loading finishes", async (t) => {
+  const path = await address(t);
+  const loading = Promise.withResolvers<void>();
+  const service = scoringService(
+    async () => {
+      await loading.promise;
+      return {
+        async score() {
+          return [1];
+        },
+        async dispose() {},
+      };
+    },
+    () => true,
+    async () => {},
+  );
+  let timeout: number | undefined;
+  const stop = await serveScores(path, {
+    ...service,
+    accept(socket) {
+      if (socket instanceof Socket)
+        socket.once("end", () => {
+          timeout = socket.timeout;
+        });
+      service.accept(socket);
+    },
+  });
+  t.after(stop);
+  const client = createConnection({ path });
+  let signal = "";
+  client.once("data", (chunk) => {
+    signal = chunk.toString();
+    loading.resolve();
+  });
+  const scores = await scoreTexts("oak", ["oak"], () => client).finally(loading.resolve);
+  assert.equal(signal, "\n");
+  assert.equal(timeout, 6000);
+  assert.deepEqual(scores, [1]);
 });
