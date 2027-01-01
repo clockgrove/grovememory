@@ -18,7 +18,7 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-The global package includes everything for local session search. For offline setup use `grovememory setup --search-only --no-rerank`. You can ignore npm’s notice about install scripts. GroveMemory works without them.
+The global package includes everything for local session search. For offline setup use `grovememory setup --search-only --no-rerank`. You can ignore npm's notice about install scripts. GroveMemory works without them.
 
 Choose **search only** by typing `search`. For the same installation without a terminal run `grovememory setup --search-only`. It installs hooks and runs a service that indexes [past sessions](privacy.md#local-session-history) on this computer. The service makes no network requests. Search is free and needs no GitHub sign-in, model key, model download, start date or spending limit.
 
@@ -54,6 +54,8 @@ A session hears from the memory only after you connect it. `grovememory connect 
 npm install -g @clockgrove/grovememory
 grovememory setup
 ```
+
+Setup asks for the mode again, so give the one you have. Answering `search` on an installation with decisions turns decisions off and forgets the start date and the daily limit. The record stays.
 
 The decisions service keeps its own copy of the program until setup switches it to the new release. Setup and [deployment](deploy.md) use separate folders under `~/.grovememory/parts` for each release. npm checks the locked packages against their hashes. If a download fails, repeat the command. Until the new decisions packages are available, local commands use the index code from the last successful decisions setup. `grovememory setup --check` lists other release folders for decisions and deployment. After setup switches the service and any older commands finish, you can remove the unused folders it lists.
 

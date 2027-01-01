@@ -1,10 +1,10 @@
 {
   "name": "@clockgrove/grovememory",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "publishConfig": {
     "access": "public"
   },
-  "description": "One memory of what you said, did and decided, for all your coding agents. Finds anything from past Claude Code, Codex and Copilot sessions, and knows which decisions still hold. Runs on your computer.",
+  "description": "One memory of what you said, did and decided, for all your coding agents. Searches past Claude Code, Codex and Copilot sessions, and knows which decisions still hold. Runs on your computer.",
   "keywords": [
     "memory",
     "agent-memory",

@@ -22,7 +22,7 @@ Models are told that `[pasted]` lines came from elsewhere and `[picked]` lines a
 
 **A message that arrives late** is read beside what stood when it was said. What it does to earlier decisions counts from then on. Decisions already written from later messages were written without it, and are not written again.
 
-## Leaving a script’s notes out
+## Leaving a script's notes out
 
 Give the script a distinctive opening and put it on a line of its own in `not-mine` in the settings folder (`GROVEMEMORY_CONFIG_DIR`). For example, to leave out a nightly check, put this in the file.
 
@@ -66,7 +66,7 @@ With **decisions on**, setup saves the initial cutoff and positive daily limit i
 
 `src/feed.ts` connects three jobs. `src/saving.ts` tracks log positions and messages waiting to be saved. `src/reading.ts` runs the remaining steps and reports the day's work. With a server configured, `src/sending.ts` sends local changes and starts a [sync round](server.md) when remote changes may be waiting. Each job handles its own retries.
 
-Setup checks for each agent’s executable or log directory. It installs the [hooks](hook.md) for those it finds and starts one feeder for all of them. Copilot alone is enough. Setup writes its user hooks under `$COPILOT_HOME/hooks` and `grovememory uninstall` removes the managed commands. In Codex, review and trust the new hooks. Run `grovememory setup --check` to see each agent’s status. Rerun setup after adding an agent.
+Setup checks for each agent's executable or log directory. It installs the [hooks](hook.md) for those it finds and starts one feeder for all of them. Copilot alone is enough. Setup writes its user hooks under `$COPILOT_HOME/hooks` and `grovememory uninstall` removes the managed commands. In Codex, review and trust the new hooks. Run `grovememory setup --check` to see each agent's status. Rerun setup after adding an agent.
 
 The feeder reads Copilot sessions in `$COPILOT_HOME/session-state` (default `~/.copilot/session-state`), Codex sessions in `$CODEX_HOME/sessions` (default `~/.codex/sessions`) and every Claude Code project in `~/.claude/projects`, or in `$CLAUDE_CONFIG_DIR/projects` when set. It picks up new projects as they appear. For several accounts, append the full paths of their `projects`, `session-state` or `sessions` folders to the command. To read just one project, give its folder instead. Explicit paths replace the default. The feeder reports each empty, missing or unreadable folder once at startup and stops only if none has a log. The managed service can start with an empty projects directory. If a folder is unavailable, the feeder continues reading the others and waits for a complete scan before changing [copy origins](hook.md).
 

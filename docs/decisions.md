@@ -16,7 +16,7 @@ A decision is one sentence that stands on its own, with the person's exact words
 - Building what was chosen doesn't end the choice. It is marked as in place.
 - A hold for which the person named no event is `standing`, so only their word ends it. An `until` that comes without its event is kept as `standing`.
 - What an `until` says to do once its event has happened is due from then on: "when the paint is dry, hang the door". It stays listed, marked as due with what shows the event, until the door is shown to hang. It holds nothing back any more.
-- When time alone ends a hold, the reader keeps `untilAt` beside `until`. It sees each message’s local date, weekday and time in `GROVEMEMORY_TIME_ZONE` (otherwise the computer’s zone). “For 20 minutes” runs from the message. “Until Friday” lasts through Friday, and “Friday night” through to 06:00 Saturday, even across a clock change. A particular hour ends the hold at that hour. The time must be after the message.
+- When time alone ends a hold, the reader keeps `untilAt` beside `until`. It sees each message's local date, weekday and time in `GROVEMEMORY_TIME_ZONE` (otherwise the computer's zone). "For 20 minutes" runs from the message. "Until Friday" lasts through Friday, and "Friday night" through to 06:00 Saturday, even across a clock change. A particular hour ends the hold at that hour. The time must be after the message.
 - At that instant the event counts as happened, even for a hold marked to ask first. Until then silence alone cannot make it stale or prompt a question. A repeat with its own time limit replaces the earlier limit, even if it has already passed. A repeat without a new time at or after the limit starts the usual wait again. If checked evidence shows work is due, the clock does not mark that work done. It follows the usual rules for due work. Waiting for work or a decision, even a release expected tonight, has no time limit.
 - Only an `until` without an active time limit goes stale: when for 3 days neither the person nor the session's work has said whether its event has happened, or for one that is due, from the day it came due. A stale one is left out, and counted.
 
@@ -40,21 +40,21 @@ A decision is one sentence that stands on its own, with the person's exact words
 
 ## A rule for a later change
 
-“The vent stays shut.” Then, “Whenever the kiln uses gas, the vent stays open.” Both hold. When the person switches the kiln to gas, “The vent stays open” takes the place of “The vent stays shut”. The new decision has their words from the switch. Its history leads to the rule too.
+"The vent stays shut." Then, "Whenever the kiln uses gas, the vent stays open." Both hold. When the person switches the kiln to gas, "The vent stays open" takes the place of "The vent stays shut". The new decision has their words from the switch. Its history leads to the rule too.
 
 - A yes to what the session proposed or a pick among options can make the switch. Talking about it, asking about it or leaning to it cannot. The whole condition has to hold, in the project the rule is about.
-- “Whenever” stays for another time. “On the first switch” goes off the list with the old choice. Taking the switch back brings back what held before it.
-- When all they said was “the tray order depends on the fuel”, a change of fuel leaves the order on the list, marked to ask first, with what changed. Nothing else about the kiln is in doubt on that account.
+- "Whenever" stays for another time. "On the first switch" goes off the list with the old choice. Taking the switch back brings back what held before it.
+- When all they said was "the tray order depends on the fuel", a change of fuel leaves the order on the list, marked to ask first, with what changed. Nothing else about the kiln is in doubt on that account.
 - The checker sees the rule, the change and what is to make way. Where it disagrees the third reader sees them too. When they cannot tell, the earlier choice stays, marked to ask first.
 - These rules say how things are to be. Work to do when something happens still goes by `until`.
 
 ## Permissions
 
-A permission lets a session act without asking. A yes to a design, a working rule, a hold and a prohibition still reach all relevant sessions. “Yes, delete that” is for one occasion (`once`). “Merge pull requests once checks pass” can be standing. Both the reading and decision keep the mark. Earlier decisions keep their meaning until reread.
+A permission lets a session act without asking. A yes to a design, a working rule, a hold and a prohibition still reach all relevant sessions. "Yes, delete that" is for one occasion (`once`). "Merge pull requests once checks pass" can be standing. Both the reading and decision keep the mark. Earlier decisions keep their meaning until reread.
 
 A go-ahead can end a wait or replace a prohibition. The earlier decision then stops holding for everyone. Only sessions covered by the permission may act on it.
 
-Only the person's words can grant permission. A session quoting a supposed grant changes nothing. The writer and checker must both find an explicit grant to everyone to share it. In doubt it stays with its session. In Decisions, choose **Permissions** to see the session or “all sessions”. Open a listed grant to all sessions, take that back or choose **It's over** to end it. Even a shared permission about money, deletion, publication, releases, keys or access requires other sessions to ask first.
+Only the person's words can grant permission. A session quoting a supposed grant changes nothing. The writer and checker must both find an explicit grant to everyone to share it. In doubt it stays with its session. In Decisions, choose **Permissions** to see the session or "all sessions". Open a listed grant to all sessions, take that back or choose **It's over** to end it. Even a shared permission about money, deletion, publication, releases, keys or access requires other sessions to ask first.
 
 ## How they are written
 
