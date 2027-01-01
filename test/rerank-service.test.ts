@@ -58,6 +58,7 @@ test("the service shares a lazy scorer and releases it after ten idle minutes", 
 });
 
 test("scoring falls back for no service, a model error, wrong score count or a late answer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const score = (query: string) => scoreTexts(query, ["pine"], connect);
   assert.equal(
     await scoreTexts("missing", ["pine"], () => {
@@ -84,7 +85,6 @@ test("scoring falls back for no service, a model error, wrong score count or a l
   const connect = connection(service);
   assert.equal(await score("error"), undefined);
   assert.equal(await score("wrong"), undefined);
-  t.mock.timers.enable({ apis: ["setTimeout"] });
   const late = score("late");
   await started.promise;
   t.mock.timers.tick(1500);
