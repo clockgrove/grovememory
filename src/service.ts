@@ -20,13 +20,14 @@ const path = mac
   : join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "systemd/user", unit);
 
 function run(program: string, args: string[], required = true, input?: string) {
-  const result = spawnSync(program, args, {
+  const options = {
     // Terminal interrupts during a restart are handled by the CLI.
     detached: program === "launchctl",
     encoding: "utf8",
     input,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+    stdio: "pipe",
+  } as const;
+  const result = spawnSync(program, args, options);
   if (result.status === 0) return result.stdout;
   if (program === "launchctl" && args[0] === "bootout" && result.status === 36) return undefined; // Operation now in progress
   if (required)
