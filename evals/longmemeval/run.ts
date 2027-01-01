@@ -1,8 +1,8 @@
 /**
- * LongMemEval-S for the tools over past sessions, and for a plain search. docs/benchmark.md has the
- * whole run. Each step goes on from what is on disk, under evals/results/longmemeval.
+ * LongMemEval-S for the tools over past sessions, for a plain search, and for the whole history with
+ * no tool, which takes the 100 questions of sample.json. docs/benchmark.md has the whole run. Each step goes on from what is on disk, under evals/results/longmemeval.
  *
- * run.ts fill | answer <mini|sonnet|plain> | judge <run> | score <run> [other run]
+ * run.ts fill | answer <mini|sonnet|plain|whole> | judge <run> | score <run> [other run]
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -51,6 +51,8 @@ const save = (file: string, value: unknown) => {
 };
 const text = (name: string) => readFileSync(join(import.meta.dirname, name), "utf8").trimEnd();
 const cases = read<Case[]>(at("longmemeval_s_cleaned.json"));
+const asked = (run: string): number[] =>
+  run === "whole" ? JSON.parse(text("sample.json")) : [...cases.keys()];
 
 async function each<T>(list: T[], atOnce: number, work: (item: T) => Promise<void>) {
   const left = list.values();
@@ -139,11 +141,23 @@ async function call(n: number, name: string, input: unknown) {
 
 const NOT_KNOWN = "If something was never mentioned, say that the information is not available.";
 const WITH_TOOLS = `You are the user's personal assistant. You can't see your past conversations with the user here, but you can look them up with the tools past_find, past_grep, past_read and past_typed. In their results, "person" is the user and "agent" is you, the assistant. Search goes by words: if a search doesn't bring what you need, search again with other words the user may have used, and read around a promising entry with past_read. When the answer depends on several mentions, or on the latest one, look for all of them before you answer. ${NOT_KNOWN}`;
+const WITH_ALL = `You are the user's personal assistant. All your past conversations with the user are given with the question. In them, "assistant" is you. ${NOT_KNOWN}`;
 const WITH_PASSAGES = `You are the user's personal assistant. Passages from your past conversations with the user, found by a search for the question, are given with it. In them, "assistant" is you. ${NOT_KNOWN}`;
 const LOOK_UP =
   "They are not shown here. Look them up with your tools first, as often as you need.";
 
 /** Without `steps`, the paper's prompt loses the form in which the model writes out its reasoning. */
+/** Every session by date, laid out as in the benchmark's own prompt for the whole history. */
+function wholeHistory({ haystack_sessions, haystack_dates }: Case) {
+  const sessions = haystack_sessions
+    .map((turns, n) => ({ turns, date: haystack_dates[n]! }))
+    .sort((a, b) => startOf(a.date) - startOf(b.date))
+    .map(({ turns, date }, n) => {
+      const said = turns.map(({ role, content }) => `${role}: ${content.trim()}`).join("\n\n");
+      return `### Session ${n + 1}:\nSession Date: ${date}\nSession Content:\n\n${said}\n`;
+    });
+  return `\n\n${sessions.join("\n")}\n`;
+}
 function ask({ question, question_date }: Case, { steps, memories = LOOK_UP } = { steps: false }) {
   let prompt = text("answer.txt");
   if (!steps) {
@@ -327,10 +341,15 @@ async function answer(run: string) {
   const one = (n: number) => {
     if (run === "mini") return withMini(n);
     if (server) return withSonnet(WITH_TOOLS, ask(cases[n]!), `${server.url}/${n}`);
+    if (run === "whole")
+      return withSonnet(
+        WITH_ALL,
+        ask(cases[n]!, { steps: false, memories: wholeHistory(cases[n]!) }),
+      );
     const memories = `These passages were found for the question, the best match first:\n\n${passages[n]}\n`;
     return withSonnet(WITH_PASSAGES, ask(cases[n]!, { steps: false, memories }));
   };
-  const left = [...cases.keys()].filter((n) => !done[n]);
+  const left = asked(run).filter((n) => !done[n]);
   await each(left, Number(process.env.AT_ONCE ?? 6), async (n) => {
     const from = performance.now();
     try {
@@ -343,7 +362,12 @@ async function answer(run: string) {
     }
   });
   server?.close();
-  console.log(Object.keys(done).length, "of", cases.length, "answered. Run it again for the rest.");
+  console.log(
+    Object.keys(done).length,
+    "of",
+    asked(run).length,
+    "answered. Run it again for the rest.",
+  );
 }
 
 async function judge(run: string) {
@@ -392,21 +416,22 @@ function interval(values: number[]) {
 }
 
 function score(run: string, other?: string) {
+  const those = asked(run);
   const verdicts = (name: string) => {
     const all = read<Record<string, Verdicts>>(at(`${name}-verdicts.json`));
-    return cases.map((_, n) => all[n] ?? [0, 0, 0, 0]); // no answer counts as wrong
+    return those.map((n) => all[n] ?? [0, 0, 0, 0]); // no answer counts as wrong
   };
   const judges = {
     "benchmark's judge": (v: Verdicts) => v[3]!,
     "paper's judge": (v: Verdicts) => (v[0]! + v[1]! + v[2]!) / 3,
   };
   const mine = verdicts(run);
-  const kinds = [...new Set(cases.map((c) => c.question_type))];
+  const kinds = [...new Set(those.map((n) => cases[n]!.question_type))];
   for (const [name, right] of Object.entries(judges)) {
     console.log(`${run}, ${name}: ${interval(mine.map(right))}`);
     for (const kind of kinds) {
-      const those = mine.filter((_, n) => cases[n]!.question_type === kind);
-      console.log(`  ${kind}: ${interval(those.map(right))}`);
+      const some = mine.filter((_, k) => cases[those[k]!]!.question_type === kind);
+      console.log(`  ${kind}: ${interval(some.map(right))}`);
     }
     if (other) {
       const theirs = verdicts(other);

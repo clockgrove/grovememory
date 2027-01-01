@@ -3,12 +3,12 @@
 GroveMemory's author ran all of these. Each part says how, and what the limits are. The scripts run GroveMemory's part again.
 
 - [Changed decisions](#changed-decisions-meme): MEME, what an AI remembers when facts change.
-- [Past coding sessions](#past-coding-sessions-recall-eval): recall-eval, one search for each question, beside four other tools.
+- [Past coding sessions](#past-coding-sessions-recall-eval): recall-eval, one search for each question beside five other tools, over ten months of history, and by an agent with a shell.
 - [Long chat histories](#long-chat-histories-longmemeval): LongMemEval, a model that answers with the search.
 
 ## Changed decisions: MEME
 
-GroveMemory on [MEME](https://github.com/seokwonjung-jay/MEME-public) ([paper](https://arxiv.org/abs/2605.12477)), a public benchmark of what an AI remembers over many sessions when facts change. Run on December 29, 2026.
+GroveMemory on [MEME](https://github.com/seokwonjung-jay/MEME-public) ([paper](https://arxiv.org/abs/2605.12477)), a public benchmark of what an AI remembers over many sessions when facts change. Run on December 29, 2026, and the whole notes file on January 1, 2027.
 
 ### Result
 
@@ -18,10 +18,11 @@ GroveMemory on [MEME](https://github.com/seokwonjung-jay/MEME-public) ([paper](h
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | GroveMemory | **0.71** (0.68 to 0.73) | 1.00 | **0.78** | 0.68 | **0.27** | 0.91 | 0.61 |
 | Full conversation | 0.54 (0.52 to 0.56) | 1.00 | 0.31 | 0.11 | 0.04 | **0.97** | **0.79** |
-| Notes file | 0.50 (0.46 to 0.54) | 1.00 | 0.55 | **0.70** | 0.18 | 0.11 | 0.45 |
+| Notes file, whole | 0.53 (0.49 to 0.57) | 0.99 | 0.56 | **0.71** | 0.17 | 0.11 | 0.66 |
+| Notes file, picked lines | 0.50 (0.46 to 0.54) | 1.00 | 0.55 | 0.70 | 0.18 | 0.11 | 0.45 |
 | Search by meaning | 0.45 (0.42 to 0.47) | 0.97 | 0.29 | 0.19 | 0.04 | 0.62 | 0.56 |
 
-GroveMemory leads the notes file, the comparison chosen before the run, by 0.21 (0.17 to 0.25). It leads the full conversation by 0.17 (0.14 to 0.20) and search by meaning by 0.26 (0.23 to 0.30).
+GroveMemory leads the lines picked from a notes file, the comparison chosen before the run, by 0.21 (0.17 to 0.25). It leads the whole notes file by 0.18 (0.13 to 0.22), the full conversation by 0.17 (0.14 to 0.20) and search by meaning by 0.26 (0.23 to 0.30).
 
 | Task | The question is about |
 | --- | --- |
@@ -36,7 +37,8 @@ GroveMemory leads the notes file, the comparison chosen before the run, by 0.21 
 | --- | --- | --- |
 | GroveMemory | 5,300 | $0.14, without screening for names |
 | Full conversation | 33,300 | none |
-| Notes file | 41 | $0.25, with a call for each question |
+| Notes file, whole | 630 | $0.34 |
+| Notes file, picked lines | 41 | $0.25, with a call for each question |
 | Search by meaning | 5,800 | under $0.01 |
 
 ### Beside the paper
@@ -49,7 +51,7 @@ This is not like for like. The paper covers all 100 conversations. Its memory sy
 
 - The rules, the systems and the main comparison were written down, and the version of GroveMemory fixed, before any of the 80 conversations was read. The other 20, `pl_001` to `pl_010` and `sw_001` to `sw_010`, were used while building it.
 - **GroveMemory** gets each of the person's messages with the assistant's message that it answers, at the time the conversation gives. The answering model sees every page of `what_holds` and one `search_memory` with the question. Models and settings are the defaults. Names are not looked for, as the people are invented.
-- **The notes file** is the authors' `md_file` agent with GroveMemory's writer, Gemini 3.8 Flash. Its output limit is 8,000 tokens a call in place of 2,000, because that model reasons before it answers. The agent reads its own notes and hands over the lines it picks.
+- **The notes file** is the authors' `md_file` agent with GroveMemory's writer, Gemini 3.8 Flash. Its output limit is 8,000 tokens a call in place of 2,000, because that model reasons before it answers. The agent reads its own notes and hands over the lines it picks. In the run with the whole file, the answering model gets everything in it, as with a `CLAUDE.md`. For that run the same agent wrote its notes again, since we had kept only the picked lines.
 - **Search by meaning** is the authors' `dense` agent: text-embedding-3-small, the best 5.
 - For the three tasks on changes, an answer counts only if the one before the change was right too.
 - Claude Haiku 5.5 judged, with MEME's own prompts, in place of GPT-4o, which OpenAI ends in January 2027. On the 20 other conversations the two agreed on 568 of 570 answers.
@@ -60,12 +62,11 @@ This is not like for like. The paper covers all 100 conversations. Its memory sy
 
 - The version measured is the one of December 29, 2026, just before 1.0.0. What changed since is how a search collects its results, for speed: some searches give a few other messages. MEME wasn't run again for later versions.
 - Each memory was written once. How much a second writing would move the score is not known.
-- A notes file that is loaded whole into every question was not tested.
 - MEME's conversations are invented and in English, about personal life and software work.
 
 ### Run it again
 
-It takes a clone of this repository with [Node.js](https://nodejs.org/) 26, Python 3.12 and an AI Gateway key, and costs about $40 for everything above. Each step resumes from what is on disk and stops after spending `MOST` dollars. Start with the 20 conversations of `SET=used`.
+It takes a clone of this repository with [Node.js](https://nodejs.org/) 26, Python 3.12 and an AI Gateway key, and costs about $70 for everything above. Each step resumes from what is on disk and stops after spending `MOST` dollars. Start with the 20 conversations of `SET=used`.
 
 ```sh
 corepack pnpm install
@@ -76,8 +77,9 @@ python3.12 -m venv env && env/bin/pip install openai numpy tiktoken
 cd ../../..
 export AI_GATEWAY_API_KEY=... SET=used MOST=5
 meme() { evals/results/meme/env/bin/python evals/meme/meme.py "$@"; }
-meme convert && meme read && meme context dense && meme context md
-for system in grovememory full md dense; do
+meme convert && meme read
+for kind in dense md whole; do meme context $kind; done
+for system in grovememory full whole md dense; do
   meme answer $system luna 1 && meme judge $system luna 1
 done
 meme score
@@ -105,25 +107,55 @@ GroveMemory 1.2.0 on the funes-memory set of [recall-eval](https://huggingface.c
 | [funes](https://github.com/huggingface/funes) 1.16.0 | **137** | **180** | 203 | 205 | 19,300 |
 | GroveMemory, without one | 81 | 150 | 196 | 206 | 20,800 |
 | [agentsview](https://github.com/kenn-io/agentsview) 0.53.0 | 63 | 96 | 147 | 177 | 11,600 |
+| [MemPalace](https://github.com/MemPalace/mempalace) 3.12.1 | 68 | 109 | 142 | 159 | 22,000 |
 | [cass](https://github.com/Dicklesworthstone/coding_agent_session_search) 0.12.0 | 45 | 74 | 123 | 132 | 30,000 |
 | [memex](https://github.com/nicosuave/memex) 0.43.5 | 71 | 97 | 108 | 108 | 32,300 |
 
 - **With a graphics card, GroveMemory and funes are level**, however many results count. In the first 8 the lead is 1.7 points, with a 95% interval of -2.9 to 5.8.
 - **Without one, funes ranks better.** It is ahead by 23.3 points in the first result (15.4 to 31.2) and by 12.5 in the first 3 (6.2 to 18.8). In the first 8 the 2.9 points between them are within the margin of error.
-- **Both are clearly ahead of the other three** in the first 8. GroveMemory without a card leads agentsview by 20.4 points (13.8 to 27.1).
+- **Both are clearly ahead of the other four** in the first 8. GroveMemory without a card leads agentsview by 20.4 points (13.8 to 27.1).
 
 Without a card, GroveMemory uses no model at all, and a typical search takes about 0.1 seconds on our computer. With one it takes 0.6. The card adds [better ordering](search.md#better-ordering-for-past_find) with gte-reranker-modernbert-base, the open model that funes ranks with too. We studied how funes works before we added it.
 
+### A larger history
+
+Months of work don't fit into a model's context. Here 715 sessions of another developer, on 16 projects, join the 139. That makes 854 sessions from January to October 2026 and about 100 million tokens, all in English. The questions are the same 240, without naming a project or a time.
+
+| Tool | Sessions | First result | First 3 | First 8 | Typical search |
+| --- | --- | --- | --- | --- | --- |
+| GroveMemory, with a graphics card | 139 | 136 | 179 | 207 | 0.6 s |
+| | 854 | 133 | 172 | 195 | 0.8 s |
+| funes 1.16.0, with it too | 139 | 137 | 180 | 203 | 0.3 s |
+| | 854 | 125 | 175 | 196 | 0.7 s |
+| GroveMemory, without one | 139 | 81 | 150 | 196 | 0.1 s |
+| | 854 | 70 | 147 | 187 | 0.3 s |
+
+- **The answer mostly still comes up.** With seven times the text, the first 8 results lose 12 answers with a graphics card, 9 without one and 7 in funes. With a card that is 5.0 points, with an interval of 1.7 to 8.3.
+- **With a card, GroveMemory and funes are still level:** funes is ahead by 0.4 points in the first 8 (-4.2 to 5.0), and GroveMemory by 3.3 in the first result (-2.5 to 9.6).
+- **GroveMemory read all 854 sessions in 36 seconds** without a model. funes, which also prepares a search by meaning, took about 15 minutes for the added 715 with the card.
+- The added sessions are about other projects, so they get in the way less than ten months of one project would. This set was used while 1.2.0 was built, but the questions asked here weren't.
+- We first added 680 sessions of another set, and then both. Those are mostly in Chinese and Portuguese, so we dropped them for English alone. With them, GroveMemory without a card had 191 in the first 8, and with both sets 186.
+- We ran only the two best tools this way.
+
 ### Beside an agent with a shell
 
-Claude Sonnet 5.6 got 120 of the questions, drawn at random, and could search as often as it liked. Once it had GroveMemory 1.1.1, and once only a shell with `rg`, `grep` and Python over the raw logs. It named up to 8 places, the best first.
+Claude Sonnet 5.6 got 120 of the questions, drawn at random, and could search as often as it liked. Once it had GroveMemory, and once only a shell with `rg`, `grep` and Python over the raw logs. It named up to 8 places, the best first. In the later two tests GroveMemory ran without a graphics card.
 
-| Sonnet with | Right message among the 8 | Right message first | Input tokens over all its turns |
-| --- | --- | --- | --- |
-| GroveMemory | 118 | 112 | 51,200 |
-| A shell | 115 | 106 | 56,500 |
+| Logs | Sonnet with | Right message among the 8 | Right message first | Typical input tokens over all its turns |
+| --- | --- | --- | --- | --- |
+| 139 sessions of one agent | GroveMemory 1.1.1 | 118 | 112 | 51,200 |
+| | A shell | 115 | 106 | 56,500 |
+| The same, half of them Codex's | GroveMemory 1.2.0 | 113 | 107 | 48,700 |
+| | A shell, told where both agents keep their logs | 115 | 105 | 80,200 |
+| | A shell, told nothing | 115 | 107 | 76,300 |
+| 854 sessions of one agent | GroveMemory 1.2.0 | 113 | 105 | 51,800 |
+| | A shell | 116 | 108 | 86,600 |
 
-The first column is level: the lead of 2.5 points has an interval of -0.8 to 6.7. In the second, GroveMemory leads by 5.0 points (1.7 to 9.2). So for one agent whose logs are still there, a shell does nearly as well. This test doesn't cover what a shell can't do: here all sessions were in one agent's form, and no logs had been deleted. We didn't run the other tools this way.
+- **With a strong model, `grep` finds as much.** In the first 8 the two are level in all three tests. GroveMemory's lead is 2.5 points for one agent's sessions (-0.8 to 6.7), -1.7 for two agents' (-6.7 to 3.3) and -2.5 over ten months (-6.7 to 1.7). Only in the first test did it put the right message first more often, by 5.0 points (1.7 to 9.2).
+- **GroveMemory reads less.** In the later two tests Sonnet took in about 40% less text with it. Over ten months a question took 9 seconds, and 24 with the shell, side by side on our busy computer.
+- For the second test we rewrote a random half of the sessions as Codex logs, as only 15 of the questions have their answer in the set's own Codex sessions alone.
+- All logs were still there. Claude Code [deletes its own after 30 days](https://code.claude.com/docs/en/settings-reference#cleanupperioddays) unless you change that, and a shell can't search what is gone.
+- We didn't run the other tools this way.
 
 ### How it was run
 
@@ -134,10 +166,11 @@ The first column is level: the lead of 2.5 points has an interval of -0.8 to 6.7
 | agentsview | MCP `search_content`, hybrid, all scopes, 10 results and again 36 | granite-embedding-30m-english |
 | cass | `cass search --robot`, hybrid, 10 results and again without a limit, cut at 30,000 characters | all-MiniLM-L6-v2 |
 | memex | MCP `search`, hybrid | embeddinggemma-300m |
+| MemPalace | MCP `mempalace_search`, 5 results and again 14, for a reply as long as GroveMemory's | embeddinggemma-300m, the one it recommends, and again its default, all-MiniLM-L6-v2 |
 
-- Each tool was the newest release on December 31, 2026. We chose tools that search the logs agents already keep on the computer. claude-mem and MemPalace, both better known, weren't tested.
-- All ran on one computer, a Ryzen 9 5900XT with an RTX 2060 SUPER under WSL2, and the other four without network. funes ranked on the card too. Each had read all 139 sessions, and no search failed or fell back to a simpler one.
-- Where a tool has two settings, each column shows the better one.
+- Each tool was the newest release on December 31, 2026, and MemPalace on January 1, 2027. We chose tools that search the logs agents already keep on the computer. [claude-mem](https://github.com/thedotmack/claude-mem) 18.4.0 has no score: its import of earlier chats covers only the last 30 days, and it keeps what a model notes about them in place of the messages, so neither way of counting works.
+- All ran on one computer, a Ryzen 9 5900XT with an RTX 2060 SUPER under WSL2, and the others without network. funes ranked on the card too. Each had read all 139 sessions, and no search failed or fell back to a simpler one.
+- Where a tool has two settings, each column shows the better one. MemPalace's default, 5 results with the smaller model, has 97 in the first 8. We left out `mempalace sweep`, its optional second pass over every message, which would have taken hours here.
 - **How we match text:** a result counts when it shows 40 letters and digits in a row of a right message, and no more than 5 messages in all sessions have those 40. We settled on it after we had GroveMemory's first scores and before any other tool ran. After a first look we fixed a fault in it, for every tool: escaped line breaks in replies broke matches.
 - **What we changed on the way:** GroveMemory 1.1.1 found 193 in the whole reply the day before. 1.2.0 was built on other sets of recall-eval, and from this one we used only the totals. The run without a card, the count by the first results, the benchmark's own score and agentsview's second setting came after the first scores.
 - A first try of funes, 14 questions, was thrown away because we hadn't downloaded its ranking model.
@@ -172,9 +205,19 @@ for run in card plain; do
 done
 ```
 
+For the larger history, go on with this. It downloads the other 715 sessions and replaces the replies:
+
+```sh
+curl -fL -o evals/results/recall/larger.jsonl \
+  https://huggingface.co/datasets/huggingface/recall-eval/resolve/e47b98d5/thomasmustier-pi-sessions/sessions.jsonl
+recall logs larger && node evals/recall/ask.ts fill
+node evals/recall/ask.ts plain && node evals/recall/ask.ts card
+recall score card plain
+```
+
 ## Long chat histories: LongMemEval
 
-GroveMemory 1.1.0 on [LongMemEval-S](https://github.com/xiaowu0162/LongMemEval) ([paper](https://arxiv.org/abs/2410.10813)): 500 questions, each about its own history of some 50 chats and 115,000 tokens. It tests [the tools over past sessions](tools.md#past-sessions), without any decisions. Run on December 31, 2026.
+GroveMemory 1.1.0 on [LongMemEval-S](https://github.com/xiaowu0162/LongMemEval) ([paper](https://arxiv.org/abs/2410.10813)): 500 questions, each about its own history of some 50 chats and 170,000 tokens, as Sonnet counts them. It tests [the tools over past sessions](tools.md#past-sessions), without any decisions. Run on December 31, 2026 and January 1, 2027.
 
 ### Result
 
@@ -230,11 +273,19 @@ With Sonnet, GroveMemory leads the search by meaning by 7.0 points (4.2 to 10.0)
 
 It doesn't show which memory is better. The models and judges differ, and a few points are within the margin of error. ContextStream used half of the questions to choose its settings and has 96.0% on the other half. Mastra's own figure of 94.9% is the mean of six kinds of question. Supermemory also shows 97% in an [older report](https://supermemory.ai/research/longmembench), which calls it recall.
 
-A memory may not be needed at all here. Honcho reports [92.0%](https://blog.plasticlabs.ai/research/Benchmarking-Honcho) for Gemini 3 Pro with the whole history in its context. We didn't test Sonnet that way.
+**No memory is needed here.** We gave Claude Sonnet 5.6 the whole history and no tools, on 100 of the questions drawn at random:
+
+| Sonnet with | Benchmark's judge | Raw-RAG paper's judge | Input tokens, on average |
+| --- | --- | --- | --- |
+| The whole history | 98.0% (95.0 to 100) | 96.0% (92.0 to 99.0) | 168,800 |
+| GroveMemory | 98.0% (95.0 to 100) | 93.0% (88.0 to 97.0) | 19,100 |
+| By meaning, with a reranker | 90.0% (84.0 to 95.0) | 90.0% (84.0 to 95.0) | 17,900 |
+
+GroveMemory is level with the whole history and reads a ninth of the text. But each of these histories fits into the model's context, and months of work with coding agents don't. [A larger history](#a-larger-history) tests that. Honcho reports [92.0%](https://blog.plasticlabs.ai/research/Benchmarking-Honcho) for Gemini 3 Pro with the whole history.
 
 ### How it was run
 
-- The rules, the two scores to reach (87.5% and 89.9%) and the version were written down before any question was read. Nothing changed after the first answer was judged. Prompt caching was turned on before that, after 141 answers. The comparison with search by meaning was added after GroveMemory's scores were known, with rules of its own and one try.
+- The rules, the two scores to reach (87.5% and 89.9%) and the version were written down before any question was read. Nothing changed after the first answer was judged. Prompt caching was turned on before that, after 141 answers. The comparisons with search by meaning and with the whole history were added after GroveMemory's scores were known, each with rules of its own and one try.
 - **GroveMemory** has a store for each question, filled by its log reader. The model gets the four tools and calls them as often as it likes, three times in a typical question.
 - **Search by meaning** is built like the Raw-RAG paper's: windows of 256 tokens, the 128 nearest to the question, and the best 15 by a reranker, shown as whole messages. It searches once. Its models are others, BGE base and BGE reranker v2 m3, which run on our own graphics card. All marked evidence was in what it found for 408 of the 479 questions that have any.
 - **Answers:** the Raw-RAG paper's prompt. Sonnet ran in Claude Code with no tools but GroveMemory's, and without memory, settings or instruction files. It wasn't asked to write out its reasoning, as the paper's prompt does. Chats dated after a question stay in the history, and the prompt says not to use them.
@@ -260,8 +311,9 @@ export AI_GATEWAY_API_KEY=... MOST=2
 py() { evals/results/longmemeval/env/bin/python "evals/longmemeval/$@"; }
 lme() { node evals/longmemeval/run.ts "$@"; }
 lme fill && py search.py
-for run in sonnet plain; do lme answer $run && py judge.py $run && lme judge $run; done
+for run in sonnet plain whole; do lme answer $run && py judge.py $run && lme judge $run; done
 lme score sonnet plain
+lme score whole sonnet # the 100 questions of sample.json
 ```
 
 `answer.txt` and `judge.txt` are prompts from [the Raw-RAG paper](https://arxiv.org/abs/2610.30755), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
