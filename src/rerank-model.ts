@@ -48,18 +48,15 @@ export async function trial(
   }
 }
 
-export async function install(
-  provider: Provider,
-  sdk = { installCuda, probeCuda, setupModel, loadModel },
-) {
+async function install(provider: Provider) {
   await mkdir(modelsDir, { recursive: true, mode: 0o700 });
   if (provider === "cuda") {
-    await sdk.installCuda({ modelsDir, onProgress: console.log });
-    const result = await sdk.probeCuda(modelsDir);
+    await installCuda({ modelsDir, onProgress: console.log });
+    const result = await probeCuda(modelsDir);
     if (!result.available) throw new Error(result.reason);
   }
-  await sdk.setupModel({ modelsDir, manifest: GTE_RERANKER_MANIFEST });
-  const model = await sdk.loadModel(provider);
+  await setupModel({ modelsDir, manifest: GTE_RERANKER_MANIFEST });
+  const model = await loadModel(provider);
   try {
     const pool = await trial(model.score);
     await configure(pool ? { provider, pool } : { pool: null });

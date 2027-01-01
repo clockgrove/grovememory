@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { writeWhole } from "./whole-file.ts";
@@ -33,7 +33,6 @@ export function rerankPool() {
 export async function configure(value: Choice) {
   await mkdir(home, { recursive: true, mode: 0o700 });
   await writeWhole(option, JSON.stringify(value) + "\n");
-  await rm(timing, { force: true });
 }
 
 export async function recordTiming(ms: number) {

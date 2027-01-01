@@ -1,6 +1,6 @@
 import { bytes } from "./folder-size.ts";
 import { modelsDir } from "./rerank-config.ts";
-import { offer } from "./rerank.ts";
+import { offer, sharePackages } from "./rerank.ts";
 import { feederSettings, searchOnlyMode, decisionsOff } from "./search-only.ts";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdir, rm, stat } from "node:fs/promises";
@@ -307,8 +307,10 @@ async function install(
   }
   let missing: string | undefined;
   if (!searchOnly && packed) {
-    if (!check) await prepare("decisions");
-    else {
+    if (!check) {
+      await prepare("decisions");
+      await sharePackages();
+    } else {
       missing = await problem("decisions");
       report(
         "Decisions packages" + (missing ? " (" + missing + ")" : ""),

@@ -1,11 +1,28 @@
+import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
-import { packed, prepare, problem, release } from "./parts.ts";
+import { packed, parts, prepare, problem, release } from "./parts.ts";
 import { card } from "./rerank-card.ts";
 import { choice, configure, modelsDir } from "./rerank-config.ts";
+
+const marker = ".rerank-only";
+export async function sharePackages() {
+  await rm(join(release("decisions"), marker), { force: true });
+}
+
+async function removeFiles() {
+  await rm(modelsDir, { recursive: true, force: true });
+  const folder = join(parts, "decisions");
+  if (!existsSync(folder)) return;
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const path = join(folder, entry.name);
+    if (existsSync(join(path, marker))) await rm(path, { recursive: true, force: true });
+  }
+}
 
 const modulePath = packed
   ? join(release("decisions"), "dist/src/rerank-model.js")
@@ -40,7 +57,9 @@ export async function offer(ask?: Ask, setup = false) {
     console.log(
       "Better local ordering for past_find downloads " +
         size +
-        (packages ? ", plus GroveIndex and dependencies (about 1 GB on disk)" : "") +
+        (packages
+          ? ", plus GroveIndex and dependencies (about 350 MB to download, 1 GB on disk)"
+          : "") +
         ".",
     );
     if (
@@ -49,7 +68,12 @@ export async function offer(ask?: Ask, setup = false) {
     )
       return;
   }
-  if (packages) await prepare("decisions");
+  if (packages) {
+    const target = release("decisions");
+    const fresh = !existsSync(target);
+    await prepare("decisions");
+    if (fresh) await writeFile(join(target, marker), "", { mode: 0o600 });
+  }
   // Setup may already have loaded the CPU runtime for decisions. CUDA must load first.
   const result = spawnSync(process.execPath, [modulePath, provider], { stdio: "inherit" });
   if (result.error) throw result.error;
@@ -61,7 +85,7 @@ export async function rerank(args: string[]) {
   const [action, flag, ...extra] = args;
   if (!extra.length && action === "off" && (!flag || flag === "--remove")) {
     await configure({ pool: null });
-    if (flag) await rm(modelsDir, { recursive: true, force: true });
+    if (flag) await removeFiles();
     console.log("Better ordering is off.");
     return;
   }
