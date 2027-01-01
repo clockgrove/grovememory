@@ -1,6 +1,6 @@
 /** node evals/past-find.ts [path to a baseline checkout's src/past-exchange.ts] */
 import assert from "node:assert/strict";
-import { mkdtempDisposableSync } from "node:fs";
+import { mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,10 +10,13 @@ import { findAnswer } from "../src/past-exchange.ts";
 
 using root = mkdtempDisposableSync(join(tmpdir(), "rank-"));
 const record = join(root.path, "record");
+const logs = join(root.path, "projects");
+mkdirSync(logs);
+writeFileSync(join(logs, "kiln.jsonl"), "{}\n");
 await scanHistory({
   record,
   settings: root.path,
-  roots: [],
+  roots: [logs],
   readers: 1,
   projects: {},
 });
