@@ -1,6 +1,6 @@
 # AI Decision Records
 
-`GROVEMEMORY_DIR=<folder> grovememory export <new or empty folder>` writes each decision as an [AIDR 0.1](https://github.com/snapsynapse/aidr) document: every `standing` one and every one with a time limit, in force or not, and every one those link to. Timed decisions give the time said and the scheduled end in `GROVEMEMORY_TIME_ZONE` or the computer’s zone. For work now due or a hold renewed without a new deadline at or after expiry, the scheduled end appears as “Previous limit”. The documents are made from the record and never read back.
+`GROVEMEMORY_DIR=<folder> grovememory export <new or empty folder>` writes each decision as an [AIDR 0.1](https://github.com/snapsynapse/aidr) document: every `standing` one and every one with a time limit, in force or not, and every one those link to. Timed decisions give the time said and the scheduled end in `GROVEMEMORY_TIME_ZONE` or the computer's zone. For work now due or a hold renewed without a new deadline at or after expiry, the scheduled end appears as "Previous limit". The documents are made from the record and never read back.
 
 A folder export contains no swearing in the prose or quotations. The exporter rewords the prose to preserve its meaning and marks each omission in a quotation with `[…]`.
 

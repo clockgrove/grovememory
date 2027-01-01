@@ -1,5 +1,7 @@
 # Trace one symptom
 
+If `grovememory setup --check` prints `Search only.`, decisions are off: nothing is captured, judged, told or charged, and there are no events. Only [Past session not found](#past-session-not-found) applies. For the other symptoms say so, and offer `grovememory setup` with decisions.
+
 ## Where to look
 
 Events are in `$GROVEMEMORY_USAGE_DIR/events/YYYY-MM-DD/<source>.ndjson`, by default under `~/.grovememory/usage`. Days are UTC. Read only the day in question, and filter by source, time and kind. For a `failure`, see where and why, then look for a later success of the same work. No events at all can mean that tracking is off.

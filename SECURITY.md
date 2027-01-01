@@ -6,7 +6,7 @@ Use [GitHub's private vulnerability reporting for GroveMemory](https://github.co
 
 ## Supported versions
 
-The latest patch release of GroveMemory 1.0.x receives security fixes.
+The latest release of GroveMemory 1.x receives security fixes.
 
 ## What to include
 

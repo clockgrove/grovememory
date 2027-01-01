@@ -28,6 +28,7 @@ Read [reference.md](reference.md) for the steps before you install, update or re
 ## Rules
 
 - NEVER run `grovememory setup` yourself. Leave the choice to the person. Enabling decisions needs their own terminal. `grovememory setup --check` is yours to run.
+- On an installation with decisions, choosing `search` or passing `--search-only` turns decisions off without asking. Warn the person first. The record stays, but the start date and daily limit are forgotten.
 - NEVER ask for a key in the chat, and never read or print one. The person types it at the hidden prompt.
 - The person chooses how far back to read and the daily spending limit. Do not choose for them.
 - Connect only the session they asked for.

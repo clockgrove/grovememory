@@ -1,6 +1,6 @@
 # The settings' folder
 
-The [installed CLI](../README.md#quick-start) defaults to `~/.grovememory`. To move a folder, set its variable to an absolute path outside any repository before setup. Direct Node commands from a checkout need explicit paths.
+The [installed CLI](../README.md#quick-start) defaults to `~/.grovememory`. To move a folder, set its variable to an absolute path outside any repository before setup. Direct Node commands from a checkout need explicit paths. The optional packages (`parts/`) and better ordering (`rerank/`, `rerank.json` and `run/`) always stay under `~/.grovememory`.
 
 | Folder | Variable |
 | --- | --- |
@@ -33,7 +33,7 @@ The [installed CLI](../README.md#quick-start) defaults to `~/.grovememory`. To m
 | `key` | The key of the placeholders, made at the first use. Keep a copy: the record takes no item with another one |
 | `local-only` | `grovememory take-down` sets this flag so setup ignores `GROVEMEMORY_SERVER` and any previous service address. A successful deploy clears it. |
 | `looks/` | With search only, an empty `<session>.search-help` file while a session waits for instructions. With decisions on, log positions, waiting and delivered message ids and fingerprints of delivered decisions. No text. |
-| `not-mine` | One message opening per line to [leave a script’s notes out](reading.md#leaving-a-scripts-notes-out) |
+| `not-mine` | One message opening per line to [leave a script's notes out](reading.md#leaving-a-scripts-notes-out) |
 | `off` | The global pause follows the server switch. The hook goes quiet and decision reading pauses. The feeder still screens and saves messages |
 | `origins/` | Ancestor ids for copies with logs, used to inherit connection settings |
 | `record-dir` | Full path of the local record for connected sessions and `grovememory past-page` |

@@ -14,7 +14,7 @@ You tell one session to hold the release. An hour later another one is about to 
 
 - **Nothing to write down.** It learns from the conversations you already have in Claude Code, Codex and GitHub Copilot CLI.
 - **It knows what holds now.** A new decision replaces the old one. Ask what the rule was last week, and it can still tell you.
-- **It finds what was said and done.** Your words, what agents answered, the commands they ran and what came back. This part is free and never leaves your computer.
+- **It finds what was said and done.** Your words, what agents answered, the commands they ran and what came back. This part is free, and GroveMemory sends none of it anywhere.
 - **Every answer has a source.** You get the exact words, when they were said and where.
 
 ## See it work
@@ -75,10 +75,10 @@ Setup asks whether you want search only, or search with decisions. You can add d
 | Agents know what you decided, and what changed | No | Yes |
 | Cost | Free | About $4 for every 1,000 messages you type, up to your daily limit |
 | Needs | Nothing else | A [Vercel AI Gateway](https://vercel.com/ai-gateway) or [OpenRouter](https://openrouter.ai/) key and the [GitHub CLI](https://cli.github.com/) |
-| Leaves your computer | Nothing | Your messages, after known secrets are removed |
+| GroveMemory sends out | Nothing | Your messages, after known secrets are removed |
 | Disk space | 60 MB and the history | About 1.6 GB more |
 
-Both modes offer [better ordering for session search](docs/search.md#better-ordering-for-past_find) on a supported graphics card. The extra downloads default to yes. Pass `--no-rerank` to setup to skip them.
+Both modes offer [better ordering for session search](docs/search.md#better-ordering-for-past_find) on a supported graphics card. The extra downloads default to yes: about 1 GB on Linux with an NVIDIA card or 600 MB on Apple silicon, and with search only about 1 GB more on disk for GroveIndex. Pass `--no-rerank` to setup to skip them.
 
 `grovememory uninstall` removes it again.
 
