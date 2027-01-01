@@ -82,7 +82,7 @@ export function visibleRanks(
     length -= Number(row.size);
   }
   docs -= omitted.size;
-  const hits = new Map<string, Record<string, SQLOutputValue>[]>();
+  const hits = new Map<string, Iterable<Record<string, SQLOutputValue>>>();
   if (!docs || !length) {
     db.exec(stats.drop + "; DROP TABLE temp.postings");
     return hits;
@@ -95,10 +95,13 @@ export function visibleRanks(
   );
   // Read term frequencies from the same tokenizer as MATCH. Keep the
   // window out of document frequency, just as FTS5 does for filtered queries.
+  // Transfer whole numeric columns, not a JSON tuple per hit. In the
+  // standard layout every size record contains exactly four varints.
+  const packed = stats.drop === "DROP VIEW temp.lengths";
   const occurrences = (matches: string) =>
-    db.prepare(`SELECT json_group_array(json_array(doc,freq,d.size)) AS pairs FROM
-    (${matches}) p
-    CROSS JOIN lengths d ON d.id=p.doc`);
+    db.prepare(`SELECT json_group_array(doc) AS ids, json_group_array(freq) AS frequencies,
+    ${packed ? "CAST(group_concat(sz,'') AS BLOB)" : "json_group_array(size)"} AS sizes
+    FROM (${matches}) p CROSS JOIN ${packed ? "words_docsize" : "lengths"} d ON d.id=p.doc`);
   const single = occurrences("SELECT doc,count(*) AS freq FROM postings WHERE term=? GROUP BY doc");
   // A quoted word can contain several adjacent Unicode61 tokens. Positions
   // must line up in the same column for FTS5 to count one phrase occurrence.
@@ -106,20 +109,49 @@ export function visibleRanks(
     SELECT p.doc FROM stems s CROSS JOIN postings p ON p.term=s.term
     WHERE s.doc=? GROUP BY p.doc,p.col,p.offset-s.offset HAVING count(*)=?
     ) GROUP BY doc`);
-  const scores = new Map<number, number>();
+  // Row numbers can have large holes after deletions. Keep scores dense.
+  const slots = new Map<number, number>();
+  const ids: number[] = [];
+  const scores: number[] = [];
   for (const { term, doc, n } of db
     .prepare("SELECT doc,min(term) AS term,count(*) AS n FROM stems GROUP BY doc ORDER BY doc")
     .iterate()) {
     const matches = n === 1 ? single.get(term!) : phrase.get(doc!, n!);
-    const pairs = JSON.parse(String(matches!.pairs)) as [number, number, number][];
+    const documents = JSON.parse(String(matches!.ids)) as number[];
+    const frequencies = JSON.parse(String(matches!.frequencies)) as number[];
+    const sizes = packed
+      ? (matches!.sizes as Uint8Array)
+      : (JSON.parse(String(matches!.sizes)) as number[]);
     let matching = 0;
-    for (const [id] of pairs) if (!omitted.has(id)) matching++;
+    for (const id of documents) if (!omitted.has(id)) matching++;
     const idf = Math.log((docs - matching + 0.5) / (matching + 0.5));
     const weight = idf <= 0 ? 1e-6 : idf;
-    for (const [id, freq, size] of pairs) {
+    let offset = 0;
+    for (let i = 0; i < documents.length; i++) {
+      let size = 0;
+      if (packed) {
+        for (let column = 0; column < 4; column++) {
+          let value = 0;
+          for (;;) {
+            const byte = sizes[offset++]!;
+            value = value * 128 + (byte & 127);
+            if (byte < 128) break;
+          }
+          size += value;
+        }
+      } else size = sizes[i]!;
+      const id = documents[i]!;
       if (omitted.has(id)) continue;
+      let slot = slots.get(id);
+      if (slot === undefined) {
+        slot = ids.length;
+        slots.set(id, slot);
+        ids.push(id);
+        scores.push(0);
+      }
+      const freq = frequencies[i]!;
       const scale = 1.2 * (0.25 + (0.75 * size) / average);
-      scores.set(id, (scores.get(id) ?? 0) - weight * ((freq * 2.2) / (freq + scale)));
+      scores[slot] = scores[slot]! - weight * ((freq * 2.2) / (freq + scale));
     }
   }
   db.exec(
@@ -127,22 +159,48 @@ export function visibleRanks(
   );
   const source = where === "1" ? "items" : "entries";
   const key = where === "1" ? "n" : "rowid";
-  const rows = db.prepare(`SELECT json_group_array(json_array(e.${key},at,kind)) AS hits
+  const rows = db.prepare(`SELECT e.${key} AS rowid,at,kind
     FROM json_each(?) j CROSS JOIN ${source} e ON e.${key}=j.value
     WHERE ${where} AND (kind!='run' OR completion IS NOT 'omit')`);
-  const result = rows.get(JSON.stringify([...scores.keys()]), ...values)!;
-  const ranked = JSON.parse(String(result.hits)) as [number, string, string][];
-  ranked.sort(
-    ([a, t], [b, u]) => scores.get(a)! - scores.get(b)! || (t === u ? b - a : t > u ? -1 : 1),
-  );
-  for (const [rowid, at, type] of ranked) {
-    const kind = type === "message" ? "said" : type;
-    let list = hits.get(kind);
-    if (!list) {
-      list = [];
-      hits.set(kind, list);
+  const order = Uint32Array.from(ids.keys()).sort((a, b) => scores[a]! - scores[b]!);
+  const score = (id: number) => scores[slots.get(id)!]!;
+  let start = 0;
+  function page() {
+    let end = Math.min(start + 64, order.length);
+    // Finish a tie before yielding any of its members.
+    while (end < order.length && scores[order[end]!] === scores[order[end - 1]!]) end++;
+    const batch = [];
+    while (start < end) batch.push(ids[order[start++]!]!);
+    return rows
+      .all(JSON.stringify(batch), ...values)
+      .sort(
+        (a, b) =>
+          score(Number(a.rowid)) - score(Number(b.rowid)) ||
+          (a.at === b.at
+            ? Number(b.rowid) - Number(a.rowid)
+            : String(a.at) > String(b.at)
+              ? -1
+              : 1),
+      );
+  }
+  type Row = Record<string, SQLOutputValue>;
+  const queues = new Map<string, Row[]>();
+  function* group(queue: Row[]) {
+    for (;;) {
+      yield* queue;
+      queue.length = 0;
+      if (start === order.length) return;
+      for (const row of page()) {
+        queues
+          .get(row.kind === "message" ? "said" : String(row.kind))
+          ?.push({ rowid: row.rowid!, at: row.at! });
+      }
     }
-    list.push({ rowid, at });
+  }
+  for (const kind of ["typed", "said", "run"]) {
+    const queue: Row[] = [];
+    queues.set(kind, queue);
+    hits.set(kind, group(queue));
   }
   return hits;
 }
