@@ -163,21 +163,19 @@ type Row = Record<string, SQLOutputValue>;
 
 // The partial indexes partition typed and run ids without loading items.
 // All other entries are said or message. Use one byte per matching slot.
-function partition(db: DatabaseSync, slots: Map<number, number>) {
-  const kinds = new Uint8Array(slots.size);
+function partition(db: DatabaseSync, slots: Map<number, number>, kinds: Uint8Array) {
   function mark(query: string, kind: number) {
     const row = db
       .prepare("SELECT json_group_array(n) AS ids FROM items INDEXED BY " + query)
       .get()!;
     for (const id of JSON.parse(String(row.ids)) as number[]) {
       const slot = slots.get(id);
-      if (slot !== undefined) kinds[slot] = kind;
+      if (slot !== undefined && kinds[slot] === 0) kinds[slot] = kind;
     }
   }
   mark("typed WHERE kind='typed'", 1);
   mark("unfinished WHERE kind='run' AND durationMs IS NULL", 2);
   mark("byEnd WHERE kind='run' AND durationMs IS NOT NULL", 2);
-  return kinds;
 }
 
 function rankedGroups(
@@ -274,36 +272,48 @@ function rankedGroups(
     const scope = JSON.parse(String(eligible.ids)) as number[];
     if (scope.length < limit) candidates = scope.filter((id) => slots.has(id));
   }
-  if (candidates.length <= width) {
-    const matches = page(candidates);
-    for (const kind of ["said", "typed", "run"]) {
-      hits.set(
-        kind,
-        matches.filter((row) => (row.kind === "message" ? "said" : row.kind) === kind),
-      );
-    }
-    return hits;
-  }
-  const kinds = partition(db, slots);
-  if (candidates !== ids) {
-    const original = kinds.slice();
-    kinds.fill(255);
-    for (const id of candidates) {
-      const slot = slots.get(id)!;
-      kinds[slot] = original[slot]!;
+  const kinds = new Uint8Array(ids.length);
+  const skipped = 255;
+  const order = new Uint32Array(candidates.length);
+  if (candidates === ids) {
+    for (let i = 0; i < ids.length; i++) order[i] = i;
+  } else {
+    kinds.fill(skipped);
+    for (let i = 0; i < candidates.length; i++) {
+      const slot = slots.get(candidates[i]!)!;
+      kinds[slot] = 0;
+      order[i] = slot;
     }
   }
+  order.sort((a, b) => scores[a]! - scores[b]!);
+
+  // Share pages while every requested kind makes progress. If one stalls,
+  // split the unread suffix by index membership so it cannot drain the others.
+  const names = ["said", "typed", "run"];
+  const queues: Row[][] = names.map(() => []);
+  const pages = batches(order, 0);
+  let split = false;
   function* group(kind: number) {
-    const buffer = new Uint32Array(candidates.length);
-    let size = 0;
-    for (const id of candidates) {
-      const slot = slots.get(id)!;
-      if (kinds[slot] === kind) buffer[size++] = slot;
+    const queue = queues[kind]!;
+    for (;;) {
+      yield* queue;
+      queue.length = 0;
+      if (split) break;
+      const next = pages.next();
+      if (next.done) return;
+      for (const row of page(next.value)) {
+        const index = names.indexOf(row.kind === "message" ? "said" : String(row.kind));
+        queues[index]?.push(row);
+      }
+      for (const id of next.value) kinds[slots.get(id)!] = skipped;
+      if (!queue.length && order.length > width) {
+        partition(db, slots, kinds);
+        split = true;
+      }
     }
-    const order = buffer.subarray(0, size);
-    order.sort((a, b) => scores[a]! - scores[b]!);
-    for (const batch of batches(order, kind)) yield* page(batch);
+    const remaining = order.filter((slot) => kinds[slot] === kind);
+    for (const batch of batches(remaining, kind)) yield* page(batch);
   }
-  for (const [index, kind] of ["said", "typed", "run"].entries()) hits.set(kind, group(index));
+  for (const [index, kind] of names.entries()) hits.set(kind, group(index));
   return hits;
 }
