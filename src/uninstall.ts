@@ -1,5 +1,7 @@
 import { statSync } from "node:fs";
-import { readdir, lstat } from "node:fs/promises";
+import { bytes } from "./folder-size.ts";
+import { modelsDir } from "./rerank-config.ts";
+import { lstat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { quote } from "./session-help.ts";
 import { parseArgs } from "node:util";
@@ -73,16 +75,6 @@ async function deleteRecord() {
   return erased ? "Record erased." : "No record items to erase.";
 }
 
-async function bytes(folder: string) {
-  let total = 0;
-  for (const entry of await readdir(folder, { withFileTypes: true })) {
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) total += await bytes(path);
-    else if (entry.isFile()) total += (await lstat(path)).size;
-  }
-  return total;
-}
-
 async function remaining(rule?: string) {
   console.log("What remains:");
   console.log("Agents that are open keep their hooks until you quit them.");
@@ -100,6 +92,7 @@ async function remaining(rule?: string) {
   for (const [name, folder] of [
     ["Settings and keys", settings],
     ["Optional packages", parts],
+    ["Better ordering", modelsDir],
     [
       "Search models",
       process.env.GROVEINDEX_MODELS ?? join(process.env.GROVEINDEX_STATE!, "models"),

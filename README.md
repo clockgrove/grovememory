@@ -78,6 +78,8 @@ Setup asks which of the two you want. You can add decisions later by running it 
 | Leaves your computer | Nothing | Your messages, after known secrets are removed |
 | Disk space | 60 MB and the history | About 1.6 GB more |
 
+Both modes offer [better ordering for session search](docs/search.md#better-ordering-for-past_find) on a supported graphics card. The extra downloads default to yes. Pass `--no-rerank` to setup to skip them.
+
 `grovememory uninstall` removes it again.
 
 Quit and reopen any agent that was open during setup. Then connect the sessions that should share the memory:

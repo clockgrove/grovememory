@@ -18,7 +18,7 @@ import { above0 } from "./dream.ts";
 import { openFeed, type Options } from "./feed-run.ts";
 import { askGitHub } from "./github.ts";
 import { liveLogs } from "./logs.ts";
-import { collectHistory, watchHistory } from "./history-worker.ts";
+import { collectHistory, scoringFailure, watchHistory } from "./history-worker.ts";
 import { isOff } from "./hook.ts";
 import { listen } from "./listen.ts";
 import { openModels } from "./models.ts";
@@ -240,7 +240,9 @@ if (import.meta.main) {
       },
       stop.signal,
       (status) => {
-        if (status === "failed") console.error("Could not update session history. Will try again.");
+        if (status === "scoring-failed") console.error(scoringFailure);
+        else if (status === "failed")
+          console.error("Could not update session history. Will try again.");
         else if (first) {
           console.error("First session history scan complete.");
           first = false;

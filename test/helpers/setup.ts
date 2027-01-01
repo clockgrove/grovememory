@@ -1,3 +1,4 @@
+import { fakeCard } from "./rerank.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -35,7 +36,8 @@ export async function home(t: TestContext, withLogs = true) {
     };
   `;
   const env = {
-    NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(providers),
+    NODE_OPTIONS:
+      "--import=data:text/javascript," + encodeURIComponent(providers) + " " + fakeCard(),
     HOME: root,
     PATH: root + ":/usr/bin:/bin",
     TZ: "UTC",
@@ -53,8 +55,10 @@ case "$*" in
   "--user is-enabled"*) test -f enabled && echo enabled ;;
   "--user is-active"*) test -f running ;;
   "--user enable"*) touch enabled ;;
+  "--user restart"*) touch restarted running ;;
+  bootout*) touch restarted; rm -f running ;;
   "--user start"*|bootstrap*|kickstart*) touch running ;;
-  "--user stop"*|bootout*) rm -f running ;;
+  "--user stop"*) rm -f running ;;
   "--user disable"*) rm -f running enabled ;;
   "show-user"*) test -f linger && echo yes ;;
   enable-linger) touch linger ;;

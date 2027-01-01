@@ -7,7 +7,9 @@ import type { PastScan } from "./past-copy.ts";
 import { Ready } from "./ready.ts";
 import { feederSettings, searchOnlyMode } from "./search-only.ts";
 import { audience } from "./permissions.ts";
-import { findAnswer } from "./past-exchange.ts";
+import { rerankPool } from "./rerank-config.ts";
+import { scoreTexts } from "./rerank-client.ts";
+import { rankedAnswer } from "./past-exchange.ts";
 import { snapshot } from "./past-moment.ts";
 import { grep, GrepWorkers, historyChanged, type Filter } from "./past-grep.ts";
 import { passage, quote, typedLabel } from "./past-quote.ts";
@@ -418,7 +420,9 @@ async function lookup(
   }
   if (args.query !== undefined) {
     const window = filters(db, { from: args.from, to: args.to }, zone)!;
-    return findAnswer(
+    return rankedAnswer(
+      rerankPool(),
+      scoreTexts,
       db,
       args,
       filter,

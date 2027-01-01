@@ -86,7 +86,44 @@ export function candidates(db: DatabaseSync, args: PastArgs, filter: Filter, ctx
     groups.push({ label, hits, limit: args.kind ? 16 : count, size, typed: kind === "typed" });
   }
 
-  return { namedHits, groups, match };
+  return { namedHits, groups, match, distinct };
+}
+
+// Centre the window on the most distinct query words, breaking ties by frequency.
+export function bestWindow(text: string, terms: Set<string>) {
+  const width = 1200;
+  if (text.length <= width) return text;
+  const counts = new Map<string, number>();
+  const hits: { word: string; start: number }[] = [];
+  let start = 0;
+  let best = 0;
+  let left = 0;
+  for (const hit of text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
+    const word = hit[0].toLowerCase();
+    if (!terms.has(word) || hit[0].length > width) continue;
+    const end = hit.index + hit[0].length;
+    hits.push({ word, start: hit.index });
+    counts.set(word, (counts.get(word) ?? 0) + 1);
+    while (end - hits[left]!.start > width) {
+      const previous = hits[left++]!.word;
+      const n = counts.get(previous)! - 1;
+      if (n) counts.set(previous, n);
+      else counts.delete(previous);
+    }
+    if (left >= width) {
+      hits.splice(0, left);
+      left = 0;
+    }
+    const score = counts.size * width + hits.length - left;
+    if (score > best) {
+      best = score;
+      start = Math.max(
+        0,
+        Math.min(text.length - width, Math.floor((hits[left]!.start + end - width) / 2)),
+      );
+    }
+  }
+  return text.slice(start, start + width);
 }
 
 export function* ordered<T>(groups: Iterable<T>[]) {

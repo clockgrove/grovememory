@@ -14,7 +14,7 @@ test("help distinguishes Cloudflare deployment from local setup", () => {
   assert.ok(help.stdout.split("\n").includes("  " + usage));
   assert.match(
     help.stdout,
-    /^ {2}setup \[--check \| --search-only\] {3}Install or check the local memory$/m,
+    /^ {2}setup \[--check \| --search-only\] \[--no-rerank\] {3}Install or check the local memory$/m,
   );
   assert.equal(cli("deploy", "--help").stdout, "Usage: grovememory " + usage + "\n");
 });

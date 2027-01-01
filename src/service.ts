@@ -1,8 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { createConnection } from "node:net";
 import { homedir, userInfo } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { VERSION } from "./version.ts";
+import { socketPath } from "./rerank-config.ts";
 import { packed, release } from "./parts.ts";
 import { cli, environment, read, save, settings } from "./installation.ts";
 
@@ -16,12 +20,16 @@ const path = mac
   : join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "systemd/user", unit);
 
 function run(program: string, args: string[], required = true, input?: string) {
-  const result = spawnSync(program, args, {
+  const options = {
+    // Terminal interrupts during a restart are handled by the CLI.
+    detached: program === "launchctl",
     encoding: "utf8",
     input,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+    stdio: "pipe",
+  } as const;
+  const result = spawnSync(program, args, options);
   if (result.status === 0) return result.stdout;
+  if (program === "launchctl" && args[0] === "bootout" && result.status === 36) return undefined; // Operation now in progress
   if (required)
     throw new Error(
       [program, ...args].join(" ") +
@@ -40,6 +48,16 @@ const linger = () =>
   )?.trim() === "yes";
 function loaded() {
   return run("launchctl", ["print", target], false);
+}
+async function bootout() {
+  if (loaded() === undefined) return;
+  launch("bootout", target);
+  // Even a successful bootout can return while the feeder saves its last batch.
+  if (loaded() === undefined) return;
+  console.error("Waiting for the feeder to finish its current batch and stop.");
+  do {
+    await delay(250);
+  } while (loaded() !== undefined);
 }
 function running() {
   return mac
@@ -115,6 +133,9 @@ export function definition(
   const env: Record<string, string> = {
     ...prior,
     ...environment,
+    // The search-only command keeps its path across global npm updates. Restart
+    // before the old feeder tries to load its scorer from a retired release.
+    ...(searchOnly && { GROVEMEMORY_FEEDER_VERSION: VERSION }),
     ...(server && { GROVEMEMORY_SERVER: server }),
     PATH: usable(prior.PATH, searchOnly)
       ? prior.PATH
@@ -219,18 +240,58 @@ function start() {
     system("start", unit);
   }
 }
+
+function scoringAvailable() {
+  return new Promise<boolean>((resolve) => {
+    const socket = createConnection({ path: socketPath });
+    function finish(available: boolean) {
+      socket.destroy();
+      resolve(available);
+    }
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+    socket.setTimeout(1500, () => finish(false));
+  });
+}
+
+// Once bootout starts, launchd cannot restart the job until we bootstrap it.
+async function restartMacFeeder(definition?: string) {
+  const signals = ["SIGINT", "SIGHUP", "SIGTERM"] as const;
+  let interrupted: NodeJS.Signals | undefined;
+  function defer(signal: NodeJS.Signals) {
+    interrupted ??= signal;
+  }
+  for (const signal of signals) process.on(signal, defer);
+  try {
+    await bootout();
+    if (definition !== undefined) await save(path, definition);
+    start();
+  } finally {
+    for (const signal of signals) process.off(signal, defer);
+    if (interrupted) process.kill(process.pid, interrupted);
+  }
+}
+
+// An update can replace the global CLI without changing the installed command.
+export async function restartRunningFeeder() {
+  if ((await read(path)) === undefined || !running() || (await scoringAvailable())) return;
+  if (mac) await restartMacFeeder();
+  else system("restart", unit);
+}
+
 export async function service(action: string, expected?: string) {
   const current = await read(path);
   if (action === "check")
     return current !== undefined && current === expected && enabled() && !!running();
   if (action === "install" && expected) {
     if (current !== expected) {
-      if (mac && loaded() !== undefined) launch("bootout", target);
-      await save(path, expected);
-      if (!mac) {
-        system("daemon-reload");
-        if (running()) system("stop", unit);
+      if (mac) {
+        await restartMacFeeder(expected);
+        return true;
       }
+      await save(path, expected);
+      system("daemon-reload");
+      if (running()) system("stop", unit);
     }
     if (!enabled() || !running()) start();
     return true;
@@ -249,12 +310,12 @@ export async function service(action: string, expected?: string) {
       break;
     case "stop":
       if (mac) {
-        if (loaded() !== undefined) launch("bootout", target);
+        await bootout();
       } else system("stop", unit);
       break;
     case "remove":
       if (mac) {
-        if (loaded() !== undefined) launch("bootout", target);
+        await bootout();
       } else system("disable", "--now", unit);
       await rm(path);
       if (!mac) system("daemon-reload");
