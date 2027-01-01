@@ -22,7 +22,7 @@ if (import.meta.main && parentPort) {
 
 // The service serializes requests, so only one reply can be outstanding.
 export async function loadInWorker(options?: WorkerOptions) {
-  const worker = new Worker(new URL(import.meta.url), options);
+  const worker = new Worker(import.meta.filename, options);
   let pending = Promise.withResolvers<number[]>();
   let stopped = false;
   function failed() {
