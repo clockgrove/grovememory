@@ -4,53 +4,74 @@ import { parentPort, Worker, type WorkerOptions } from "node:worker_threads";
 if (import.meta.main && parentPort) {
   const port = parentPort;
   const { loadModel } = await import("./rerank.ts");
-  const model = await loadModel();
+  let model: Awaited<ReturnType<typeof loadModel>> | undefined;
   port.on("message", async (request) => {
-    if (!request) {
-      await model.dispose();
-      port.close();
+    if (request === "dispose") {
+      await model?.dispose();
+      model = undefined;
+      port.postMessage([]);
       return;
     }
     try {
-      port.postMessage(await model.score(request.query, request.texts));
+      if (request === "load") {
+        model = await loadModel();
+        port.postMessage([]);
+      } else {
+        port.postMessage(await model!.score(request.query, request.texts));
+      }
     } catch {
       port.postMessage(null);
     }
   });
-  port.postMessage([]); // Ready, before the first score request.
 }
 
 // The service serializes requests, so only one reply can be outstanding.
-export async function loadInWorker(options?: WorkerOptions) {
+function start(options?: WorkerOptions) {
   const worker = new Worker(import.meta.filename, options);
-  let pending = Promise.withResolvers<number[]>();
+  let pending: PromiseWithResolvers<number[]>;
   let stopped = false;
   function failed() {
     stopped = true;
-    pending.reject(new Error("Scoring worker stopped."));
+    pending?.reject(new Error("Scoring worker stopped."));
   }
   worker.on("error", failed);
-  const exited = new Promise<void>((resolve) => {
-    worker.once("exit", () => {
-      failed();
-      resolve();
-    });
-  });
+  worker.once("exit", failed);
   worker.on("message", (reply) => {
     if (reply === null) pending.reject(new Error("Scoring failed."));
     else pending.resolve(reply);
   });
-  await pending.promise;
+  async function send(request: "load" | "dispose" | { query: string; texts: string[] }) {
+    if (stopped) throw new Error("Scoring worker stopped.");
+    pending = Promise.withResolvers<number[]>();
+    worker.postMessage(request);
+    return pending.promise;
+  }
   return {
-    async score(query: string, texts: string[]) {
-      if (stopped) throw new Error("Scoring worker stopped.");
-      pending = Promise.withResolvers<number[]>();
-      worker.postMessage({ query, texts });
-      return pending.promise;
+    get stopped() {
+      return stopped;
     },
-    async dispose() {
-      if (!stopped) worker.postMessage(null);
-      await exited;
+    send,
+    stop: () => worker.terminate(),
+  };
+}
+
+// Keep the SDK imports and CUDA probe cached when the idle model is freed.
+export function scoringWorker(options?: WorkerOptions) {
+  let worker: ReturnType<typeof start> | undefined;
+  return {
+    async load() {
+      if (!worker || worker.stopped) worker = start(options);
+      const { send } = worker;
+      await send("load");
+      return {
+        score: (query: string, texts: string[]) => send({ query, texts }),
+        async dispose() {
+          await send("dispose");
+        },
+      };
+    },
+    async stop() {
+      await worker?.stop();
     },
   };
 }

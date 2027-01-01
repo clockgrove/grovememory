@@ -6,7 +6,7 @@ import { duplexPair } from "node:stream";
 import { test, type TestContext } from "node:test";
 import { scoreTexts } from "../src/rerank-client.ts";
 import { scoringService } from "../src/rerank-service.ts";
-import { loadInWorker } from "../src/rerank-worker.ts";
+import { scoringWorker } from "../src/rerank-worker.ts";
 
 async function runtime(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "scorer-"));
@@ -14,15 +14,14 @@ async function runtime(t: TestContext) {
   const home = join(root, ".grovememory");
   await mkdir(home);
   await writeFile(join(home, "rerank.json"), JSON.stringify({ pool: 30, provider: "coreml" }));
-  // Shared with the SDK stand-in: loads, load gate, scores, disposals, fail first load.
-  const state = new Int32Array(new SharedArrayBuffer(5 * 4));
+  // Shared with the SDK stand-in: loads, load gate, scores, disposals, fail first load, worker starts.
+  const state = new Int32Array(new SharedArrayBuffer(6 * 4));
   const service = scoringService(
-    () =>
-      loadInWorker({
-        env: { ...process.env, HOME: root },
-        execArgv: ["--import", import.meta.resolve("./helpers/rerank-runtime.ts")],
-        workerData: state,
-      }),
+    scoringWorker({
+      env: { ...process.env, HOME: root },
+      execArgv: ["--import", import.meta.resolve("./helpers/rerank-runtime.ts")],
+      workerData: state,
+    }),
     () => true,
     async () => {},
   );
@@ -70,4 +69,15 @@ test("CPU fallback at load is disposed without scoring and the next search retri
   assert.deepEqual(counts(), { loads: 1, scores: 0, disposals: 1 });
   assert.deepEqual(await score("ash"), [0, 1]);
   assert.deepEqual(counts(), { loads: 2, scores: 1, disposals: 1 });
+});
+
+test("idle release frees the model and reloads in the same worker", async (t) => {
+  const { state, score, counts } = await runtime(t);
+  state[1] = 1;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  assert.deepEqual(await score("oak"), [1, 0]);
+  t.mock.timers.tick(600_000);
+  assert.deepEqual(await score("ash"), [0, 1]);
+  assert.deepEqual(counts(), { loads: 2, scores: 2, disposals: 1 });
+  assert.equal(state[5], 1);
 });

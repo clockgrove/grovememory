@@ -2,6 +2,9 @@ import os from "node:os";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { workerData } from "node:worker_threads";
 
+const state: Int32Array = workerData;
+Atomics.add(state, 5, 1);
+
 // os.homedir reads the process environment, not the worker’s copy.
 os.homedir = () => process.env.HOME!;
 syncBuiltinESMExports();
@@ -20,7 +23,6 @@ export function probeCuda() {}
 export function setupModel() {}
 
 export async function loadReranker() {
-  const state: Int32Array = workerData;
   const attempt = Atomics.add(state, 0, 1);
   Atomics.notify(state, 0);
   if (Atomics.wait(state, 1, 0, 5000) === "timed-out") throw new Error("Load never released");

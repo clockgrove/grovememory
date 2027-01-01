@@ -5,7 +5,7 @@ import type { Duplex } from "node:stream";
 import { dirname } from "node:path";
 import { loadingDeadline, maxRequest, scoringDeadline } from "./rerank-client.ts";
 import { recordTiming, rerankPool, socketPath } from "./rerank-config.ts";
-import { loadInWorker } from "./rerank-worker.ts";
+import { scoringWorker } from "./rerank-worker.ts";
 
 interface Model {
   score(query: string, texts: string[]): Promise<number[]>;
@@ -13,10 +13,11 @@ interface Model {
 }
 
 export function scoringService(
-  load: () => Promise<Model> = loadInWorker,
+  source: (() => Promise<Model>) | ReturnType<typeof scoringWorker> = scoringWorker(),
   enabled: () => boolean = () => !!rerankPool(),
   timing = recordTiming,
 ) {
+  const load = typeof source === "function" ? source : source.load;
   let model: Model | undefined;
   let idle: NodeJS.Timeout | undefined;
   let stopped = false;
@@ -93,6 +94,7 @@ export function scoringService(
     await pending;
     clearTimeout(idle);
     await release();
+    if (typeof source !== "function") await source.stop();
   }
   return { accept, stop };
 }
