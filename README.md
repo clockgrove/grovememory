@@ -67,7 +67,7 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-Setup asks which of the two you want. You can add decisions later by running it again.
+Setup asks whether you want search only, or search with decisions. You can add decisions later by running it again.
 
 | | Search only | Search with decisions |
 | --- | --- | --- |
@@ -89,13 +89,13 @@ Quit and reopen any agent that was open during setup. Then connect the sessions 
 | Claude Code | Type `! grovememory connect on` |
 | Codex | Trust the GroveMemory hooks when Codex asks, then ask it to run `grovememory connect on` |
 | GitHub Copilot CLI | Ask it to run `grovememory connect on` |
-| Any other MCP client | Add `grovememory stdio` as an [MCP server](docs/tools.md#direct-mcp-access). The client can ask and search, but gets no news by itself, and nothing is learned from what you type there |
+| Any other MCP client | Add `grovememory stdio` as an [MCP server](docs/tools.md#direct-mcp-access). The client can ask and search, but isn't told about new decisions by itself, and nothing is learned from what you type there |
 
 For search only, ask the session to find a phrase from an earlier conversation with `past_find`. With decisions on, ask any connected session: "What did I decide about publishing?"
 
 ## How it works
 
-1. **It reads** what you type to your agents, and takes out known secrets and names on the way.
+1. **It reads** what you type to your agents, and takes out known secrets on your computer. A model then takes out names.
 2. **It finds decisions**, links each to your words, and looks for later ones that change it. Merged pull requests and closed issues in your repositories count as evidence too.
 3. **It tells** each connected session what holds when it starts, and what is new as you work.
 4. **It keeps past sessions searchable**, on your computer, also after your agent has deleted its own logs.
@@ -103,6 +103,8 @@ For search only, ask the session to find a phrase from an earlier conversation w
 An agent can add a note, but it can't change a decision. What you allow in one session doesn't become a permission in another.
 
 ## How well it remembers
+
+We ran these tests ourselves. [The benchmark page](docs/benchmark.md) says how, with the limits and the scripts.
 
 ### Knowing what holds now
 
@@ -112,29 +114,29 @@ An agent can add a note, but it can't change a decision. What you allow in one s
 | --- | --- |
 | **GroveMemory** | **0.71** |
 | The full conversation | 0.54 |
-| A notes file that an agent keeps | 0.50 |
+| A notes file, from which an agent picks lines | 0.50 |
 | Search by meaning | 0.45 |
 
-GroveMemory used a sixth of the full conversation's text. It isn't first in every task: the full conversation is better at combining facts.
+GroveMemory used a sixth of the full conversation's text. It isn't first in every task: the full conversation is better at combining facts, and the notes file is as good at what you took back.
 
 ### Finding past sessions
 
-[recall-eval](https://huggingface.co/datasets/huggingface/recall-eval) asks 240 questions about real sessions with coding agents. Each tool got each question once, as a single search on the same computer:
+[recall-eval](https://huggingface.co/datasets/huggingface/recall-eval) is a public benchmark with questions about past sessions with coding agents. We typed the 240 questions of one of its sets into each tool and counted, by matching text, how often the answer was in the first 8 results:
 
-| Tool | Answers found |
+| Tool | Answers found, of 240 |
 | --- | --- |
-| **GroveMemory**, with a graphics card | **88%** |
-| **GroveMemory** | **86%** |
-| [funes](https://github.com/huggingface/funes) | 85% |
-| [agentsview](https://github.com/kenn-io/agentsview) | 74% |
-| [cass](https://github.com/Dicklesworthstone/coding_agent_session_search) | 55% |
-| [memex](https://github.com/nicosuave/memex) | 45% |
+| GroveMemory, with a graphics card | 207 |
+| [funes](https://github.com/huggingface/funes) | 203 |
+| GroveMemory, without one | 196 |
+| [agentsview](https://github.com/kenn-io/agentsview) | 147 |
+| [cass](https://github.com/Dicklesworthstone/coding_agent_session_search) | 123 |
+| [memex](https://github.com/nicosuave/memex) | 108 |
 
-GroveMemory and funes are level: the difference is within the margin of error. The leads over the other three are clear.
+With a graphics card, GroveMemory is level with funes, which ranks with the same open model. Without one it uses no model, and funes ranks better: its first result has the answer 137 times, and ours 81 times. By the benchmark's own score it is 199 with a card and 182 without, and funes publishes 196. The sessions are funes' own history. An earlier version of GroveMemory was behind funes on these questions.
 
-An agent can search more than once, and then answers from what it finds. On [LongMemEval](https://github.com/xiaowu0162/LongMemEval), 500 questions about long chat histories, Claude Sonnet 5.6 answered 96.6% right that way with GroveMemory, and 89.6% with one search by meaning.
+**Is `grep` enough?** Often, yes. Claude Sonnet 5.6, free to search as often as it liked, found 115 of 120 answers with a plain shell over the logs, and 118 with GroveMemory 1.1.1. If you use one agent and ask about recent work, let it `grep`. GroveMemory helps when the answer may be in another agent's sessions, when the logs are already deleted, or when it matters whether a decision still holds.
 
-[Every result, how it was run and its limits](docs/benchmark.md)
+On [LongMemEval](https://github.com/xiaowu0162/LongMemEval), 500 questions about long chat histories, the model that answers matters most. With GroveMemory's search, Claude Sonnet 5.6 got 96.4% right. The much smaller GPT-4.1 mini got 85.3%, where a plain search by meaning has published scores of 87.5% and 89.9% with the same model and judge. So GroveMemory's search isn't better there.
 
 ## What to know first
 
@@ -146,6 +148,9 @@ An agent can search more than once, and then answers from what it finds. On [Lon
 
 ## When to use something else
 
+We built GroveMemory for our own coding sessions. It's open source, and there is nothing to buy. Something simpler is often enough:
+
+- **One agent and recent sessions:** let it `grep` its own logs.
 - **A rule that never changes**, such as a build command, belongs in `CLAUDE.md` or `AGENTS.md`, where your team can review it.
 - **Memory for the users of your own app** is what [Mem0](https://github.com/mem0ai/mem0), [Hindsight](https://github.com/vectorize-io/hindsight) and [Supermemory](https://github.com/supermemoryai/supermemory) are made for.
 - **What an agent learned about your code** is what your agent's own memory keeps.

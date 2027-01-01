@@ -1,7 +1,10 @@
 """recall-eval around ask.ts: recall.py logs, before it, and recall.py score <run>..., after it.
 
-A run is a file of replies, {"id", "text"} on each line, so any tool's replies can be scored."""
-import collections, datetime, hashlib, json, os, random, re, statistics, sys
+A run is a file of replies, {"id", "text"} on each line, named after its tool: funes.jsonl, cass-10.jsonl.
+docs/benchmark.md has the call that gives each tool's replies.
+
+recall.py hits <run> writes a run of ask.ts for the benchmark's own score.py."""
+import collections, datetime, hashlib, json, os, random, re, sqlite3, statistics, sys
 import pyarrow.parquet
 
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../results/recall"))
@@ -29,14 +32,17 @@ def given(arguments):
     return arguments if isinstance(arguments, dict) else {"input": arguments}
 
 
+def started(n):
+    if sessions[n]["sent_at"]:
+        return datetime.datetime.fromisoformat(sessions[n]["sent_at"].replace("Z", "+00:00")).replace(microsecond=0)
+    return datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(hours=n)
+
+
 def logs():
     """Each session as a log in Claude Code's form, its messages a second apart."""
     os.makedirs("projects/work", exist_ok=True)
     for n, s in enumerate(sessions):
-        sid = uid(s["session_id"])
-        start = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(hours=n)
-        if s["sent_at"]:
-            start = datetime.datetime.fromisoformat(s["sent_at"].replace("Z", "+00:00"))
+        sid, start = uid(s["session_id"]), started(n)
         with open(f"projects/work/{sid}.jsonl", "w") as out:
             for k, m in enumerate(s["messages"]):
                 at = (start + datetime.timedelta(seconds=k)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -70,8 +76,27 @@ def stretches(text):
     return {text[i:i + 40] for i in range(len(text) - 39)}
 
 
+def results(run, text):
+    """A reply's results in their order, each with all that it shows."""
+    if run.startswith("funes"):
+        return re.split(r"(?m)^\[\d{4}-[^\]]+\] \S+ \S+ \S+ +score=.*$", text)[1:]
+    if run.startswith("agentsview"):
+        return [match["snippet"] for match in json.loads(text)["matches"]]
+    if run.startswith("cass"):
+        try:
+            return ["\n".join([hit["content"], hit["snippet"], hit["title"]]) for hit in json.loads(text)["hits"]]
+        except ValueError:  # cut at 30,000 characters
+            return re.split(r'\n    \{\n      "title"', text)[1:]
+    if run.startswith("memex"):
+        parts = ("before", "text", "after")
+        return ["\n".join([hit["snippet"], *("".join(m.get(p) or "" for p in parts) for m in hit["matches"])])
+                for hit in json.loads(text)["results"]]
+    return re.split(r"(?m)^#\d+ .* · (?:person|agent) · \w+$", text)[1:]
+
+
 def score(runs):
-    """Found: the reply shows 40 letters and digits in a row of a right message, which at most 5 messages have."""
+    """Found: shown are 40 letters and digits in a row of a right message, which at most 5 messages have."""
+    random.seed(1231)
     told = {(g["session_id"], g["message"]) for q in questions for g in q["gold"]}
     right, everything = {}, []
     for s in sessions:
@@ -84,25 +109,62 @@ def score(runs):
     wanted, seen = set().union(*right.values()), collections.Counter()
     for text in everything:
         seen.update(stretches(text) & wanted)
-    found = {}
+    found = collections.defaultdict(list)
     for run in runs:
         replies = {r["id"]: r["text"] for r in map(json.loads, open(f"{run}.jsonl"))}
-        found[run] = []
         for q in questions:
-            shown = stretches(plain(replies.get(q["id"], "")))
-            found[run].append(any(seen[x] <= 5 for g in q["gold"] for x in right[g["session_id"], g["message"]] & shown))
-        kinds = collections.Counter(q["kind"] for q, hit in zip(questions, found[run]) if hit)
-        size = statistics.median(len(t) for t in replies.values())
-        print(f"{run}: {sum(found[run])} of {len(questions)} {dict(kinds)}, median reply {size:.0f} characters")
+            text = replies.get(q["id"], "")
+            listed = results(run, text) if text else []
+            right_ones = [right[g["session_id"], g["message"]] for g in q["gold"]]
+            for depth in (1, 3, 8, None):
+                shown = [text] if depth is None else listed[:depth]
+                pieces = set().union(*(stretches(plain(x)) for x in shown))
+                found[run, depth].append(any(seen[x] <= 5 for ones in right_ones for x in ones & pieces))
+        first, third, eighth, whole = (sum(found[run, depth]) for depth in (1, 3, 8, None))
+        size = statistics.median(len(text) for text in replies.values())
+        print(f"{run}: of {len(questions)}, in the first result {first}, the first 3 {third}, the first 8 {eighth}, "
+              f"the whole reply {whole}; median reply {size:.0f} characters")
     for other in runs[1:]:
-        gaps = [a - b for a, b in zip(found[runs[0]], found[other])]
-        draws = sorted(sum(random.choices(gaps, k=len(gaps))) for _ in range(10000))
-        lead, low, high = (100 * x / len(gaps) for x in (sum(gaps), draws[250], draws[9749]))
-        print(f"{runs[0]} leads {other} by {lead:.1f} points ({low:.1f} to {high:.1f})")
+        for depth in (1, 3, 8, None):
+            gaps = [a - b for a, b in zip(found[runs[0], depth], found[other, depth])]
+            draws = sorted(sum(random.choices(gaps, k=len(gaps))) for _ in range(10000))
+            lead, low, high = (100 * x / len(gaps) for x in (sum(gaps), draws[250], draws[9749]))
+            print(f"{runs[0]} - {other}, {depth or 'whole'}: {lead:.1f} points ({low:.1f} to {high:.1f})")
+
+
+def hits(run):
+    """The messages that each result shows, by their place in the session, which the time of an entry tells."""
+    places = {uid(s["session_id"]): (s["session_id"], started(n), len(s["messages"])) for n, s in enumerate(sessions)}
+    store = sqlite3.connect("file:record.sessions/history.sqlite?mode=ro", uri=True)
+    look = "SELECT session, at, durationMs, answeringAt FROM entries WHERE rowid = ?"
+
+    def shown(number, answered=False):
+        log, at, took, answering = store.execute(look, (number,)).fetchone()
+        session, start, count = places[log]
+        second = lambda when: round((datetime.datetime.fromisoformat(when.replace("Z", "+00:00")) - start).total_seconds())
+        at = second(at)
+        every = [at] + ([at + round(took / 1000)] if took else []) + ([second(answering)] if answered and answering else [])
+        return [{"session_id": session, "message": k} for k in every if 0 <= k < count]
+
+    with open(f"{run}-hits.jsonl", "w") as out:
+        for reply in map(json.loads, open(f"{run}.jsonl")):
+            listed = []
+            for line in reply["text"].split("\n"):
+                if own := re.match(r"#(\d+) .* · (?:person|agent) · \w+$", line):
+                    listed.append(shown(int(own[1])))
+                    number = int(own[1])
+                elif beside := re.match(r"(?:Opening typed|Last reply|Next typed) #(\d+) ", line):
+                    listed[-1] += shown(int(beside[1]))
+                elif listed and line.startswith("Answering "):
+                    listed[-1] += shown(number, answered=True)
+            out.write(json.dumps({"id": reply["id"], "hits": listed, "chars": len(reply["text"])}) + "\n")
 
 
 if sys.argv[1:] == ["logs"]:
     logs()
+elif sys.argv[1:2] == ["hits"] and sys.argv[2:]:
+    for run in sys.argv[2:]:
+        hits(run)
 elif sys.argv[1:2] == ["score"] and sys.argv[2:]:
     score(sys.argv[2:])
 else:
