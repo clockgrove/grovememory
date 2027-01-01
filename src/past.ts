@@ -7,7 +7,7 @@ import type { PastScan } from "./past-copy.ts";
 import { Ready } from "./ready.ts";
 import { feederSettings, searchOnlyMode } from "./search-only.ts";
 import { audience } from "./permissions.ts";
-import { find } from "./past-find.ts";
+import { findAnswer } from "./past-exchange.ts";
 import { snapshot } from "./past-moment.ts";
 import { grep, GrepWorkers, historyChanged, type Filter } from "./past-grep.ts";
 import { passage, quote, typedLabel } from "./past-quote.ts";
@@ -337,9 +337,12 @@ async function lookup(
   const { where, values } = filter;
   const lines: Line[] = [];
   const at = args.at ? moment(args.at, zone) : undefined;
-  function entry(row: Row, passage: (max: number) => string) {
+  function headerOf(row: Row) {
     const title = row.title && !privateTitles.has(String(row.sessionKey)) ? String(row.title) : "";
-    const header = entryHeader(row, local, title);
+    return entryHeader(row, local, title);
+  }
+  function entry(row: Row, passage: (max: number) => string) {
+    const header = headerOf(row);
     const labels = marks.get(String(row.id)) ?? [];
     lines.push((max) =>
       [
@@ -393,17 +396,16 @@ async function lookup(
     lines.push(`For earlier entries use "to":"${row.at}${tie}".`);
   }
   if (args.query !== undefined) {
-    for (const section of find(db, args, filter, {
-      hidden: allHidden(),
-      marks,
-      local,
-      privateTitles,
-    })) {
-      lines.push(section.typed ? section.label + " (newest last)" : section.label);
-      if (!section.rows.length) lines.push("No entries.");
-      for (const hit of section.rows) entry(hit.row, hit.render);
-    }
-    lines.push("Narrow with kind, from and to. Use past_read with an entry number for more.");
+    const window = filters(db, { from: args.from, to: args.to }, zone)!;
+    return findAnswer(
+      db,
+      args,
+      filter,
+      window,
+      { hidden: allHidden(), marks, local, privateTitles },
+      headerOf,
+      notes,
+    );
   } else if (args.pattern !== undefined) {
     const result = await grep(
       db,
