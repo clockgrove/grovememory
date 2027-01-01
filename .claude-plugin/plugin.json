@@ -1,6 +1,6 @@
 {
   "name": "grovememory",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Look up past Claude Code, Codex and Copilot sessions, and share what was decided. For first use, run /grovememory:grovememory-setup.",
   "author": { "name": "Clockgrove" },
   "repository": "https://github.com/clockgrove/grovememory",
