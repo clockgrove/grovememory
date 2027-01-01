@@ -8,6 +8,8 @@ With [search only](install.md#install), the service makes no network requests. I
 
 ## Local session history
 
+For frequent searches through long histories, [better ordering](search.md#better-ordering-for-past_find) uses the graphics card. Setup downloads the model (300 MB on Linux, 600 MB on Apple silicon), NVIDIA files on Linux (717 MB) and GroveIndex if needed (allow 350 MB). These downloads contain no session data. At search time the question and visible passages go over a private Unix socket to the history service on this computer. It accepts at most 1 MiB per request, returns only scores and saves a duration. It has no network listener. Turn it off with `grovememory rerank off` or add `--remove` to delete its files.
+
 The background service keeps your past sessions searchable. It copies what you typed, what agents said, the commands they ran and parts of the results from the logs of Claude Code, Codex and Copilot CLI into one database, `record.sessions/history.sqlite` beside the record.
 
 - **It stays on this computer.** None of it goes to a hosted model, the record, usage reporting or the web app. When an agent [searches it](tools.md#past-sessions), its harness can send what it found to its own model, like everything else in that session.

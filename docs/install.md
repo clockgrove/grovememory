@@ -18,11 +18,13 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-The global package includes everything for local session search. Search-only setup works offline. You can ignore npm’s notice about install scripts. GroveMemory works without them.
+The global package includes everything for local session search. For offline setup use `grovememory setup --search-only --no-rerank`. You can ignore npm’s notice about install scripts. GroveMemory works without them.
 
 Choose **search only** by typing `search`. For the same installation without a terminal run `grovememory setup --search-only`. It installs hooks and runs a service that indexes [past sessions](privacy.md#local-session-history) on this computer. The service makes no network requests. Search is free and needs no GitHub sign-in, model key, model download, start date or spending limit.
 
-To enable decisions now or later, run `grovememory setup` and type `decisions`. Before asking for a key, setup fetches GroveIndex and its dependencies (about 1 GB on disk). It skips the graphics-card library. This keeps the local search store. Decisions start from the agent logs still on disk, so an entry you can find in local history may no longer be available for decisions. On first enabling decisions, setup asks for the following settings.
+On Apple silicon or Linux with an NVIDIA card, both modes offer [better ordering](search.md#better-ordering-for-past_find) for `past_find`. The optional downloads default to yes even without a terminal. Decline or pass `--no-rerank` to skip them. You can run `grovememory rerank on` later.
+
+To enable decisions now or later, run `grovememory setup` and type `decisions`. Before asking for a key, setup fetches GroveIndex and its dependencies (about 1 GB on disk). The graphics-card files are a separate choice. This keeps the local search store. Decisions start from the agent logs still on disk, so an entry you can find in local history may no longer be available for decisions. On first enabling decisions, setup asks for the following settings.
 
 1. **Your model key**, at a hidden prompt.
 2. **How far back to read.** Choose **now** to skip old messages. For older ones it shows the price first.
