@@ -24,7 +24,8 @@ test("private npm projects match the checkout and pin every tarball by integrity
     const { packages } = await read("package-lock");
     assert.deepEqual(packages[""].dependencies, dependencies);
     for (const path of Object.keys(packages)) {
-      if (!path) continue;
+      // A bundled package comes inside its parent's tarball, which is checked.
+      if (!path || packages[path].inBundle) continue;
       const name = path.split("node_modules/").at(-1);
       const key = name + "@" + packages[path].version;
       assert.equal(
