@@ -1,6 +1,5 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { Filter } from "./past-grep.ts";
-import type { PastArgs } from "./past-tools.ts";
 
 // FTS5 stores column token counts as SQLite varints. The averages record
 // (words_data row 1) prefixes the same counts with the number of documents.
@@ -79,8 +78,7 @@ export function visibleRanks(
   db: DatabaseSync,
   hidden: Set<string>,
   terms: string[],
-  { where, values }: Pick<Filter, "where" | "values">,
-  args: PastArgs,
+  filter: Filter,
 ) {
   db.exec("CREATE VIRTUAL TABLE temp.postings USING fts5vocab(main,words,instance)");
   const stats = sizes(db);
@@ -155,7 +153,7 @@ export function visibleRanks(
   db.exec(
     stats.drop + "; DROP TABLE temp.postings; DROP TABLE temp.stems; DROP TABLE temp.searchTerms",
   );
-  return rankedGroups(db, { where, values }, stats.docs, ids, slots, scores, args);
+  return rankedGroups(db, filter, stats.docs, ids, slots, scores);
 }
 
 type Row = Record<string, SQLOutputValue>;
@@ -179,39 +177,13 @@ function partition(db: DatabaseSync, slots: Map<number, number>, kinds: Uint8Arr
 
 function rankedGroups(
   db: DatabaseSync,
-  { where, values }: Pick<Filter, "where" | "values">,
+  { where, values, range }: Filter,
   docs: number,
   ids: number[],
   slots: Map<number, number>,
   scores: number[],
-  args: PastArgs,
 ) {
   const width = 64;
-  // Selective limits can use bySession, byProject or byTime in one pass.
-  // Keep scoring over the entire visible corpus. Bound the probe for broad
-  // windows so an ordinary first page never requires the full history.
-  let candidates = ids;
-  if (
-    ids.length > width &&
-    (args.session !== undefined ||
-      args.project !== undefined ||
-      args.harness ||
-      args.from ||
-      args.to)
-  ) {
-    const limit = Math.min(ids.length, 8192);
-    const eligible = db
-      .prepare(`SELECT json_group_array(rowid) AS ids FROM
-      (SELECT rowid FROM entries WHERE ${where} LIMIT ?)`)
-      .get(...values, limit)!;
-    const scope = JSON.parse(String(eligible.ids)) as number[];
-    if (scope.length < limit) {
-      candidates = scope.filter((id) => slots.has(id));
-      // The indexed selection already applied the full filter.
-      where = "1";
-      values = [];
-    }
-  }
   const source = where === "1" ? "items" : "entries";
   const key = where === "1" ? "n" : "rowid";
   const rows = db.prepare(`SELECT e.${key} AS rowid,at,kind
@@ -220,13 +192,15 @@ function rankedGroups(
   const score = (id: number) => scores[slots.get(id)!]!;
   // For a tie covering a substantial part of history, seek through the
   // covering time index instead of fetching the entire tie to sort it.
+  const timeRange = "at>=? AND (at,n)<(?,?)";
   function* newest(value: number, remaining: number, kind: number) {
+    const time = range?.index === "byTime" ? range : undefined;
     const seek = db.prepare(`SELECT n,at FROM items INDEXED BY byTime
-      WHERE (at,n)<(?,?) ORDER BY at DESC,n DESC LIMIT ?`);
-    let at: SQLOutputValue = "~",
-      n: SQLOutputValue = 0;
+      WHERE ${timeRange} ORDER BY at DESC,n DESC LIMIT ?`);
+    let at: SQLOutputValue = time?.to ?? "~",
+      n: SQLOutputValue = time?.before ?? 0;
     while (remaining) {
-      const block: Row[] = seek.all(at, n, width);
+      const block: Row[] = seek.all(time?.from ?? "", at, n, width);
       if (!block.length) break;
       const batch: number[] = [];
       for (const row of block) {
@@ -278,17 +252,8 @@ function rankedGroups(
   const hits = new Map<string, Iterable<Row>>();
   const kinds = new Uint8Array(ids.length);
   const skipped = 255;
-  const order = new Uint32Array(candidates.length);
-  if (candidates === ids) {
-    for (let i = 0; i < ids.length; i++) order[i] = i;
-  } else {
-    kinds.fill(skipped);
-    for (let i = 0; i < candidates.length; i++) {
-      const slot = slots.get(candidates[i]!)!;
-      kinds[slot] = 0;
-      order[i] = slot;
-    }
-  }
+  const order = new Uint32Array(ids.length);
+  for (let i = 0; i < ids.length; i++) order[i] = i;
   order.sort((a, b) => scores[a]! - scores[b]!);
 
   // Share pages while every requested kind makes progress. If one stalls,
@@ -297,6 +262,24 @@ function rankedGroups(
   const queues: Row[][] = names.map(() => []);
   const pages = batches(order, 0);
   let split = false;
+  let unread = ids.length;
+  function narrow() {
+    if (!range || unread <= width * 2) return;
+    // LIMIT bounds visits only when the index supplies the whole predicate.
+    // A full range tells us nothing, so keep paging the original matches.
+    const limit = Math.min(8192, Math.floor(unread / 2));
+    const bounds =
+      range.index === "byTime"
+        ? { where: timeRange, values: [range.from, range.to, range.before] }
+        : range;
+    const scope = db
+      .prepare(`SELECT n FROM items INDEXED BY ${range.index}
+      WHERE ${bounds.where} LIMIT ?`)
+      .all(...bounds.values, limit);
+    if (scope.length === limit) return;
+    const eligible = new Set(scope.map((row) => Number(row.n)));
+    for (let i = 0; i < ids.length; i++) if (!eligible.has(ids[i]!)) kinds[i] = skipped;
+  }
   function* group(kind: number) {
     const queue = queues[kind]!;
     for (;;) {
@@ -305,12 +288,15 @@ function rankedGroups(
       if (split) break;
       const next = pages.next();
       if (next.done) return;
-      for (const row of page(next.value)) {
+      const found = page(next.value);
+      for (const row of found) {
         const index = names.indexOf(row.kind === "message" ? "said" : String(row.kind));
         queues[index]?.push(row);
       }
       for (const id of next.value) kinds[slots.get(id)!] = skipped;
-      if (!queue.length && order.length > width) {
+      unread -= next.value.length;
+      if (!queue.length && unread > width) {
+        if (!found.length) narrow();
         partition(db, slots, kinds);
         split = true;
       }

@@ -33,12 +33,8 @@ const common = new Set(
 );
 const tokens = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
 
-export function candidates(
-  db: DatabaseSync,
-  args: PastArgs,
-  { where, values }: Filter,
-  ctx: Context,
-) {
+export function candidates(db: DatabaseSync, args: PastArgs, filter: Filter, ctx: Context) {
+  const { where, values } = filter;
   const query = tokens(args.query!);
   const terms = query.filter((word) => !common.has(word));
   const distinct = [...new Set(terms.length ? terms : query)];
@@ -70,9 +66,7 @@ export function candidates(
   // FTS5 rank depends on all document lengths and word frequencies, even
   // outside the requested window. Highlighting still uses the original index.
   const ranked =
-    match && ctx.hidden.size
-      ? visibleRanks(db, ctx.hidden, distinct, { where, values }, args)
-      : undefined;
+    match && ctx.hidden.size ? visibleRanks(db, ctx.hidden, distinct, filter) : undefined;
   for (const [kind, label, condition, count, size] of [
     ["typed", "Person typed", "kind='typed'", 7, 1500],
     ["said", "Agents said", "kind IN ('said','message')", 9, 1000],

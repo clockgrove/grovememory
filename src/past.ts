@@ -173,6 +173,7 @@ export function filters(
   zone: string,
   privateTitles?: Pick<ReadonlySet<string>, "has">,
 ): Filter | undefined {
+  let range: Filter["range"];
   const terms = ["1"];
   const values: Filter["values"] = [];
   if (args.session !== undefined) {
@@ -194,10 +195,21 @@ export function filters(
     if (!keys.length) return;
     terms.push("(sessionKey,harness) IN (SELECT value->>0,value->>1 FROM json_each(?))");
     values.push(JSON.stringify(keys));
+    range = {
+      index: "bySession",
+      where:
+        "s IN (SELECT n FROM sessions WHERE (key,harness) IN (SELECT value->>0,value->>1 FROM json_each(?)))",
+      values: values.slice(),
+    };
   }
   if (args.project !== undefined) {
     terms.push("projectKey IN (SELECT key FROM projects WHERE key=? OR project=?)");
     values.push("p" + hash(args.project), args.project);
+    range ??= {
+      index: "byProject",
+      where: "p IN (SELECT n FROM projects WHERE key=? OR project=?)",
+      values: values.slice(-2),
+    };
   }
   if (args.kind === "said") terms.push("kind IN ('said','message')");
   else if (args.kind) {
@@ -208,22 +220,31 @@ export function filters(
     terms.push("sessionKey IN (SELECT key FROM sessions WHERE harness=?) AND harness=?");
     values.push(args.harness);
     values.push(args.harness);
+    range ??= {
+      index: "bySession",
+      where: "s IN (SELECT n FROM sessions WHERE harness=?)",
+      values: [args.harness],
+    };
   }
-  if (args.from) {
-    terms.push("at>=?");
-    values.push(moment(args.from, zone));
-  }
-  if (args.to) {
-    const cursor = /^(.+Z)#([1-9]\d*)$/.exec(args.to);
-    if (cursor) {
-      terms.push("(at,rowid)<(?,?)");
-      values.push(moment(cursor[1]!, zone), Number(cursor[2]));
-    } else {
-      terms.push("at<?");
-      values.push(moment(args.to, zone));
+  if (args.from || args.to) {
+    const cursor = args.to && /^(.+Z)#([1-9]\d*)$/.exec(args.to);
+    range = {
+      index: "byTime",
+      from: args.from ? moment(args.from, zone) : "",
+      to: args.to ? moment(cursor ? cursor[1]! : args.to, zone) : "~",
+      before: cursor ? Number(cursor[2]) : 0,
+    };
+    if (args.from) {
+      terms.push("at>=?");
+      values.push(range.from);
+    }
+    if (args.to) {
+      terms.push(cursor ? "(at,rowid)<(?,?)" : "at<?");
+      values.push(range.to);
+      if (cursor) values.push(range.before);
     }
   }
-  return { where: terms.join(" AND "), values, timed: !!(args.from || args.to) };
+  return { where: terms.join(" AND "), values, timed: !!(args.from || args.to), range };
 }
 
 const gap = "[…]";
