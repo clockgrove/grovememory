@@ -95,15 +95,8 @@ export function candidates(
   return { namedHits, groups, match };
 }
 
-export function* ordered({ namedHits, groups }: ReturnType<typeof candidates>) {
-  if (namedHits) {
-    let count = 0;
-    for (const hit of namedHits) {
-      yield { hit, named: true };
-      if (++count === 12) break;
-    }
-  }
-  let lists = groups.map((group) => group.hits[Symbol.iterator]());
+export function* ordered<T>(groups: Iterable<T>[]) {
+  let lists = groups.map((group) => group[Symbol.iterator]());
   try {
     while (lists.length) {
       const remaining = [];
@@ -111,7 +104,7 @@ export function* ordered({ namedHits, groups }: ReturnType<typeof candidates>) {
         const next = list.next();
         if (!next.done) {
           remaining.push(list);
-          yield { hit: next.value as Row, named: false };
+          yield next.value;
         }
       }
       // Remove exhausted streams after the round.

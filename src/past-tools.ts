@@ -49,7 +49,7 @@ export type PastName = keyof typeof pastInputs;
 export const isPast = (name: string): name is PastName => Object.hasOwn(pastInputs, name);
 export const pastHelp = {
   past_find: [
-    "Start here. One list takes turns by rank across what the person typed, what agents said and what they ran. Naming a session by title brings its newest typed messages first. Each match includes the opening message, the session agent's last reply and the next typed message when available, each numbered once for past_read. Narrow matches by kind, session, project or harness. From and to also limit the exchange.",
+    "Start here. One list takes turns by rank across what the person typed, what agents said and what they ran. Naming a session by title brings its newest typed messages first, within 6,000 characters. Repeated passages with the same marks share a result per kind. Each match includes the opening message, the session agent's last reply and the next typed message when available, each numbered once for past_read. Narrow matches by kind, session, project or harness. From and to also limit the exchange.",
     { query: "words" },
   ],
   past_grep: [

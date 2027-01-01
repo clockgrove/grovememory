@@ -14,14 +14,15 @@ const reply = (text: string) => [{ type: "text", text }];
 const run = (command: string) => [
   { type: "tool_use", id: command, name: "Bash", input: { command } },
 ];
-type Content = string | ReturnType<typeof reply> | ReturnType<typeof run>;
+type Content =
+  { question: string; answer: string } | string | ReturnType<typeof reply> | ReturnType<typeof run>;
 async function history(t: TestContext, sessions: Record<string, Content[]>, helper?: string) {
   const { logs, settings, env } = await home(t);
   await mkdir(settings, { recursive: true });
   const folder = join(logs, "pots");
   await mkdir(folder);
   for (const [sessionId, entries] of Object.entries(sessions)) {
-    const row = (content: Content, i: number) => ({
+    const row = (content: Exclude<Content, { question: string }>, i: number) => ({
       sessionId,
       uuid: sessionId + i,
       timestamp: day(i + 1),
@@ -31,7 +32,25 @@ async function history(t: TestContext, sessions: Record<string, Content[]>, help
     });
     const rows = [
       { type: "custom-title", sessionId, customTitle: sessionId + " wheel" },
-      ...entries.map(row),
+      ...entries.flatMap<object>((entry, i) => {
+        if (typeof entry === "string" || Array.isArray(entry)) return [row(entry, i)];
+        const questions = [{ question: entry.question, options: [] }];
+        const id = "ask" + i;
+        return [
+          {
+            ...row([], i),
+            message: {
+              content: [{ type: "tool_use", id, name: "AskUserQuestion", input: { questions } }],
+            },
+          },
+          {
+            ...row("", i + 1),
+            uuid: "00000000-0000-4000-8000-" + String(i).padStart(12, "0"),
+            message: { content: [{ type: "tool_result", tool_use_id: id, content: "answered" }] },
+            toolUseResult: { questions, answers: { [entry.question]: entry.answer } },
+          },
+        ];
+      }),
     ];
     await writeFile(
       join(folder, sessionId + ".jsonl"),
@@ -279,4 +298,62 @@ test("exchange 9 indexed session seeks cross thousands of intervening entries", 
   );
   assert.match(plans, /SEARCH items USING INDEX bySession \(s=\? AND at>\? AND at<\?\)/);
   assert.doesNotMatch(plans, /SCAN |TEMP B-TREE/);
+});
+
+test("review dialog preserves the question within the time window", async (t) => {
+  const { find, file } = await history(t, {
+    kiln: [{ question: "Which cobalt glaze?", answer: "Dark" }],
+  });
+  const text = await find("cobalt", { kind: "typed" });
+  assert.match(text, /Answering .*\n> Which cobalt glaze\?/);
+  assert.match(text, /> Dark/);
+  assert.doesNotMatch(await find("cobalt", { kind: "typed", from: day(2) }), /cobalt|Answering/);
+  // A call can also still be present while the history is filling.
+  using db = new DatabaseSync(file);
+  db.exec(`INSERT INTO items(id,at,s,p,helper,kind,name,body,completion,automated,log)
+ SELECT 'ask',answeringAt,s,p,'','run','AskUserQuestion',answering,'dialog',0,log FROM items WHERE kind='typed'`);
+  assert.match(
+    await find("cobalt", { kind: "typed" }),
+    /Answering #\d+ .*\n> AskUserQuestion\n> Which cobalt glaze\?/,
+  );
+  assert.doesNotMatch(await find("cobalt", { kind: "typed", from: day(2) }), /cobalt|Answering/);
+});
+
+test("review titles leave room for ranked exchanges", async (t) => {
+  const { find } = await history(t, {
+    kiln: [
+      "needle typed",
+      reply("plain"),
+      reply("needle said"),
+      run("needle run"),
+      reply("finished"),
+      ...Array.from({ length: 12 }, (_, i) => [
+        "recent " + i + " " + "x".repeat(500),
+        reply("long " + "y".repeat(1400)),
+      ]).flat(),
+    ],
+  });
+  const text = await find("needle kiln wheel");
+  assert.match(text, /> recent 11 x+\[…\]/);
+  assert.match(text, /> long y/);
+  assert.ok(text.slice(0, 6500).includes("> needle typed"));
+  for (const kind of ["typed", "said", "run"]) assert.ok(text.includes("needle " + kind), kind);
+});
+
+test("review copies keep the newest identical passage and reach distinct matches", async (t) => {
+  const shared = "biscuit " + "clay ".repeat(260);
+  const { find } = await history(t, {
+    kiln: [reply(shared + "biscuit")],
+    reed: ["start", reply(shared + "pottery ".repeat(140))],
+    ...Object.fromEntries(
+      Array.from({ length: 22 }, (_, i) => ["pot" + i, ["azure", reply("z".repeat(1200))]]),
+    ),
+    other: ["azure with a different finish"],
+  });
+  const said = await find("biscuit", { kind: "said" });
+  assert.equal(said.match(/^> biscuit/gm)?.length, 1);
+  assert.match(said, /reed wheel/);
+  const typed = await find("azure", { kind: "typed" });
+  assert.equal(typed.match(/^> azure$/gm)?.length, 1);
+  assert.match(typed, /> azure with a different finish/);
 });
