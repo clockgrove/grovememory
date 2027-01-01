@@ -3,17 +3,22 @@ import type { Filter } from "./past-grep.ts";
 
 // FTS5 stores column token counts as SQLite varints. The averages record
 // (words_data row 1) prefixes the same counts with the number of documents.
-function counts(bytes: Uint8Array) {
-  let value = 0,
-    total = 0;
-  for (const byte of bytes) {
-    value = value * 128 + (byte & 127);
-    if (byte < 128) {
+function counter(bytes: Uint8Array) {
+  let offset = 0;
+  return (columns: number) => {
+    let total = 0;
+    while (columns--) {
+      let value = 0;
+      for (;;) {
+        const byte = bytes[offset++];
+        if (byte === undefined) throw new Error("Incomplete FTS5 document size");
+        value = value * 128 + (byte & 127);
+        if (byte < 128) break;
+      }
       total += value;
-      value = 0;
     }
-  }
-  return total;
+    return total;
+  };
 }
 
 // node:sqlite cannot call FTS5's xColumnSize or xColumnTotalSize. Check
@@ -54,19 +59,13 @@ function sizes(db: DatabaseSync) {
       drop: "DROP TABLE temp.lengths",
     };
   }
-  db.function("tokenCount", (sz) => counts(sz as Uint8Array));
+  db.function("tokenCount", (sz) => counter(sz as Uint8Array)(4));
   db.exec("CREATE TEMP VIEW lengths AS SELECT id, tokenCount(sz) AS size FROM words_docsize");
   const totals = db.prepare("SELECT block FROM words_data WHERE id=1").get()!.block as Uint8Array;
-  let docs = 0,
-    offset = 0;
-  for (const byte of totals) {
-    docs = docs * 128 + (byte & 127);
-    offset++;
-    if (byte < 128) break;
-  }
+  const read = counter(totals);
   return {
-    docs,
-    length: counts(totals.subarray(offset)),
+    docs: read(1),
+    length: read(4),
     packed: true,
     drop: "DROP VIEW temp.lengths",
   };
@@ -92,10 +91,9 @@ export function visibleRanks(
     length -= Number(row.size);
   }
   docs -= omitted.size;
-  const hits = new Map<string, Iterable<Record<string, SQLOutputValue>>>();
   if (!docs || !length) {
     db.exec(stats.drop + "; DROP TABLE temp.postings");
-    return hits;
+    return new Map<string, Iterable<Row>>();
   }
   const average = length / docs;
   db.exec(`CREATE VIRTUAL TABLE temp.searchTerms USING fts5(term,tokenize='porter unicode61');
@@ -129,28 +127,14 @@ export function visibleRanks(
     const matches = n === 1 ? single.get(term!) : phrase.get(doc!, n!);
     const documents = JSON.parse(String(matches!.ids)) as number[];
     const frequencies = JSON.parse(String(matches!.frequencies)) as number[];
-    const lengths = packed
-      ? (matches!.sizes as Uint8Array)
-      : (JSON.parse(String(matches!.sizes)) as number[]);
+    const read = packed && documents.length ? counter(matches!.sizes as Uint8Array) : undefined;
+    const lengths: number[] = packed ? [] : JSON.parse(String(matches!.sizes));
     let matching = 0;
     for (const id of documents) if (!omitted.has(id)) matching++;
     const idf = Math.log((docs - matching + 0.5) / (matching + 0.5));
     const weight = idf <= 0 ? 1e-6 : idf;
-    let offset = 0;
     for (let i = 0; i < documents.length; i++) {
-      let size = 0;
-      if (packed) {
-        for (let column = 0; column < 4; column++) {
-          let value = 0;
-          for (;;) {
-            const byte = lengths[offset++];
-            if (byte === undefined) throw new Error("Incomplete FTS5 document size");
-            value = value * 128 + (byte & 127);
-            if (byte < 128) break;
-          }
-          size += value;
-        }
-      } else size = lengths[i]!;
+      const size = read ? read(4) : lengths[i]!;
       const id = documents[i]!;
       if (omitted.has(id)) continue;
       let slot = slots.get(id);
@@ -168,12 +152,29 @@ export function visibleRanks(
   db.exec(
     stats.drop + "; DROP TABLE temp.postings; DROP TABLE temp.stems; DROP TABLE temp.searchTerms",
   );
+  return rankedGroups(db, { where, values }, stats.docs, ids, slots, scores);
+}
+
+type Row = Record<string, SQLOutputValue>;
+
+// All three iterators advance one score order. A selective filter or an
+// exhausted kind may need to keep going all the way to the last page.
+function rankedGroups(
+  db: DatabaseSync,
+  { where, values }: Pick<Filter, "where" | "values">,
+  docs: number,
+  ids: number[],
+  slots: Map<number, number>,
+  scores: number[],
+) {
   const source = where === "1" ? "items" : "entries";
   const key = where === "1" ? "n" : "rowid";
   const rows = db.prepare(`SELECT e.${key} AS rowid,at,kind
     FROM json_each(?) j CROSS JOIN ${source} e ON e.${key}=j.value
     WHERE ${where} AND (kind!='run' OR completion IS NOT 'omit')`);
-  const order = Uint32Array.from(ids.keys()).sort((a, b) => scores[a]! - scores[b]!);
+  const order = new Uint32Array(ids.length);
+  for (let i = 0; i < order.length; i++) order[i] = i;
+  order.sort((a, b) => scores[a]! - scores[b]!);
   const score = (id: number) => scores[slots.get(id)!]!;
   const width = 64;
   // For a tie covering a substantial part of history, seek through the
@@ -208,7 +209,7 @@ export function visibleRanks(
         let end = start + 1;
         while (end < order.length && scores[order[end]!] === value) end++;
         const count = end - start;
-        if (count > width * 2 && count > stats.docs / 32) {
+        if (count > width * 2 && count > docs / 32) {
           if (batch.length) break;
           yield* newest(value, count);
           start = end;
@@ -233,7 +234,7 @@ export function visibleRanks(
               : 1),
       );
   }
-  type Row = Record<string, SQLOutputValue>;
+  const hits = new Map<string, Iterable<Row>>();
   const queues = new Map<string, Row[]>();
   function* group(queue: Row[]) {
     for (;;) {
