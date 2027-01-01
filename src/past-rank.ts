@@ -185,7 +185,7 @@ function rankedGroups(
     let at: SQLOutputValue = "~",
       n: SQLOutputValue = 0;
     while (remaining) {
-      const block = seek.all(at, n, width);
+      const block: Row[] = seek.all(at, n, width);
       if (!block.length) break;
       const batch: number[] = [];
       for (const row of block) {
