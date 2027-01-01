@@ -117,14 +117,7 @@ function prepareAnswer(
     yield* ready(true);
   }
 
-  function render({ row, match, size }: Candidate) {
-    const block: string[] = [];
-    const numbers = new Set<number>();
-    function add(item: Row, label: string, text: string) {
-      numbers.add(Number(item.rowid));
-      block.push(label + header(item), ...(ctx.marks.get(String(item.id)) ?? []), text);
-    }
-    let text = match.render(Infinity);
+  function answering({ row, match }: Candidate) {
     let source: Row | undefined;
     if (match.answerOnly && row.answeringAt) {
       source = answered.get(
@@ -142,10 +135,23 @@ function prepareAnswer(
         /^claude-(?:[0-9a-f-]{36}|[^-]+)-[1-9]\d*$/i.test(String(row.id)) &&
         inWindow.get(row.answeringAt, row.rowid!, ...window.values)
       )
-        text = passage(row, size).render(Infinity);
+        return row;
     }
+    if (source && !ctx.hidden.has(String(source.id))) return source;
+  }
+
+  function render(entry: Candidate) {
+    const { row, match, size } = entry;
+    const block: string[] = [];
+    const numbers = new Set<number>();
+    function add(item: Row, label: string, text: string) {
+      numbers.add(Number(item.rowid));
+      block.push(label + header(item), ...(ctx.marks.get(String(item.id)) ?? []), text);
+    }
+    const source = answering(entry);
+    const text = (source === row ? passage(row, size) : match).render(Infinity);
     add(row, "", text);
-    if (source && !seen.has(Number(source.rowid)) && !ctx.hidden.has(String(source.id)))
+    if (source && source !== row && !seen.has(Number(source.rowid)))
       add(source, "Answering ", passage(source, 450, true).render(Infinity));
     for (const [label, item] of exchange(row).context) {
       if (
@@ -194,24 +200,35 @@ function prepareAnswer(
     return [...lines, footer].join("\n");
   }
 
-  async function ranked(pool: number, score: Scorer) {
+  async function scorePool(pool: number, score: Scorer) {
     const terms = new Set(choices.distinct);
     const texts: string[] = [];
     const indices = new Map<number, number>();
-    function index(row: Row) {
+    function index(row: Row, proposal?: SQLOutputValue) {
       const id = Number(row.rowid);
       const existing = indices.get(id);
       if (existing !== undefined) return existing;
       const output = row.kind === "run" && row.durationMs !== null ? row.result : "";
-      const text = [row.name, row.body, output].filter(Boolean).join("\n");
+      const text = [proposal, row.name, row.body, output].filter(Boolean).join("\n");
       indices.set(id, texts.length);
       return texts.push(bestWindow(text, terms)) - 1;
     }
+    // Iterator.take closes its source when exhausted. Keep the tail for short answers.
+    function* take(stream: Iterator<Candidate>, count: number) {
+      for (let i = 0; i < count; i++) {
+        const next = stream.next();
+        if (next.done) return;
+        yield next.value;
+      }
+    }
     const groups = streams.map((stream, i) =>
-      stream.take(pool === 100 ? (choices.groups[i]!.typed ? 34 : 33) : pool / 3),
+      take(stream, pool === 100 ? (choices.groups[i]!.typed ? 34 : 33) : pool / 3),
     );
     const entries = Array.from(ordered(groups), (entry) => {
-      const match = index(entry.row);
+      const source = answering(entry);
+      const proposal =
+        source === entry.row ? source.answering : source && passage(source, 450, true).body;
+      const match = index(entry.row, proposal);
       const reply = exchange(entry.row).last;
       const last = reply && !ctx.hidden.has(String(reply.id)) ? index(reply) : match;
       return { entry, match, last };
@@ -223,9 +240,22 @@ function prepareAnswer(
       entry,
       score: Math.max(scores[match]!, scores[last]!),
     }));
-    return answer(byScore.sort((a, b) => b.score - a.score).map(({ entry }) => entry));
+    function* results() {
+      for (const { entry } of byScore.sort((a, b) => b.score - a.score)) yield entry;
+      yield* ordered(streams);
+    }
+    return answer(results());
   }
-  return { answer, ranked };
+  return {
+    answer,
+    async ranked(pool: number, score: Scorer) {
+      try {
+        return await scorePool(pool, score);
+      } finally {
+        for (const stream of streams) stream.return(undefined);
+      }
+    },
+  };
 }
 
 type Scorer = (query: string, texts: string[]) => Promise<number[] | undefined>;

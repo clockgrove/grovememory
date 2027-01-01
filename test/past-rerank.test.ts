@@ -48,6 +48,7 @@ test("past_find scores each pool across kinds, and falls back to the same answer
       ...input,
     );
     assert.deepEqual(actual, counts);
+    assert.deepEqual(result.match(/#\d+/g)?.sort(), ordinary.match(/#\d+/g)?.sort());
     assert.match(result, /^note\n#95\n/);
   }
   for (const score of [
@@ -103,4 +104,68 @@ test("typed matches use their visible last reply and the window with most query 
   assert.match(result, /^#1\n/);
   assert.doesNotMatch(result, /hidden|excluded|another session|outside dates/);
   assert.equal(await rankedAnswer(100, async () => undefined, ...input), ordinary);
+});
+
+test("a single kind keeps its unscored tail in ordinary order", async (t) => {
+  const db = await rankHistory(t);
+  const insert = db.prepare(
+    "INSERT INTO items(n,id,at,s,p,kind,body,automated,log) VALUES(?,?,?,1,1,'run',?,0,1)",
+  );
+  for (let i = 1; i <= 60; i++) insert.run(i, "pot" + i, "2031-03-01T00:00:00.000Z", "pot " + i);
+  const args = { query: "pot", kind: "run" as const };
+  const filter = filters(db, args, "UTC")!;
+  const input: Parameters<typeof findAnswer> = [
+    db,
+    args,
+    filter,
+    filters(db, {}, "UTC")!,
+    context,
+    header,
+    [],
+  ];
+  const ordinary = findAnswer(...input);
+  assert.equal(ordinary.match(/#\d+/g)?.length, 60);
+  for (const pool of [30, 60, 100]) {
+    let count = 0;
+    assert.equal(
+      await rankedAnswer(
+        pool,
+        async (_, texts) => {
+          count = texts.length;
+          return texts.map(() => 1);
+        },
+        ...input,
+      ),
+      ordinary,
+    );
+    assert.equal(count, Math.floor(pool / 3));
+  }
+});
+
+test("answer-only matches score the visible proposal with the typed reply", async (t) => {
+  const db = await rankHistory(t);
+  db.exec(`INSERT INTO items(n,id,at,s,p,helper,kind,body,answering,answeringAt,automated,log) VALUES
+ (1,'proposal','2031-03-01T00:00:00.000Z',1,1,'','said','use cobalt',NULL,NULL,0,1),
+ (2,'reply','2031-03-02T00:00:00.000Z',1,1,'','typed','yes','use cobalt','2031-03-01T00:00:00.000Z',0,1)`);
+  const args = { query: "cobalt", kind: "typed" as const };
+  const filter = filters(db, args, "UTC")!;
+  for (const hidden of [new Set<string>(), new Set(["proposal"])]) {
+    let sent: string[] = [];
+    const result = await rankedAnswer(
+      30,
+      async (_, texts) => {
+        sent = texts;
+        return [1];
+      },
+      db,
+      args,
+      filter,
+      filters(db, {}, "UTC")!,
+      { ...context, hidden },
+      header,
+      [],
+    );
+    assert.deepEqual(sent, hidden.size ? ["yes"] : ["use cobalt\nyes"]);
+    assert.equal(result.includes("Answering #1"), !hidden.size);
+  }
 });
