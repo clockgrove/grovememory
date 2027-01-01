@@ -1,7 +1,8 @@
 # Benchmarks
 
 - [Changed decisions](#changed-decisions-meme): MEME, what an AI remembers when facts change.
-- [Past sessions](#past-sessions-longmemeval): LongMemEval, finding things in long chat histories.
+- [Past coding sessions](#past-coding-sessions-recall-eval): recall-eval, one search for each question, beside four other tools.
+- [Long chat histories](#long-chat-histories-longmemeval): LongMemEval, a model that answers with the search.
 
 ## Changed decisions: MEME
 
@@ -80,7 +81,61 @@ done
 meme score
 ```
 
-## Past sessions: LongMemEval
+## Past coding sessions: recall-eval
+
+GroveMemory 1.2.0 on the funes-memory set of [recall-eval](https://huggingface.co/datasets/huggingface/recall-eval): 240 questions about 139 real sessions with coding agents, 38,703 messages in all. Each question went word for word into each tool's main search, once. Run on December 31, 2026 and January 1, 2027.
+
+### Result
+
+Found means that the reply shows a passage of a message that answers the question.
+
+| Tool | Found, of 240 | Decisions, of 77 | Investigations, of 85 | Test and build results, of 78 | Typical reply, in characters |
+| --- | --- | --- | --- | --- | --- |
+| **GroveMemory**, with a graphics card | **210 (88%)** | 67 | 76 | 67 | 20,900 |
+| **GroveMemory** | **206 (86%)** | 64 | 74 | 68 | 20,800 |
+| [funes](https://github.com/huggingface/funes) 1.16.0 | 205 (85%) | 66 | 76 | 63 | 19,300 |
+| [agentsview](https://github.com/kenn-io/agentsview) 0.53.0 | 177 (74%) | 46 | 72 | 59 | 11,600 |
+| [cass](https://github.com/Dicklesworthstone/coding_agent_session_search) 0.12.0 | 132 (55%) | 36 | 52 | 44 | 30,000 |
+| [memex](https://github.com/nicosuave/memex) 0.43.5 | 108 (45%) | 26 | 42 | 40 | 32,300 |
+
+**GroveMemory and funes are level.** The lead of 2.1 points with a graphics card has a 95% interval of -2.1 to 6.2, and the one of 0.4 without has -4.2 to 5.0. The leads over the other three are clear: with a card 13.8 points over agentsview (7.9 to 19.6), 32.5 over cass and 42.5 over memex.
+
+Without a card GroveMemory uses no model at all. The card adds [better ordering](search.md#better-ordering-for-past_find). The 4 more that it found here are within the margin of error too.
+
+### How it was run
+
+- The rules were written down before the runs, and each number is from one run. Two things came later: the run without a card, for readers who have none, and the one with longer replies for agentsview.
+- GroveMemory 1.1.1 found 193 (80%) the day before. What 1.2.0 improved was built on other sets of recall-eval. Of this set we had seen only the totals.
+- Each tool was the newest release on December 31, 2026 and ran on one computer, without network, over the same logs in Claude Code's form. Where a tool offers search by meaning with a local model, it was on: in funes, agentsview, cass and memex. funes also reorders its results with a model, here on the graphics card.
+- The better of two settings counts for agentsview and cass. agentsview has the limit that gives its longest replies, and found 155 by default. cass has no limit, with replies cut at 30,000 characters, and found 127 with ten results.
+- A passage is 40 letters and digits in a row that stand in at most 5 messages of all sessions. After a first look the count was corrected, for every tool, to read the escaped line breaks of tools that answer in JSON.
+
+### Limits
+
+- GroveMemory's author ran it.
+- funes was developed with these questions, and the sessions are its own history.
+- This isn't the benchmark's own score, which counts the first 8 results of a ranking. GroveMemory answers with three lists by kind and not with one ranking, so we counted what a reply shows, the same way for every tool.
+- A longer reply finds more by itself.
+- It is one search, typed as the question. An agent can search again when it finds nothing.
+
+### Run it again
+
+It takes Python 3.12 and about two minutes, and it's free. `card` uses the GroveMemory installed on this computer, with better ordering on. Leave it out without one. To score another tool, write its replies to a file of the same form.
+
+```sh
+mkdir -p evals/results/recall && cd evals/results/recall
+for file in questions.jsonl traces.parquet; do
+  curl -fLO https://huggingface.co/datasets/huggingface/recall-eval/resolve/e47b98d5/funes-memory/$file
+done
+python3.12 -m venv env && env/bin/pip install pyarrow
+cd ../../..
+recall() { evals/results/recall/env/bin/python evals/recall/recall.py "$@"; }
+recall logs && node evals/recall/ask.ts fill
+node evals/recall/ask.ts plain && node evals/recall/ask.ts card
+recall score card plain
+```
+
+## Long chat histories: LongMemEval
 
 GroveMemory 1.1.0 on [LongMemEval-S](https://github.com/xiaowu0162/LongMemEval) ([paper](https://arxiv.org/abs/2410.10813)): 500 questions, each about its own history of some 50 chats and 115,000 tokens. It tests [the tools over past sessions](tools.md#past-sessions), without any decisions. Run on December 31, 2026.
 
