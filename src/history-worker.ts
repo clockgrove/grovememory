@@ -5,6 +5,7 @@ import { constants, setPriority } from "node:os";
 import { isOff } from "./connect.ts";
 import { HistoryFill, type Scan } from "./history-store.ts";
 import { privateWrites } from "./storage.ts";
+import { serveScores } from "./rerank-service.ts";
 
 /** Give the OS a separate process to schedule behind both saving and deciding. */
 export function collectHistory(scan: Scan, say: (line: string) => void) {
@@ -50,6 +51,7 @@ export async function watchHistory(
   let wake: (() => void) | undefined;
   signal.addEventListener("abort", () => wake?.(), { once: true });
   const fill = new HistoryFill({ ...scan, service: true });
+  const stopScoring = await serveScores().catch(() => undefined);
   // The system says which log was written to, so a new line is read as it lands. Where it
   // cannot watch, and for what a watch misses, every log is asked about as before.
   let named = new Set<string>();
@@ -92,4 +94,5 @@ export async function watchHistory(
   }
   unwatch();
   await fill.close();
+  await stopScoring?.();
 }
