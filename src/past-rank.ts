@@ -64,8 +64,9 @@ function sizes(db: DatabaseSync) {
   const totals = db.prepare("SELECT block FROM words_data WHERE id=1").get()!.block as Uint8Array;
   const read = counter(totals);
   return {
-    docs: read(1),
-    length: read(4),
+    // Before the first insert FTS5 stores an empty averages record.
+    docs: totals.length ? read(1) : 0,
+    length: totals.length ? read(4) : 0,
     packed: true,
     drop: "DROP VIEW temp.lengths",
   };

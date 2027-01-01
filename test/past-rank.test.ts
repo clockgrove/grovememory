@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { findAnswer } from "../src/past-exchange.ts";
 import { candidates } from "../src/past-find.ts";
 import { filters } from "../src/past.ts";
 import type { PastArgs } from "../src/past-tools.ts";
@@ -79,4 +80,11 @@ test("each limit finds both matches below hundreds of better scores", async (t) 
     );
     db.exec("DELETE FROM items WHERE n>700");
   }
+});
+
+test("an empty history with a hidden id has no entries", async (t) => {
+  const db = await rankHistory(t);
+  const ctx = { hidden: new Set(["cup1"]), marks: new Map<string, string[]>(), local: String };
+  const all = filters(db, {}, "UTC")!;
+  assert.match(findAnswer(db, { query: "glaze" }, all, all, ctx, String, []), /^No entries\.\n/);
 });
