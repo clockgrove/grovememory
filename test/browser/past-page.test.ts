@@ -263,22 +263,22 @@ test("the page puts newest replies first and dims only their context in both vie
     const section = page.locator("section").nth(i);
     assert.equal(await section.locator("h2").textContent(), label + " (newest first)");
     assert.deepEqual(await section.locator(".passage").allTextContents(), [latest, older]);
-    assert.ok(
-      tool.includes(
-        [
-          label + " (newest last)",
-          `#1 ${local(day(1))} claude-code "${title}" · person · typed`,
-          quoted(older),
-          `#3 ${local(day(3))} claude-code "${title}" · person · typed`,
-          `Answering ${local(day(2))}:`,
-          quoted(question),
-          "Typed:",
-          quoted(latest),
-        ].join("\n"),
-      ),
-      tool,
-    );
   }
+  assert.ok(
+    tool.includes(
+      [
+        "Newest typed in matching sessions",
+        `#3 ${local(day(3))} claude-code "${title}" · person · typed`,
+        quoted(latest),
+        `#1 ${local(day(1))} claude-code "${title}" · person · typed`,
+        quoted(older),
+        `Last reply #2 ${local(day(2))} claude-code "${title}" · agent · said`,
+        quoted(question),
+      ].join("\n"),
+    ),
+    tool,
+  );
+  assert.equal(tool.split(quoted(latest)).length, 2);
   const opened = context.waitForEvent("page");
   await page.locator(".hit").first().click();
   const session = await opened;

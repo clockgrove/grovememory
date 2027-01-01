@@ -238,7 +238,13 @@ test("past visibility 1 tool lookalikes are quoted line by line", async (t) => {
       assert.ok(text.split("\n").includes("> " + line), text);
       assert.ok(!text.split("\n").includes(line), text);
     }
-    if (name === "past_find") assert.match(text, /Next typed #\d+ .*\n> glaze/);
+    if (name === "past_find") {
+      assert.equal(text.split("> #42 person").length, 2);
+      assert.match(
+        await s.call(name, { query: "question", kind: "said" }),
+        /Next typed #\d+ .*\n> glaze/,
+      );
+    }
   }
 });
 

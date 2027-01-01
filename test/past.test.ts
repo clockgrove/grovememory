@@ -112,19 +112,19 @@ async function setup(t: TestContext, ...extra: object[]) {
   return { settings, record, env, roots, file, call };
 }
 
-test("past 1 independent lists and title matches", async (t) => {
+test("past 1 ranked exchanges and title matches", async (t) => {
   const { call } = await setup(t);
   const text = await call("past_find", { query: "blue" });
-  assert.match(text, /Person typed \(newest last\)\n#.*person.*\n/);
-  assert.match(text, /Agents said\n#.*"Porcelain wheel" · agent.*\n> blue/);
-  assert.match(text, /Agents ran\n#.*"Porcelain wheel" · agent.*\n> Bash\n> command\n> blue mix/);
+  assert.match(text, /^#.*person · typed\n> blue glaze/m);
+  assert.match(text, /Last reply #.*"Porcelain wheel" · agent · said\n> blue waiting/);
+  assert.match(text, /^#.*"Porcelain wheel" · agent · run\n> Bash\n> command\n> blue mix/m);
   assert.match(
     await call("past_find", { query: "glaze" }),
-    /Answering .*:\n> blue question\?\nTyped:\n> blue glaze/,
+    /> blue glaze\nLast reply #.*\n> blue waiting\nNext typed #.*\n> last piece/,
   );
   assert.match(
     await call("past_find", { query: "about PORCELAIN wheel please" }),
-    /Newest typed in matching sessions \(newest last\)[\s\S]*Answering .*:\n> blue waiting\nTyped:\n> last piece/,
+    /Newest typed in matching sessions\n#.*\n> last piece\n#.*\n> blue glaze\nLast reply #.*\n> blue waiting/,
   );
 });
 
