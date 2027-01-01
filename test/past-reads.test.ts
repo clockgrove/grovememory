@@ -115,7 +115,7 @@ test("scoped answers read ranked pages for broad limits and rare words", async (
     );
     return { text, reads };
   }
-  const broad = [
+  const broad: PastArgs[] = [
     { project: "tiles" },
     { session: "wheel" },
     { harness: "codex" },
