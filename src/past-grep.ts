@@ -6,6 +6,14 @@ export interface Filter {
   where: string;
   values: (string | number)[];
   timed: boolean;
+  // One covering index range, without residual predicates, for ranked search.
+  range?:
+    | { index: "byTime"; from: string; to: string; before: number }
+    | {
+        index: "bySession" | "byProject";
+        where: string;
+        values: (string | number)[];
+      };
 }
 interface Job extends Filter {
   file: string;
