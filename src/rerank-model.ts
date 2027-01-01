@@ -52,7 +52,7 @@ export async function trial(
 async function install(provider: Provider) {
   await mkdir(modelsDir, { recursive: true, mode: 0o700 });
   if (provider === "cuda") {
-    await installCuda({ modelsDir, onProgress: console.log });
+    await installCuda({ modelsDir, media: false, onProgress: console.log });
     const result = await probeCuda(modelsDir);
     if (!result.available) throw new Error(result.reason);
   }

@@ -33,6 +33,6 @@ test("rerank on checks the card and needs consent before the Linux install", asy
   h.env.NODE_OPTIONS = fakeCard("cuda");
   assert.match(h.cli(["rerank", "on"], 1), /Use --yes/);
   const out = h.cli(["rerank", "on", "--yes"]);
-  assert.match(out, /300 MB.*717 MB.*install CUDA.*install model.*on \(cuda, 100 candidates\)/s);
+  assert.match(out, /300 MB.*713 MB.*install CUDA.*install model.*on \(cuda, 100 candidates\)/s);
   assert.match(h.cli(["status"]), /on \(cuda, 100 candidates\)/);
 });

@@ -60,7 +60,7 @@ export async function offer(ask?: Ask, setup = false) {
   ) {
     const size =
       provider === "cuda"
-        ? "300 MB for the model and 717 MB for NVIDIA files"
+        ? "300 MB for the model and 713 MB for NVIDIA files"
         : "600 MB for the model";
     console.log(
       "Better local ordering for past_find downloads " +
