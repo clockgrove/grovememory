@@ -81,7 +81,7 @@ def context(kind):
         """The authors' notes-file agent on the gateway. A model that thinks gets 8,000 tokens a call in place of 2,000."""
         def __init__(s): s.chat = s; s.completions = s
         def create(s, **k):
-            check(); k["max_tokens"] = 8000; r = C.chat.completions.create(**k); spend("context md", cost(k["model"], r.usage)); return r
+            check(); k["max_tokens"] = 8000; r = C.chat.completions.create(**k); spend(f"context {kind}", cost(k["model"], r.usage)); return r
     def make():
         os.environ.update(OPENAI_API_KEY=KEY, OPENAI_BASE_URL=URL)
         if kind == "dense":

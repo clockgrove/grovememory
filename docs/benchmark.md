@@ -37,7 +37,7 @@ GroveMemory leads the lines picked from a notes file, the comparison chosen befo
 | --- | --- | --- |
 | GroveMemory | 5,300 | $0.14, without screening for names |
 | Full conversation | 33,300 | none |
-| Notes file, whole | 630 | $0.34 |
+| Notes file, whole | 630 | $0.34, in its second writing |
 | Notes file, picked lines | 41 | $0.25, with a call for each question |
 | Search by meaning | 5,800 | under $0.01 |
 
@@ -61,7 +61,7 @@ This is not like for like. The paper covers all 100 conversations. Its memory sy
 ### Limits
 
 - The version measured is the one of December 29, 2026, just before 1.0.0. What changed since is how a search collects its results, for speed: some searches give a few other messages. MEME wasn't run again for later versions.
-- Each memory was written once. How much a second writing would move the score is not known.
+- GroveMemory's memory was written once, and how much a second writing would move its score is not known. The notes file was written twice, so a part of the 0.03 between its two rows may come from that.
 - MEME's conversations are invented and in English, about personal life and software work.
 
 ### Run it again
@@ -130,7 +130,7 @@ Months of work don't fit into a model's context. Here 715 sessions of another de
 | GroveMemory, without one | 139 | 81 | 150 | 196 | 0.1 s |
 | | 854 | 70 | 147 | 187 | 0.3 s |
 
-- **The answer mostly still comes up.** With seven times the text, the first 8 results lose 12 answers with a graphics card, 9 without one and 7 in funes. With a card that is 5.0 points, with an interval of 1.7 to 8.3.
+- **Each tool loses some answers, GroveMemory with a card the most.** With nearly eight times the text, its first 8 results lose 12 of them, or 5.0 points (1.7 to 8.3). Without a card they lose 9, and funes loses 7.
 - **With a card, GroveMemory and funes are still level:** funes is ahead by 0.4 points in the first 8 (-4.2 to 5.0), and GroveMemory by 3.3 in the first result (-2.5 to 9.6).
 - **GroveMemory read all 854 sessions in 36 seconds** without a model. funes, which also prepares a search by meaning, took about 15 minutes for the added 715 with the card.
 - The added sessions are about other projects, so they get in the way less than ten months of one project would. This set was used while 1.2.0 was built, but the questions asked here weren't.
@@ -281,7 +281,7 @@ It doesn't show which memory is better. The models and judges differ, and a few 
 | GroveMemory | 98.0% (95.0 to 100) | 93.0% (88.0 to 97.0) | 19,100 |
 | By meaning, with a reranker | 90.0% (84.0 to 95.0) | 90.0% (84.0 to 95.0) | 17,900 |
 
-GroveMemory is level with the whole history and reads a ninth of the text. But each of these histories fits into the model's context, and months of work with coding agents don't. [A larger history](#a-larger-history) tests that. Honcho reports [92.0%](https://blog.plasticlabs.ai/research/Benchmarking-Honcho) for Gemini 3 Pro with the whole history.
+By the benchmark's judge, GroveMemory is level with the whole history. By the paper's judge, the whole history is 3.0 points ahead (0.0 to 7.0). GroveMemory reads a ninth of the text. But each of these histories fits into the model's context, and months of work with coding agents don't. [A larger history](#a-larger-history) tests that. Honcho reports [92.0%](https://blog.plasticlabs.ai/research/Benchmarking-Honcho) for Gemini 3 Pro with the whole history.
 
 ### How it was run
 

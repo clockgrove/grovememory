@@ -118,7 +118,7 @@ We ran these tests ourselves. [The benchmark page](docs/benchmark.md) says how, 
 | A notes file, from which an agent picks lines | 0.50 |
 | Search by meaning | 0.45 |
 
-GroveMemory showed the model a sixth of the full conversation's text. The whole notes file was smaller still, about an eighth of that. It isn't first in every task: the full conversation is better at combining facts, and the notes file is as good at what you took back.
+GroveMemory showed the model a sixth of the full conversation's text. The whole notes file was much smaller: about 630 tokens a question, against GroveMemory's 5,300. It isn't first in every task: the full conversation is better at combining facts, and the notes file is as good at what you took back.
 
 ### Finding past sessions
 
@@ -138,9 +138,9 @@ With a graphics card, GroveMemory is level with funes, which ranks with the same
 
 **Months of history.** With 715 sessions of another developer added, the history covers ten months and about 100 million tokens, far more than a model can read at once. The answer was then in the first 8 results 195 times with a graphics card and 187 without, and 196 times with funes.
 
-**Is `grep` enough to find something?** Yes, with a strong model. Claude Sonnet 5.6, free to search as often as it liked, found 116 of 120 answers in those ten months with a plain shell over the logs, and 113 with GroveMemory. With the work split between Claude Code and Codex it was 115 and 113. GroveMemory took about 40% less text and a third of the time, but not more answers. What `grep` can't do is search logs that are gone, and Claude Code [deletes its own after 30 days](https://code.claude.com/docs/en/settings-reference#cleanupperioddays) unless you change that. It also helps only an agent that thinks of looking. GroveMemory tells it what you decided.
+**Is `grep` enough to find something?** Yes, with a strong model. Claude Sonnet 5.6, free to search as often as it liked, found 116 of 120 answers in those ten months with a plain shell over the logs, and 113 with GroveMemory. With the work split between Claude Code and Codex it was 115 and 113. GroveMemory took about 40% less text, but found no more answers. What `grep` can't do is search logs that are gone, and Claude Code [deletes its own after 30 days](https://code.claude.com/docs/en/settings-reference#cleanupperioddays) unless you change that. And `grep` helps only an agent that thinks of looking. GroveMemory tells it what you decided.
 
-**Long chats.** On [LongMemEval](https://github.com/xiaowu0162/LongMemEval), 500 questions about long chat histories, Claude Sonnet 5.6 got 96.4% right with GroveMemory's search. That says more about Sonnet: on 100 of the questions it did as well with the whole history and no memory at all. The much smaller GPT-4.1 mini got 85.3%, where a plain search by meaning has published scores of 87.5% and 89.9% with the same model and judge.
+**Long chats.** On [LongMemEval](https://github.com/xiaowu0162/LongMemEval), 500 questions about long chat histories, Claude Sonnet 5.6 got 96.4% right with GroveMemory's search. That says more about Sonnet: on 100 of the questions it did as well or better with the whole history and no memory at all. The much smaller GPT-4.1 mini got 85.3%, where a plain search by meaning has published scores of 87.5% and 89.9% with the same model and judge.
 
 ## What to know first
 

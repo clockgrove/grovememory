@@ -146,7 +146,6 @@ const WITH_PASSAGES = `You are the user's personal assistant. Passages from your
 const LOOK_UP =
   "They are not shown here. Look them up with your tools first, as often as you need.";
 
-/** Without `steps`, the paper's prompt loses the form in which the model writes out its reasoning. */
 /** Every session by date, laid out as in the benchmark's own prompt for the whole history. */
 function wholeHistory({ haystack_sessions, haystack_dates }: Case) {
   const sessions = haystack_sessions
@@ -158,6 +157,8 @@ function wholeHistory({ haystack_sessions, haystack_dates }: Case) {
     });
   return `\n\n${sessions.join("\n")}\n`;
 }
+
+/** Without `steps`, the paper's prompt loses the form in which the model writes out its reasoning. */
 function ask({ question, question_date }: Case, { steps, memories = LOOK_UP } = { steps: false }) {
   let prompt = text("answer.txt");
   if (!steps) {
@@ -447,4 +448,6 @@ else if (step === "answer") await answer(run);
 else if (step === "judge") await judge(run);
 else if (step === "score") score(run, other);
 else
-  console.log("run.ts fill | answer <mini|sonnet|plain> | judge <run> | score <run> [other run]");
+  console.log(
+    "run.ts fill | answer <mini|sonnet|plain|whole> | judge <run> | score <run> [other run]",
+  );
