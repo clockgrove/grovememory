@@ -62,7 +62,14 @@ export function scoringWorker(options?: WorkerOptions) {
     async load() {
       if (!worker || worker.stopped) worker = start(options);
       const { send } = worker;
-      await send("load");
+      try {
+        await send("load");
+      } catch (error) {
+        // GroveIndex also caches a failed CUDA probe for the life of the worker.
+        await worker.stop();
+        worker = undefined;
+        throw error;
+      }
       return {
         score: (query: string, texts: string[]) => send({ query, texts }),
         async dispose() {

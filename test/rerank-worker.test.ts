@@ -69,6 +69,7 @@ test("CPU fallback at load is disposed without scoring and the next search retri
   assert.deepEqual(counts(), { loads: 1, scores: 0, disposals: 1 });
   assert.deepEqual(await score("ash"), [0, 1]);
   assert.deepEqual(counts(), { loads: 2, scores: 1, disposals: 1 });
+  assert.equal(state[5], 2);
 });
 
 test("idle release frees the model and reloads in the same worker", async (t) => {

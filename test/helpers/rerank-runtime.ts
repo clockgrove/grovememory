@@ -22,8 +22,11 @@ export function installCuda() {}
 export function probeCuda() {}
 export function setupModel() {}
 
+// GroveIndex caches the device probe, including an unavailable result, per worker.
+let provider: string | undefined;
 export async function loadReranker() {
   const attempt = Atomics.add(state, 0, 1);
+  provider ??= attempt === 0 && state[4] ? "cpu" : "coreml";
   Atomics.notify(state, 0);
   if (Atomics.wait(state, 1, 0, 5000) === "timed-out") throw new Error("Load never released");
   return Object.assign(
@@ -32,7 +35,7 @@ export async function loadReranker() {
       return texts.map((text) => Number(text === query));
     },
     {
-      provider: attempt === 0 && state[4] ? "cpu" : "coreml",
+      provider,
       async dispose() {
         Atomics.add(state, 3, 1);
       },
