@@ -1,6 +1,6 @@
 {
   "name": "@clockgrove/grovememory",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "publishConfig": {
     "access": "public"
   },
@@ -52,7 +52,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
-    "@clockgrove/groveindex": "1.7.1",
+    "@clockgrove/groveindex": "1.8.1",
     "@cloudflare/workers-types": "5.20261223.1",
     "@types/node": "24.19.5",
     "cloudflare": "7.5.0",

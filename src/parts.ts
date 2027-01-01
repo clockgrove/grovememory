@@ -12,7 +12,7 @@ const dist = join(import.meta.dirname, "..");
 const project = (part: Part) => join(dist, "parts", part);
 export const release = (part: Part) => join(parts, part, VERSION);
 const description = {
-  decisions: "GroveIndex and its dependencies for decisions (about 1 GB on disk)",
+  decisions: "GroveIndex and its dependencies (about 1 GB on disk)",
   deploy: "Wrangler, Cloudflare, GroveIndex and their dependencies (about 1.3 GB on disk)",
 };
 

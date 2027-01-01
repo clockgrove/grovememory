@@ -87,7 +87,7 @@ test("install the packed command and run the memory without a checkout", async (
   const enable = execFileSync(bin, ["rerank", "on", "--yes"], { cwd, env: gpu, encoding: "utf8" });
   assert.match(
     enable,
-    /300 MB.*717 MB.*GroveIndex.*350 MB.*install CUDA.*install model.*on \(cuda/s,
+    /300 MB.*713 MB.*GroveIndex.*350 MB.*install CUDA.*install model.*on \(cuda/s,
   );
   assert.match(execFileSync(bin, ["status"], { cwd, env: gpu, encoding: "utf8" }), /on \(cuda/);
   assert.ok(!(await readdir(join(gpuHome, ".grovememory"))).includes("index"));

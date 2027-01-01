@@ -17,7 +17,7 @@ compatibility: Node.js 26 or later, on macOS or Linux
 | List connected sessions | `grovememory connect` |
 | Remove, and keep the memory | `grovememory uninstall` |
 
-For frequent searches through long histories, setup offers better `past_find` ordering on a graphics card. The default is yes even without a terminal. Linux downloads NVIDIA files (717 MB) and a model (300 MB), Apple silicon a model (600 MB). Allow another 350 MB for GroveIndex if missing. Scoring stays on this computer. Use `--no-rerank` for offline setup, `grovememory rerank on` to enable later or `grovememory rerank off --remove` to disable and remove the files.
+For frequent searches through long histories, setup offers better `past_find` ordering on a graphics card. The default is yes even without a terminal. Linux downloads NVIDIA files (713 MB) and a model (300 MB), Apple silicon a model (600 MB). Allow another 350 MB for GroveIndex if missing. Scoring stays on this computer. Use `--no-rerank` for offline setup, `grovememory rerank on` to enable later or `grovememory rerank off --remove` to disable and remove the files.
 
 Read [reference.md](reference.md) for the steps before you install, update or remove.
 

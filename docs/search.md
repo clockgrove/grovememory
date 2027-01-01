@@ -12,7 +12,7 @@ If you often search long histories by meaning, a graphics card can help put the 
 
 Setup offers this in either mode on Apple silicon or a Linux x64 computer (including WSL) with a working NVIDIA driver and card. It defaults to yes, including without a terminal. Use `grovememory setup --search-only --no-rerank` to install offline. To enable it later run `grovememory rerank on` (add `--yes` without a terminal). No account or key is needed.
 
-- Linux downloads 717 MB of NVIDIA libraries and the 300 MB model. Allow about 1.2 GB of card memory.
+- Linux downloads 713 MB of NVIDIA libraries and the 300 MB model. Allow about 1.2 GB of card memory.
 - A Mac downloads the 600 MB model.
 - If needed, setup also gets GroveIndex and its dependencies from npm (allow about 350 MB to download, 1 GB on disk). It uses the same session history.
 
