@@ -71,7 +71,7 @@ export function candidates(
   // outside the requested window. Highlighting still uses the original index.
   const ranked =
     match && ctx.hidden.size
-      ? visibleRanks(db, ctx.hidden, distinct, { where, values })
+      ? visibleRanks(db, ctx.hidden, distinct, { where, values }, args)
       : undefined;
   for (const [kind, label, condition, count, size] of [
     ["typed", "Person typed", "kind='typed'", 7, 1500],

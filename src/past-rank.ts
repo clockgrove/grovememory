@@ -1,6 +1,8 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { Filter } from "./past-grep.ts";
 
+import type { PastArgs } from "./past-tools.ts";
+
 // FTS5 stores column token counts as SQLite varints. The averages record
 // (words_data row 1) prefixes the same counts with the number of documents.
 function counter(bytes: Uint8Array) {
@@ -79,6 +81,7 @@ export function visibleRanks(
   hidden: Set<string>,
   terms: string[],
   { where, values }: Pick<Filter, "where" | "values">,
+  args: PastArgs,
 ) {
   db.exec("CREATE VIRTUAL TABLE temp.postings USING fts5vocab(main,words,instance)");
   const stats = sizes(db);
@@ -153,13 +156,30 @@ export function visibleRanks(
   db.exec(
     stats.drop + "; DROP TABLE temp.postings; DROP TABLE temp.stems; DROP TABLE temp.searchTerms",
   );
-  return rankedGroups(db, { where, values }, stats.docs, ids, slots, scores);
+  return rankedGroups(db, { where, values }, stats.docs, ids, slots, scores, args);
 }
 
 type Row = Record<string, SQLOutputValue>;
 
-// All three iterators advance one score order. A selective filter or an
-// exhausted kind may need to keep going all the way to the last page.
+// The partial indexes partition typed and run ids without loading items.
+// All other entries are said or message. Use one byte per matching slot.
+function partition(db: DatabaseSync, slots: Map<number, number>) {
+  const kinds = new Uint8Array(slots.size);
+  function mark(query: string, kind: number) {
+    const row = db
+      .prepare("SELECT json_group_array(n) AS ids FROM items INDEXED BY " + query)
+      .get()!;
+    for (const id of JSON.parse(String(row.ids)) as number[]) {
+      const slot = slots.get(id);
+      if (slot !== undefined) kinds[slot] = kind;
+    }
+  }
+  mark("typed WHERE kind='typed'", 1);
+  mark("unfinished WHERE kind='run' AND durationMs IS NULL", 2);
+  mark("byEnd WHERE kind='run' AND durationMs IS NOT NULL", 2);
+  return kinds;
+}
+
 function rankedGroups(
   db: DatabaseSync,
   { where, values }: Pick<Filter, "where" | "values">,
@@ -167,20 +187,18 @@ function rankedGroups(
   ids: number[],
   slots: Map<number, number>,
   scores: number[],
+  args: PastArgs,
 ) {
   const source = where === "1" ? "items" : "entries";
   const key = where === "1" ? "n" : "rowid";
   const rows = db.prepare(`SELECT e.${key} AS rowid,at,kind
     FROM json_each(?) j CROSS JOIN ${source} e ON e.${key}=j.value
     WHERE ${where} AND (kind!='run' OR completion IS NOT 'omit')`);
-  const order = new Uint32Array(ids.length);
-  for (let i = 0; i < order.length; i++) order[i] = i;
-  order.sort((a, b) => scores[a]! - scores[b]!);
   const score = (id: number) => scores[slots.get(id)!]!;
   const width = 64;
   // For a tie covering a substantial part of history, seek through the
   // covering time index instead of fetching the entire tie to sort it.
-  function* newest(value: number, remaining: number) {
+  function* newest(value: number, remaining: number, kind: number) {
     const seek = db.prepare(`SELECT n,at FROM items INDEXED BY byTime
       WHERE (at,n)<(?,?) ORDER BY at DESC,n DESC LIMIT ?`);
     let at: SQLOutputValue = "~",
@@ -193,7 +211,7 @@ function rankedGroups(
         at = row.at!;
         n = row.n!;
         const slot = slots.get(Number(n));
-        if (slot !== undefined && scores[slot] === value) {
+        if (slot !== undefined && kinds[slot] === kind && scores[slot] === value) {
           batch.push(Number(n));
           remaining--;
         }
@@ -201,7 +219,7 @@ function rankedGroups(
       if (batch.length) yield batch;
     }
   }
-  function* batches() {
+  function* batches(order: Uint32Array, kind: number) {
     let start = 0;
     while (start < order.length) {
       const batch: number[] = [];
@@ -212,7 +230,7 @@ function rankedGroups(
         const count = end - start;
         if (count > width * 2 && count > docs / 32) {
           if (batch.length) break;
-          yield* newest(value, count);
+          yield* newest(value, count, kind);
           start = end;
           break;
         }
@@ -221,7 +239,7 @@ function rankedGroups(
       if (batch.length) yield batch;
     }
   }
-  const pages = batches();
+
   function page(batch: number[]) {
     return rows
       .all(JSON.stringify(batch), ...values)
@@ -236,24 +254,56 @@ function rankedGroups(
       );
   }
   const hits = new Map<string, Iterable<Row>>();
-  const queues = new Map<string, Row[]>();
-  function* group(queue: Row[]) {
-    for (;;) {
-      yield* queue;
-      queue.length = 0;
-      const next = pages.next();
-      if (next.done) return;
-      for (const row of page(next.value)) {
-        queues
-          .get(row.kind === "message" ? "said" : String(row.kind))
-          ?.push({ rowid: row.rowid!, at: row.at! });
-      }
+  // Selective limits can use bySession, byProject or byTime in one pass.
+  // Keep scoring over the entire visible corpus. Bound the probe for broad
+  // windows so an ordinary first page never requires the full history.
+  let candidates = ids;
+  if (
+    ids.length > width &&
+    (args.session !== undefined ||
+      args.project !== undefined ||
+      args.harness ||
+      args.from ||
+      args.to)
+  ) {
+    const limit = Math.min(ids.length, 8192);
+    const eligible = db
+      .prepare(`SELECT json_group_array(rowid) AS ids FROM
+      (SELECT rowid FROM entries WHERE ${where} LIMIT ?)`)
+      .get(...values, limit)!;
+    const scope = JSON.parse(String(eligible.ids)) as number[];
+    if (scope.length < limit) candidates = scope.filter((id) => slots.has(id));
+  }
+  if (candidates.length <= width) {
+    const matches = page(candidates);
+    for (const kind of ["said", "typed", "run"]) {
+      hits.set(
+        kind,
+        matches.filter((row) => (row.kind === "message" ? "said" : row.kind) === kind),
+      );
+    }
+    return hits;
+  }
+  const kinds = partition(db, slots);
+  if (candidates !== ids) {
+    const original = kinds.slice();
+    kinds.fill(255);
+    for (const id of candidates) {
+      const slot = slots.get(id)!;
+      kinds[slot] = original[slot]!;
     }
   }
-  for (const kind of ["typed", "said", "run"]) {
-    const queue: Row[] = [];
-    queues.set(kind, queue);
-    hits.set(kind, group(queue));
+  function* group(kind: number) {
+    const buffer = new Uint32Array(candidates.length);
+    let size = 0;
+    for (const id of candidates) {
+      const slot = slots.get(id)!;
+      if (kinds[slot] === kind) buffer[size++] = slot;
+    }
+    const order = buffer.subarray(0, size);
+    order.sort((a, b) => scores[a]! - scores[b]!);
+    for (const batch of batches(order, kind)) yield* page(batch);
   }
+  for (const [index, kind] of ["said", "typed", "run"].entries()) hits.set(kind, group(index));
   return hits;
 }
