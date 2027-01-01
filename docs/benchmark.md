@@ -168,9 +168,28 @@ With Sonnet, GroveMemory leads the search by meaning by 7.0 points (4.2 to 10.0)
 
 ### Beside what others publish
 
-[A paper](https://arxiv.org/abs/2610.30755) measured several systems with GPT-4.1 mini and the judge we call the paper's. Search by meaning with a reranker has 87.5% there with small models for the search and 89.9% with large ones, so GroveMemory's 85.3% is level with the first and below the second.
+**GroveMemory's 96.6% is the highest score in this table.** The other scores are the best that each project publishes. We ran none of them.
 
-With stronger models, other systems publish 90% to 96%: [Agent Zero Memory](https://arxiv.org/abs/2608.29606) 95.6%, [Chronos](https://arxiv.org/abs/2603.16862) 95.6%, [Mastra](https://mastra.ai/research/observational-memory) 94.9%, [Hindsight](https://vectorize.io/articles/longmemeval-explained) 94.6%, [Supermemory](https://supermemory.ai/research/runs/longmemeval/) 94.0%, [Mem0](https://github.com/mem0ai/memory-benchmarks) 93.4% and [Zep](https://www.getzep.com/research/memory-benchmarks/) 90.2%. Each used an answering model of its own choice and we ran none of them, so a difference of a few points doesn't tell which memory is better.
+| System | Score | Answered by |
+| --- | --- | --- |
+| **GroveMemory** | **96.6%** | Claude Sonnet 5.6 |
+| [Agent Zero Memory](https://arxiv.org/abs/2608.29606) | 95.6% | GPT-5.5 |
+| [Chronos](https://arxiv.org/abs/2603.16862) | 95.6% | Claude Opus 4.6 |
+| [Mastra](https://mastra.ai/research/observational-memory) | 94.9% | GPT-5 mini |
+| [Mem0](https://github.com/mem0ai/memory-benchmarks) | 94.8% | GPT-5 |
+| [Hindsight](https://vectorize.io/articles/longmemeval-explained) | 94.6% | a Gemini model |
+| [Supermemory](https://supermemory.ai/research/runs/longmemeval/) | 94.0% | Claude Sonnet 5.5 |
+| [Zep](https://www.getzep.com/research/memory-benchmarks/) | 90.2% | GPT-5.4 |
+
+It doesn't show which memory is better. The answering models differ, some projects used another judge, and a few points are within the margin of error. Supermemory's run is the closest to ours, with the Sonnet before ours and the same judge. Its model got 5,000 tokens from one search, and ours read 18,900 over several.
+
+With the same answering model and judge, GroveMemory isn't ahead. [One paper](https://arxiv.org/abs/2610.30755) has scores for GPT-4.1 mini, a small model, with the judge we call the paper's:
+
+| Search, answered by GPT-4.1 mini | Score |
+| --- | --- |
+| By meaning, with large models for the search | 89.9% |
+| By meaning, with small models for the search | 87.5% |
+| GroveMemory | 85.3% (82.1 to 88.3) |
 
 ### How it was run
 
