@@ -1,6 +1,6 @@
 # Measuring
 
-How right the memory is, part by part. What measures is in `evals/`, and nothing that runs imports it. Nearly all of it asks real models, so it costs money. The public benchmark has [its own page](benchmark.md).
+How right the memory is, part by part. What measures is in `evals/`, and nothing that runs imports it. Nearly all of it asks real models, so it costs money. The public benchmarks have [their own page](benchmark.md).
 
 ## Claude Code skills
 

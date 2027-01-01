@@ -104,6 +104,8 @@ An agent can add a note, but it can't change a decision. What you allow in one s
 
 ## How well it remembers
 
+### Knowing what holds now
+
 [MEME](https://github.com/seokwonjung-jay/MEME-public) is a public benchmark of what an AI remembers when facts change. We ran it on 80 conversations that played no part in building GroveMemory, and the same model answered for every system:
 
 | What the model gets | Score, of 1.00 |
@@ -113,7 +115,26 @@ An agent can add a note, but it can't change a decision. What you allow in one s
 | A notes file that an agent keeps | 0.50 |
 | Search by meaning | 0.45 |
 
-GroveMemory used a sixth of the full conversation's text. It isn't first in every task: the full conversation is better at combining facts. [Every task and how it was run](docs/benchmark.md)
+GroveMemory used a sixth of the full conversation's text. It isn't first in every task: the full conversation is better at combining facts.
+
+### Finding past sessions
+
+[recall-eval](https://huggingface.co/datasets/huggingface/recall-eval) asks 240 questions about real sessions with coding agents. Each tool got each question once, as a single search on the same computer:
+
+| Tool | Answers found |
+| --- | --- |
+| **GroveMemory**, with a graphics card | **88%** |
+| **GroveMemory** | **86%** |
+| [funes](https://github.com/huggingface/funes) | 85% |
+| [agentsview](https://github.com/kenn-io/agentsview) | 74% |
+| [cass](https://github.com/Dicklesworthstone/coding_agent_session_search) | 55% |
+| [memex](https://github.com/nicosuave/memex) | 45% |
+
+GroveMemory and funes are level: the difference is within the margin of error. The leads over the other three are clear.
+
+An agent can search more than once, and then answers from what it finds. On [LongMemEval](https://github.com/xiaowu0162/LongMemEval), 500 questions about long chat histories, Claude Sonnet 5.6 answered 96.6% right that way with GroveMemory, and 89.6% with one search by meaning.
+
+[Every result, how it was run and its limits](docs/benchmark.md)
 
 ## What to know first
 
