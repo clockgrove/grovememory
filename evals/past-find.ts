@@ -25,7 +25,7 @@ db.exec(`INSERT INTO sessions(n,harness,key) VALUES(1,'codex','kiln');
 INSERT INTO projects(n,key) VALUES(1,'tiles');
 WITH RECURSIVE series(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM series WHERE i<300000)
 INSERT INTO items(id,at,s,p,helper,kind,body,automated,log)
-SELECT 'tile'||i,strftime('%FT%fZ',1900000000+i,'unixepoch'),1,1,'',
+SELECT 'tile'||i,strftime('%FT%H:%M:%fZ',1900000000+i,'unixepoch'),1,1,'',
 CASE i%5 WHEN 0 THEN 'typed' WHEN 1 THEN 'run' ELSE 'said' END,
 'glaze '||i||CASE WHEN i%3!=0 THEN ' clay' ELSE '' END||
 CASE WHEN i%7<4 THEN ' kiln' ELSE '' END||

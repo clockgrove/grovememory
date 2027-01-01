@@ -47,7 +47,12 @@ function sizes(db: DatabaseSync) {
     const totals = db
       .prepare("SELECT (SELECT count(*) FROM items) AS docs,total(size) AS n FROM lengths")
       .get()!;
-    return { docs: Number(totals.docs), length: Number(totals.n), drop: "DROP TABLE temp.lengths" };
+    return {
+      docs: Number(totals.docs),
+      length: Number(totals.n),
+      packed: false,
+      drop: "DROP TABLE temp.lengths",
+    };
   }
   db.function("tokenCount", (sz) => counts(sz as Uint8Array));
   db.exec("CREATE TEMP VIEW lengths AS SELECT id, tokenCount(sz) AS size FROM words_docsize");
@@ -59,7 +64,12 @@ function sizes(db: DatabaseSync) {
     offset++;
     if (byte < 128) break;
   }
-  return { docs, length: counts(totals.subarray(offset)), drop: "DROP VIEW temp.lengths" };
+  return {
+    docs,
+    length: counts(totals.subarray(offset)),
+    packed: true,
+    drop: "DROP VIEW temp.lengths",
+  };
 }
 
 /** FTS5's default BM25 over only visible documents. Normally visit postings for
@@ -97,7 +107,7 @@ export function visibleRanks(
   // window out of document frequency, just as FTS5 does for filtered queries.
   // Transfer whole numeric columns, not a JSON tuple per hit. In the
   // standard layout every size record contains exactly four varints.
-  const packed = stats.drop === "DROP VIEW temp.lengths";
+  const { packed } = stats;
   const occurrences = (matches: string) =>
     db.prepare(`SELECT json_group_array(doc) AS ids, json_group_array(freq) AS frequencies,
     ${packed ? "CAST(group_concat(sz,'') AS BLOB)" : "json_group_array(size)"} AS sizes
@@ -119,7 +129,7 @@ export function visibleRanks(
     const matches = n === 1 ? single.get(term!) : phrase.get(doc!, n!);
     const documents = JSON.parse(String(matches!.ids)) as number[];
     const frequencies = JSON.parse(String(matches!.frequencies)) as number[];
-    const sizes = packed
+    const lengths = packed
       ? (matches!.sizes as Uint8Array)
       : (JSON.parse(String(matches!.sizes)) as number[]);
     let matching = 0;
@@ -133,13 +143,14 @@ export function visibleRanks(
         for (let column = 0; column < 4; column++) {
           let value = 0;
           for (;;) {
-            const byte = sizes[offset++]!;
+            const byte = lengths[offset++];
+            if (byte === undefined) throw new Error("Incomplete FTS5 document size");
             value = value * 128 + (byte & 127);
             if (byte < 128) break;
           }
           size += value;
         }
-      } else size = sizes[i]!;
+      } else size = lengths[i]!;
       const id = documents[i]!;
       if (omitted.has(id)) continue;
       let slot = slots.get(id);
@@ -164,13 +175,52 @@ export function visibleRanks(
     WHERE ${where} AND (kind!='run' OR completion IS NOT 'omit')`);
   const order = Uint32Array.from(ids.keys()).sort((a, b) => scores[a]! - scores[b]!);
   const score = (id: number) => scores[slots.get(id)!]!;
-  let start = 0;
-  function page() {
-    let end = Math.min(start + 64, order.length);
-    // Finish a tie before yielding any of its members.
-    while (end < order.length && scores[order[end]!] === scores[order[end - 1]!]) end++;
-    const batch = [];
-    while (start < end) batch.push(ids[order[start++]!]!);
+  const width = 64;
+  // For a tie covering a substantial part of history, seek through the
+  // covering time index instead of fetching the entire tie to sort it.
+  function* newest(value: number, remaining: number) {
+    const seek = db.prepare(`SELECT n,at FROM items INDEXED BY byTime
+      WHERE (at,n)<(?,?) ORDER BY at DESC,n DESC LIMIT ?`);
+    let at: SQLOutputValue = "~",
+      n: SQLOutputValue = 0;
+    while (remaining) {
+      const block = seek.all(at, n, width);
+      if (!block.length) break;
+      const batch: number[] = [];
+      for (const row of block) {
+        at = row.at!;
+        n = row.n!;
+        const slot = slots.get(Number(n));
+        if (slot !== undefined && scores[slot] === value) {
+          batch.push(Number(n));
+          remaining--;
+        }
+      }
+      if (batch.length) yield batch;
+    }
+  }
+  function* batches() {
+    let start = 0;
+    while (start < order.length) {
+      const batch: number[] = [];
+      while (start < order.length && batch.length < width) {
+        const value = scores[order[start]!]!;
+        let end = start + 1;
+        while (end < order.length && scores[order[end]!] === value) end++;
+        const count = end - start;
+        if (count > width * 2 && count > stats.docs / 32) {
+          if (batch.length) break;
+          yield* newest(value, count);
+          start = end;
+          break;
+        }
+        while (start < end) batch.push(ids[order[start++]!]!);
+      }
+      if (batch.length) yield batch;
+    }
+  }
+  const pages = batches();
+  function page(batch: number[]) {
     return rows
       .all(JSON.stringify(batch), ...values)
       .sort(
@@ -189,8 +239,9 @@ export function visibleRanks(
     for (;;) {
       yield* queue;
       queue.length = 0;
-      if (start === order.length) return;
-      for (const row of page()) {
+      const next = pages.next();
+      if (next.done) return;
+      for (const row of page(next.value)) {
         queues
           .get(row.kind === "message" ? "said" : String(row.kind))
           ?.push({ rowid: row.rowid!, at: row.at! });
