@@ -5,6 +5,7 @@ import type { Duplex } from "node:stream";
 import { dirname } from "node:path";
 import { loadingDeadline, maxRequest, scoringDeadline } from "./rerank-client.ts";
 import { recordTiming, rerankPool, socketPath } from "./rerank-config.ts";
+import { loadInWorker } from "./rerank-worker.ts";
 
 interface Model {
   score(query: string, texts: string[]): Promise<number[]>;
@@ -12,7 +13,7 @@ interface Model {
 }
 
 export function scoringService(
-  load: () => Promise<Model> = async () => (await import("./rerank.ts")).loadModel(),
+  load: () => Promise<Model> = loadInWorker,
   enabled: () => boolean = () => !!rerankPool(),
   timing = recordTiming,
 ) {

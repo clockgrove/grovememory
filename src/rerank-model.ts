@@ -12,6 +12,10 @@ type Provider = "coreml" | "cuda";
 
 export async function loadModel(provider: Provider) {
   const model = await loadReranker(modelsDir, GTE_RERANKER_MANIFEST, { maxTextTokens: 256 });
+  if (model.provider !== provider) {
+    await model.dispose();
+    throw new Error("The graphics card is unavailable.");
+  }
   return {
     async score(query: string, texts: string[]) {
       const scores = await model(query, texts);
