@@ -7,8 +7,8 @@ import { fakeCard } from "./helpers/rerank.ts";
 test("time warm full windows and take the largest pool within one second", async () => {
   for (const [perText, pool] of [
     [5, 100],
-    [10, 60],
-    [20, 30],
+    [8, 60],
+    [13, 30],
     [25, undefined],
   ] as const) {
     let clock = 0;
@@ -23,7 +23,7 @@ test("time warm full windows and take the largest pool within one second", async
       () => clock,
     );
     assert.equal(result, pool);
-    assert.deepEqual(calls, [10, 138, 75, 45].slice(0, pool === 100 ? 2 : pool === 60 ? 3 : 4));
+    assert.deepEqual(calls, [10, 200, 120, 60].slice(0, pool === 100 ? 2 : pool === 60 ? 3 : 4));
   }
 });
 

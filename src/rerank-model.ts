@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import {
   GTE_RERANKER_MANIFEST,
   installCuda,
@@ -27,18 +27,15 @@ export async function trial(
   now = () => performance.now(),
 ): Promise<Pool | undefined> {
   const query = "How do we prepare the blue glaze for the second firing?";
-  const texts = Array.from({ length: 138 }, (_, i) =>
+  const texts = Array.from({ length: 200 }, (_, i) =>
     ("Batch " + i + " mixes two measures of ash with a spoonful of water. ")
       .repeat(24)
       .slice(0, 1200),
   );
   await score(query, texts.slice(0, 10));
-  // Include the distinct final replies seen alongside each pool in the search trials.
-  for (const [pool, count] of [
-    [100, 138],
-    [60, 75],
-    [30, 45],
-  ] as const) {
+  // Each candidate can have its own distinct final reply.
+  for (const pool of [100, 60, 30] as const) {
+    const count = pool * 2;
     const start = now();
     const scores = await score(query, texts.slice(0, count));
     const elapsed = now() - start;
@@ -59,7 +56,10 @@ async function install(provider: Provider) {
   const model = await loadModel(provider);
   try {
     const pool = await trial(model.score);
-    await configure(pool ? { provider, pool } : { pool: null });
+    const files = (await readdir(modelsDir, { recursive: true })).filter(
+      (file) => file !== "last-ms",
+    );
+    await configure(pool ? { provider, pool, files } : { pool: null });
     console.log(
       pool
         ? "Better ordering on (" + provider + ", " + pool + " candidates)."
