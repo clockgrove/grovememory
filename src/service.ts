@@ -5,6 +5,7 @@ import { createConnection } from "node:net";
 import { homedir, userInfo } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { VERSION } from "./version.ts";
 import { socketPath } from "./rerank-config.ts";
 import { packed, release } from "./parts.ts";
 import { cli, environment, read, save, settings } from "./installation.ts";
@@ -125,6 +126,9 @@ export function definition(
   const env: Record<string, string> = {
     ...prior,
     ...environment,
+    // The search-only command keeps its path across global npm updates. Restart
+    // before the old feeder tries to load its scorer from a retired release.
+    ...(searchOnly && { GROVEMEMORY_FEEDER_VERSION: VERSION }),
     ...(server && { GROVEMEMORY_SERVER: server }),
     PATH: usable(prior.PATH, searchOnly)
       ? prior.PATH

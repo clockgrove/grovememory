@@ -159,7 +159,8 @@ test("install the packed command and run the memory without a checkout", async (
     PATH: path + ":" + h.env.PATH,
     CLAUDE_CODE_SESSION_ID: "gate",
     NODE_OPTIONS:
-      "--import=data:text/javascript," +
+      fakeCard() +
+      " --import=data:text/javascript," +
       encodeURIComponent(`
     import {Socket} from "node:net";
     globalThis.fetch = Socket.prototype.connect = () => {throw new Error("offline")};

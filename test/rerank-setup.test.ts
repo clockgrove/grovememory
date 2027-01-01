@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { writeFile, readFile, rm, mkdir } from "node:fs/promises";
+import { VERSION } from "../src/version.ts";
 import { home } from "./helpers/setup.ts";
 import { fakeCard } from "./helpers/rerank.ts";
 
@@ -31,6 +32,21 @@ test("search-only setup defaults to local ordering, keeps the files and lists th
   assert.match(h.cli(["status"]), /off/);
   h.cli(["rerank", "off", "--remove"]);
   assert.ok(!existsSync(folder));
+});
+
+test("search-only setup replaces the previous release even at the same CLI path", async (t) => {
+  const h = await home(t);
+  h.env.NODE_OPTIONS = fakeCard("coreml");
+  h.cli(["setup", "--search-only"]);
+  const current = await readFile(h.unit, "utf8");
+  const marker = current.indexOf("GROVEMEMORY_FEEDER_VERSION");
+  assert.ok(marker >= 0);
+  const old = current.slice(0, marker) + current.slice(marker).replace(VERSION, "0.0.0");
+  assert.notEqual(old, current);
+  await writeFile(h.unit, old);
+  h.cli(["setup", "--search-only"]);
+  assert.equal(await readFile(h.unit, "utf8"), current);
+  assert.match(h.cli(["status"]), /on \(coreml/);
 });
 
 test("decisions setup asks once and a failed optional download leaves setup ready", async (t) => {
