@@ -104,6 +104,8 @@ An agent can add a note, but it can't change a decision. What you allow in one s
 
 ## How well it remembers
 
+We ran these tests ourselves. [The benchmark page](docs/benchmark.md) says how, with the limits and the scripts.
+
 ### Knowing what holds now
 
 [MEME](https://github.com/seokwonjung-jay/MEME-public) is a public benchmark of what an AI remembers when facts change. We ran it on 80 conversations that played no part in building GroveMemory, and the same model answered for every system:
@@ -119,22 +121,22 @@ GroveMemory used a sixth of the full conversation's text. It isn't first in ever
 
 ### Finding past sessions
 
-[recall-eval](https://huggingface.co/datasets/huggingface/recall-eval) asks 240 questions about real sessions with coding agents. Each tool got each question once, as a single search on the same computer:
+[recall-eval](https://huggingface.co/datasets/huggingface/recall-eval) is a public benchmark with questions about past sessions with coding agents. We typed the 240 questions of one of its sets into each tool, once, and counted the answers that stood in the first 8 results:
 
-| Tool | Answers found |
+| Tool | Answers found, of 240 |
 | --- | --- |
-| **GroveMemory**, with a graphics card | **88%** |
-| **GroveMemory** | **86%** |
-| [funes](https://github.com/huggingface/funes) | 85% |
-| [agentsview](https://github.com/kenn-io/agentsview) | 74% |
-| [cass](https://github.com/Dicklesworthstone/coding_agent_session_search) | 55% |
-| [memex](https://github.com/nicosuave/memex) | 45% |
+| GroveMemory, with a graphics card | 207 |
+| [funes](https://github.com/huggingface/funes) | 203 |
+| GroveMemory, without one | 196 |
+| [agentsview](https://github.com/kenn-io/agentsview) | 147 |
+| [cass](https://github.com/Dicklesworthstone/coding_agent_session_search) | 123 |
+| [memex](https://github.com/nicosuave/memex) | 108 |
 
-GroveMemory and funes are level: the difference is within the margin of error. The leads over the other three are clear.
+With a graphics card, GroveMemory is level with funes. Without one, funes ranks better: its first result has the answer 137 times, and ours 81 times.
 
-An agent can search more than once, and then answers from what it finds. On [LongMemEval](https://github.com/xiaowu0162/LongMemEval), 500 questions about long chat histories, Claude Sonnet 5.6 answered 96.6% right that way with GroveMemory, and 89.6% with one search by meaning.
+**Is `grep` enough?** Often, yes. Claude Sonnet 5.6, free to search as often as it liked, found 115 of 120 answers with a plain shell over the logs, and 118 with GroveMemory. If you use one agent and ask about recent work, let it `grep`. GroveMemory helps when the answer may be in another agent's sessions, when the logs are already deleted, or when it matters whether a decision still holds.
 
-[Every result, how it was run and its limits](docs/benchmark.md)
+On [LongMemEval](https://github.com/xiaowu0162/LongMemEval), 500 questions about long chat histories, the answering model matters most. With GroveMemory's search, Claude Sonnet 5.6 answered 96.4% right and GPT-4.1 mini 85.3%. With that small model, a plain search by meaning has published scores of 87.5% and 89.9%.
 
 ## What to know first
 
@@ -146,6 +148,9 @@ An agent can search more than once, and then answers from what it finds. On [Lon
 
 ## When to use something else
 
+We built GroveMemory for our own coding sessions. It's open source, and there is nothing to buy. Something simpler is often enough:
+
+- **One agent and recent sessions:** let it `grep` its own logs.
 - **A rule that never changes**, such as a build command, belongs in `CLAUDE.md` or `AGENTS.md`, where your team can review it.
 - **Memory for the users of your own app** is what [Mem0](https://github.com/mem0ai/mem0), [Hindsight](https://github.com/vectorize-io/hindsight) and [Supermemory](https://github.com/supermemoryai/supermemory) are made for.
 - **What an agent learned about your code** is what your agent's own memory keeps.

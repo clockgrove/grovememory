@@ -48,7 +48,9 @@ async function ask(run: string) {
     const { id, question } = JSON.parse(line);
     const from = performance.now();
     const { content } = await past("past_find", { query: question }, settings);
-    replies.push({ id, text: content[0]!.text, ms: performance.now() - from });
+    const ms = performance.now() - from;
+    const text = content[0]!.text.replace(/^The history service is not running.*\n/m, "");
+    replies.push({ id, text, ms });
   }
   const lines = replies.map((reply) => `${JSON.stringify(reply)}\n`).join("");
   writeFileSync(join(root, `${run}.jsonl`), lines);
