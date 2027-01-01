@@ -13,7 +13,7 @@ const record = join(root.path, "record");
 await scanHistory({
   record,
   settings: root.path,
-  roots: [join(root.path, "projects")],
+  roots: [],
   readers: 1,
   projects: {},
 });
