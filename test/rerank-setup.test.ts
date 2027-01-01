@@ -1,4 +1,4 @@
-import { fork, execFileSync } from "node:child_process";
+import { fork, execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -98,7 +98,10 @@ case "$1" in
       rm stopping running
       exit 1
     fi
-    if test -f draining; then mv draining stopping; fi
+    if test -f draining; then
+      mv draining stopping
+      if test -n "$INTERRUPT"; then kill -s "$INTERRUPT" "$PPID"; fi
+    fi
     test -f running && echo 'state = running' ;;
   print-disabled) exit 0 ;;
   bootout) echo bootout >> actions; touch draining; exit "$BOOTOUT_STATUS" ;;
@@ -133,6 +136,26 @@ esac
       { env: { ...h.env, BOOTOUT_STATUS: status } },
     );
     assert.equal(await readFile(log, "utf8"), "bootout\nbootstrap\n");
+    assert.ok(existsSync(join(h.root, "running")));
+  }
+  for (const signal of ["INT", "HUP"]) {
+    await writeFile(log, "");
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+        Object.defineProperty(process, "platform", {value: "darwin"});
+        const { restartRunningFeeder } = await import("./src/service.ts");
+        await restartRunningFeeder();
+      `,
+      ],
+      { env: { ...h.env, BOOTOUT_STATUS: "0", INTERRUPT: signal }, encoding: "utf8" },
+    );
+    assert.equal(result.signal, "SIG" + signal);
+    assert.equal(await readFile(log, "utf8"), "bootout\nbootstrap\n");
+    assert.match(result.stderr, /Waiting for the feeder to finish its current batch/);
     assert.ok(existsSync(join(h.root, "running")));
   }
 });

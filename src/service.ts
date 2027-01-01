@@ -21,6 +21,8 @@ const path = mac
 
 function run(program: string, args: string[], required = true, input?: string) {
   const result = spawnSync(program, args, {
+    // Terminal interrupts during a restart are handled by the CLI.
+    detached: program === "launchctl",
     encoding: "utf8",
     input,
     stdio: ["pipe", "pipe", "pipe"],
@@ -50,7 +52,11 @@ async function bootout() {
   if (loaded() === undefined) return;
   launch("bootout", target);
   // Even a successful bootout can return while the feeder saves its last batch.
-  while (loaded() !== undefined) await delay(250);
+  if (loaded() === undefined) return;
+  console.error("Waiting for the feeder to finish its current batch and stop.");
+  do {
+    await delay(250);
+  } while (loaded() !== undefined);
 }
 function running() {
   return mac
@@ -247,13 +253,29 @@ function scoringAvailable() {
   });
 }
 
+// Once bootout starts, launchd cannot restart the job until we bootstrap it.
+async function restartMacFeeder(definition?: string) {
+  const signals = ["SIGINT", "SIGHUP", "SIGTERM"] as const;
+  let interrupted: NodeJS.Signals | undefined;
+  function defer(signal: NodeJS.Signals) {
+    interrupted ??= signal;
+  }
+  for (const signal of signals) process.on(signal, defer);
+  try {
+    await bootout();
+    if (definition !== undefined) await save(path, definition);
+    start();
+  } finally {
+    for (const signal of signals) process.off(signal, defer);
+    if (interrupted) process.kill(process.pid, interrupted);
+  }
+}
+
 // An update can replace the global CLI without changing the installed command.
 export async function restartRunningFeeder() {
   if ((await read(path)) === undefined || !running() || (await scoringAvailable())) return;
-  if (mac) {
-    await service("stop");
-    start();
-  } else system("restart", unit);
+  if (mac) await restartMacFeeder();
+  else system("restart", unit);
 }
 
 export async function service(action: string, expected?: string) {
@@ -262,12 +284,13 @@ export async function service(action: string, expected?: string) {
     return current !== undefined && current === expected && enabled() && !!running();
   if (action === "install" && expected) {
     if (current !== expected) {
-      if (mac) await bootout();
-      await save(path, expected);
-      if (!mac) {
-        system("daemon-reload");
-        if (running()) system("stop", unit);
+      if (mac) {
+        await restartMacFeeder(expected);
+        return true;
       }
+      await save(path, expected);
+      system("daemon-reload");
+      if (running()) system("stop", unit);
     }
     if (!enabled() || !running()) start();
     return true;
