@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { duplexPair } from "node:stream";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { scoreTexts } from "../src/rerank-client.ts";
 import { scoringService } from "../src/rerank-service.ts";
 
@@ -117,4 +118,95 @@ test("a failed card session is disposed before the next search reloads it", asyn
   assert.deepEqual([loads, disposed], [1, 1]);
   assert.deepEqual(await scoreTexts("pine", ["oak"], connect), [1]);
   assert.deepEqual([loads, disposed], [2, 1]);
+});
+
+function coldService(t: TestContext, scoring?: Promise<void>) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  t.mock.method(performance, "now", () => Date.now());
+  const loading = Promise.withResolvers<void>();
+  let loads = 0;
+  let calls = 0;
+  const service = scoringService(
+    async () => {
+      if (++loads === 1) await loading.promise;
+      return {
+        async score(query, texts) {
+          calls++;
+          await scoring;
+          return texts.map((text) => Number(text === query));
+        },
+        async dispose() {},
+      };
+    },
+    () => true,
+    async () => {},
+  );
+  t.after(service.stop);
+  const connect = connection(service);
+  const score = (query = "oak") => scoreTexts(query, ["ash", "oak"], connect);
+  return { loading, score, loads: () => loads, calls: () => calls };
+}
+
+test("cold scoring returns results just inside six seconds", async (t) => {
+  const { loading, score } = coldService(t);
+  const result = score();
+  await setImmediate();
+  t.mock.timers.tick(5999);
+  loading.resolve();
+  assert.deepEqual(await result, [0, 1]);
+});
+
+test("cold scoring gives up at six seconds even if loading continues", async (t) => {
+  const { loading, score, calls } = coldService(t);
+  const result = score();
+  await setImmediate();
+  t.mock.timers.tick(6000);
+  assert.equal(await result, undefined);
+  loading.resolve();
+  assert.deepEqual(await score(), [0, 1]);
+  assert.equal(calls(), 1);
+});
+
+test("cold scoring counts transport, loading and scoring against one limit", async (t) => {
+  const scoring = Promise.withResolvers<void>();
+  const { loading, score, calls } = coldService(t, scoring.promise);
+  const result = score();
+  t.mock.timers.tick(500);
+  await setImmediate();
+  t.mock.timers.tick(4500);
+  loading.resolve();
+  await setImmediate();
+  assert.equal(calls(), 1);
+  t.mock.timers.tick(1000);
+  assert.equal(await result, undefined);
+  scoring.resolve();
+});
+
+test("a failed shared load falls back immediately and the next search retries", async (t) => {
+  const { loading, score, loads } = coldService(t);
+  const first = score();
+  await setImmediate();
+  const second = score();
+  await setImmediate();
+  loading.reject(Error("card busy"));
+  assert.deepEqual(await Promise.all([first, second]), [undefined, undefined]);
+  assert.equal(loads(), 1);
+  assert.deepEqual(await score(), [0, 1]);
+  assert.equal(loads(), 2);
+});
+
+test("concurrent cold searches share a slow load and get their own scores", async (t) => {
+  const { loading, score, loads } = coldService(t);
+  const first = score();
+  await setImmediate();
+  t.mock.timers.tick(2000);
+  const second = score("ash");
+  await setImmediate();
+  t.mock.timers.tick(2000);
+  loading.resolve();
+  assert.deepEqual(await Promise.all([first, second]), [
+    [0, 1],
+    [1, 0],
+  ]);
+  assert.equal(loads(), 1);
 });
