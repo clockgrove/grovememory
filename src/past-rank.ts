@@ -1,6 +1,5 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { Filter } from "./past-grep.ts";
-
 import type { PastArgs } from "./past-tools.ts";
 
 // FTS5 stores column token counts as SQLite varints. The averages record
@@ -187,13 +186,38 @@ function rankedGroups(
   scores: number[],
   args: PastArgs,
 ) {
+  const width = 64;
+  // Selective limits can use bySession, byProject or byTime in one pass.
+  // Keep scoring over the entire visible corpus. Bound the probe for broad
+  // windows so an ordinary first page never requires the full history.
+  let candidates = ids;
+  if (
+    ids.length > width &&
+    (args.session !== undefined ||
+      args.project !== undefined ||
+      args.harness ||
+      args.from ||
+      args.to)
+  ) {
+    const limit = Math.min(ids.length, 8192);
+    const eligible = db
+      .prepare(`SELECT json_group_array(rowid) AS ids FROM
+      (SELECT rowid FROM entries WHERE ${where} LIMIT ?)`)
+      .get(...values, limit)!;
+    const scope = JSON.parse(String(eligible.ids)) as number[];
+    if (scope.length < limit) {
+      candidates = scope.filter((id) => slots.has(id));
+      // The indexed selection already applied the full filter.
+      where = "1";
+      values = [];
+    }
+  }
   const source = where === "1" ? "items" : "entries";
   const key = where === "1" ? "n" : "rowid";
   const rows = db.prepare(`SELECT e.${key} AS rowid,at,kind
     FROM json_each(?) j CROSS JOIN ${source} e ON e.${key}=j.value
     WHERE ${where} AND (kind!='run' OR completion IS NOT 'omit')`);
   const score = (id: number) => scores[slots.get(id)!]!;
-  const width = 64;
   // For a tie covering a substantial part of history, seek through the
   // covering time index instead of fetching the entire tie to sort it.
   function* newest(value: number, remaining: number, kind: number) {
@@ -252,26 +276,6 @@ function rankedGroups(
       );
   }
   const hits = new Map<string, Iterable<Row>>();
-  // Selective limits can use bySession, byProject or byTime in one pass.
-  // Keep scoring over the entire visible corpus. Bound the probe for broad
-  // windows so an ordinary first page never requires the full history.
-  let candidates = ids;
-  if (
-    ids.length > width &&
-    (args.session !== undefined ||
-      args.project !== undefined ||
-      args.harness ||
-      args.from ||
-      args.to)
-  ) {
-    const limit = Math.min(ids.length, 8192);
-    const eligible = db
-      .prepare(`SELECT json_group_array(rowid) AS ids FROM
-      (SELECT rowid FROM entries WHERE ${where} LIMIT ?)`)
-      .get(...values, limit)!;
-    const scope = JSON.parse(String(eligible.ids)) as number[];
-    if (scope.length < limit) candidates = scope.filter((id) => slots.has(id));
-  }
   const kinds = new Uint8Array(ids.length);
   const skipped = 255;
   const order = new Uint32Array(candidates.length);

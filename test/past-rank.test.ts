@@ -30,6 +30,7 @@ test("generated visible orders match native FTS with omitted messages removed", 
     );
   }
   db.exec("COMMIT");
+  db.exec("UPDATE items SET durationMs=15 WHERE kind='run' AND n%8<4");
   function orders() {
     return ["glaze", "cobalt", "ochre", "clay glaze cobalt ochre", "glazed glazes"].map((query) => {
       const ctx = { hidden, marks: new Map<string, string[]>(), local: String };
