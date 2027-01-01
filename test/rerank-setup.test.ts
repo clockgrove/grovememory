@@ -77,21 +77,29 @@ test("macOS restarts gracefully only when the scoring socket is unavailable", as
     `#!/bin/sh
 cd "$HOME"
 case "$1" in
-  print) test -f running && echo 'state = running' ;;
+  print)
+    if test -f stopping; then
+      rm stopping running
+      exit 1
+    fi
+    if test -f draining; then mv draining stopping; fi
+    test -f running && echo 'state = running' ;;
   print-disabled) exit 0 ;;
-  bootout) echo bootout >> actions; rm running ;;
+  bootout) echo bootout >> actions; touch draining; exit "$BOOTOUT_STATUS" ;;
   bootstrap) echo bootstrap >> actions; touch running ;;
   *) echo "$*" >> actions ;;
 esac
 `,
   );
-  // Simulate launchd and the socket connection on Linux too.
-  execFileSync(
-    process.execPath,
-    [
-      "--input-type=module",
-      "-e",
-      `
+  // The old job is still running at the first print after either bootout result.
+  for (const status of ["0", "36"]) {
+    await writeFile(log, "");
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
     import {syncBuiltinESMExports} from "node:module";
     import net from "node:net";
     Object.defineProperty(process,"platform",{value:"darwin"});
@@ -105,11 +113,12 @@ esac
     syncBuiltinESMExports();
     await restartRunningFeeder();
   `,
-    ],
-    { env: h.env },
-  );
-  assert.equal(await readFile(log, "utf8"), "bootout\nbootstrap\n");
-  assert.ok(existsSync(join(h.root, "running")));
+      ],
+      { env: { ...h.env, BOOTOUT_STATUS: status } },
+    );
+    assert.equal(await readFile(log, "utf8"), "bootout\nbootstrap\n");
+    assert.ok(existsSync(join(h.root, "running")));
+  }
 });
 
 test("both ways of enabling ordering restart an existing search-only feeder", async (t) => {

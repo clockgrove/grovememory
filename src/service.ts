@@ -4,6 +4,7 @@ import { rm } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { homedir, userInfo } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { socketPath } from "./rerank-config.ts";
 import { packed, release } from "./parts.ts";
 import { cli, environment, read, save, settings } from "./installation.ts";
@@ -24,6 +25,7 @@ function run(program: string, args: string[], required = true, input?: string) {
     stdio: ["pipe", "pipe", "pipe"],
   });
   if (result.status === 0) return result.stdout;
+  if (program === "launchctl" && args[0] === "bootout" && result.status === 36) return undefined; // Operation now in progress
   if (required)
     throw new Error(
       [program, ...args].join(" ") +
@@ -42,6 +44,12 @@ const linger = () =>
   )?.trim() === "yes";
 function loaded() {
   return run("launchctl", ["print", target], false);
+}
+async function bootout() {
+  if (loaded() === undefined) return;
+  launch("bootout", target);
+  // Even a successful bootout can return while the feeder saves its last batch.
+  while (loaded() !== undefined) await delay(250);
 }
 function running() {
   return mac
@@ -250,7 +258,7 @@ export async function service(action: string, expected?: string) {
     return current !== undefined && current === expected && enabled() && !!running();
   if (action === "install" && expected) {
     if (current !== expected) {
-      if (mac && loaded() !== undefined) launch("bootout", target);
+      if (mac) await bootout();
       await save(path, expected);
       if (!mac) {
         system("daemon-reload");
@@ -274,12 +282,12 @@ export async function service(action: string, expected?: string) {
       break;
     case "stop":
       if (mac) {
-        if (loaded() !== undefined) launch("bootout", target);
+        await bootout();
       } else system("stop", unit);
       break;
     case "remove":
       if (mac) {
-        if (loaded() !== undefined) launch("bootout", target);
+        await bootout();
       } else system("disable", "--now", unit);
       await rm(path);
       if (!mac) system("daemon-reload");
