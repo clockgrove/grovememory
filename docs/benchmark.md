@@ -1,6 +1,6 @@
 # Benchmarks
 
-GroveMemory's author ran all of these. Each part says how, what the limits are and how to run it again.
+GroveMemory's author ran all of these. Each part says how, and what the limits are. The scripts run GroveMemory's part again.
 
 - [Changed decisions](#changed-decisions-meme): MEME, what an AI remembers when facts change.
 - [Past coding sessions](#past-coding-sessions-recall-eval): recall-eval, one search for each question, beside four other tools.
@@ -12,7 +12,7 @@ GroveMemory on [MEME](https://github.com/seokwonjung-jay/MEME-public) ([paper](h
 
 ### Result
 
-80 conversations of about 39,000 tokens by our count, none of them used while building GroveMemory. OpenAI's GPT-6 Luna answered for every system, three rounds each. A score is the share of right answers in a task, and the overall score is the mean of the six tasks, as in the paper.
+80 conversations of about 35,000 tokens, none of them used while building GroveMemory. OpenAI's GPT-6 Luna answered for every system, three rounds each. A score is the share of right answers in a task, and the overall score is the mean of the six tasks, as in the paper. Intervals come from drawing the conversations again.
 
 | System | Overall, with its 95% interval | Recall | Rule applied | Taken back | Left in doubt | History | Combine |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -49,7 +49,7 @@ This is not like for like. The paper covers all 100 conversations. Its memory sy
 
 - The rules, the systems and the main comparison were written down, and the version of GroveMemory fixed, before any of the 80 conversations was read. The other 20, `pl_001` to `pl_010` and `sw_001` to `sw_010`, were used while building it.
 - **GroveMemory** gets each of the person's messages with the assistant's message that it answers, at the time the conversation gives. The answering model sees every page of `what_holds` and one `search_memory` with the question. Models and settings are the defaults. Names are not looked for, as the people are invented.
-- **The notes file** is the authors' `md_file` agent with GroveMemory's writer, Gemini 3.8 Flash. It gets 8,000 tokens a call in place of 2,000, because that model thinks first. The agent reads its own notes and hands over the lines it picks.
+- **The notes file** is the authors' `md_file` agent with GroveMemory's writer, Gemini 3.8 Flash. Its output limit is 8,000 tokens a call in place of 2,000, because that model reasons before it answers. The agent reads its own notes and hands over the lines it picks.
 - **Search by meaning** is the authors' `dense` agent: text-embedding-3-small, the best 5.
 - For the three tasks on changes, an answer counts only if the one before the change was right too.
 - Claude Haiku 5.5 judged, with MEME's own prompts, in place of GPT-4o, which OpenAI ends in January 2027. On the 20 other conversations the two agreed on 568 of 570 answers.
@@ -58,14 +58,14 @@ This is not like for like. The paper covers all 100 conversations. Its memory sy
 
 ### Limits
 
-- The version measured is the one of December 29, 2026, just before 1.0.0. What changed since is how a search collects its results, for speed: some searches give a few other messages.
+- The version measured is the one of December 29, 2026, just before 1.0.0. What changed since is how a search collects its results, for speed: some searches give a few other messages. MEME wasn't run again for later versions.
 - Each memory was written once. How much a second writing would move the score is not known.
 - A notes file that is loaded whole into every question was not tested.
 - MEME's conversations are invented and in English, about personal life and software work.
 
 ### Run it again
 
-It takes a clone of this repository with [Node.js](https://nodejs.org/) 26, Python 3.12 and an AI Gateway key, and costs about $40 for everything above. Each step goes on from what is on disk and stops at `MOST` dollars. Start with the 20 conversations of `SET=used`.
+It takes a clone of this repository with [Node.js](https://nodejs.org/) 26, Python 3.12 and an AI Gateway key, and costs about $40 for everything above. Each step resumes from what is on disk and stops after spending `MOST` dollars. Start with the 20 conversations of `SET=used`.
 
 ```sh
 corepack pnpm install
@@ -89,28 +89,36 @@ GroveMemory 1.2.0 on the funes-memory set of [recall-eval](https://huggingface.c
 
 ### Result
 
-Found means that the results show a passage of a message that answers the question. Of 240:
+**By the benchmark's own score,** which takes the first 8 results and the position of the messages they show:
 
-| Tool | In the first result | In the first 3 | In the first 8 | Anywhere in the reply |
-| --- | --- | --- | --- | --- |
-| GroveMemory, with a graphics card | 136 | 179 | **207** | **210** |
-| [funes](https://github.com/huggingface/funes) 1.16.0 | **137** | **180** | 203 | 205 |
-| GroveMemory, without one | 81 | 150 | 196 | 206 |
-| [agentsview](https://github.com/kenn-io/agentsview) 0.53.0 | 63 | 96 | 147 | 177 |
-| [cass](https://github.com/Dicklesworthstone/coding_agent_session_search) 0.12.0 | 45 | 74 | 123 | 132 |
-| [memex](https://github.com/nicosuave/memex) 0.43.5 | 71 | 97 | 108 | 108 |
+| Tool | First result | First 8 | Mean reciprocal rank |
+| --- | --- | --- | --- |
+| GroveMemory, with a graphics card | 123 | **199** | **0.620** |
+| [funes](https://github.com/huggingface/funes) 1.14.0, [as it publishes](https://huggingface.co/datasets/dacorvo/funes-recall-eval) | 117 | 196 | 0.593 |
+| GroveMemory, without one | 75 | 182 | 0.460 |
+
+**By matching text,** which works for every tool's replies. An answer is found when the results show a passage of a message that the benchmark marks as right. Of 240:
+
+| Tool | First result | First 3 | First 8 | Whole reply | Typical reply, in characters |
+| --- | --- | --- | --- | --- | --- |
+| GroveMemory, with a graphics card | 136 | 179 | **207** | **210** | 20,900 |
+| [funes](https://github.com/huggingface/funes) 1.16.0 | **137** | **180** | 203 | 205 | 19,300 |
+| GroveMemory, without one | 81 | 150 | 196 | 206 | 20,800 |
+| [agentsview](https://github.com/kenn-io/agentsview) 0.53.0 | 63 | 96 | 147 | 177 | 11,600 |
+| [cass](https://github.com/Dicklesworthstone/coding_agent_session_search) 0.12.0 | 45 | 74 | 123 | 132 | 30,000 |
+| [memex](https://github.com/nicosuave/memex) 0.43.5 | 71 | 97 | 108 | 108 | 32,300 |
 
 - **With a graphics card, GroveMemory and funes are level**, however many results count. In the first 8 the lead is 1.7 points, with a 95% interval of -2.9 to 5.8.
 - **Without one, funes ranks better.** It is ahead by 23.3 points in the first result (15.4 to 31.2) and by 12.5 in the first 3 (6.2 to 18.8). In the first 8 the 2.9 points between them are within the margin of error.
 - **Both are clearly ahead of the other three** in the first 8. GroveMemory without a card leads agentsview by 20.4 points (13.8 to 27.1).
 
-Without a card, GroveMemory uses no model at all. The card adds [better ordering](search.md#better-ordering-for-past_find) with gte-reranker-modernbert-base, the open model that funes ranks with too. We studied how funes works before we added it.
+Without a card, GroveMemory uses no model at all, and a typical search takes about 0.1 seconds on our computer. With one it takes 0.6. The card adds [better ordering](search.md#better-ordering-for-past_find) with gte-reranker-modernbert-base, the open model that funes ranks with too. We studied how funes works before we added it.
 
 ### Beside an agent with a shell
 
 Claude Sonnet 5.6 got 120 of the questions, drawn at random, and could search as often as it liked. Once it had GroveMemory 1.1.1, and once only a shell with `rg`, `grep` and Python over the raw logs. It named up to 8 places, the best first.
 
-| Sonnet with | Right message among the 8 | Right message first | Tokens read for each question |
+| Sonnet with | Right message among the 8 | Right message first | Input tokens over all its turns |
 | --- | --- | --- | --- |
 | GroveMemory | 118 | 112 | 51,200 |
 | A shell | 115 | 106 | 56,500 |
@@ -130,20 +138,20 @@ The first column is level: the lead of 2.5 points has an interval of -0.8 to 6.7
 - Each tool was the newest release on December 31, 2026. We chose tools that search the logs agents already keep on the computer. claude-mem and MemPalace, both better known, weren't tested.
 - All ran on one computer, a Ryzen 9 5900XT with an RTX 2060 SUPER under WSL2, and the other four without network. funes ranked on the card too. Each had read all 139 sessions, and no search failed or fell back to a simpler one.
 - Where a tool has two settings, each column shows the better one.
-- **How we count:** 40 letters and digits in a row of a right message that stand in at most 5 messages of all sessions. We settled on it after we had GroveMemory's first scores and before any other tool ran. After a first look it was corrected, for every tool, to read the line breaks of replies in JSON.
-- **What we changed on the way:** GroveMemory 1.1.1 found 193 in the whole reply the day before. 1.2.0 was built on other sets of recall-eval, and from this one we used only the totals. The run without a card, the count by the first results and agentsview's second setting came after the first scores.
+- **How we match text:** a result counts when it shows 40 letters and digits in a row of a right message, and no more than 5 messages in all sessions have those 40. We settled on it after we had GroveMemory's first scores and before any other tool ran. After a first look we fixed a fault in it, for every tool: escaped line breaks in replies broke matches.
+- **What we changed on the way:** GroveMemory 1.1.1 found 193 in the whole reply the day before. 1.2.0 was built on other sets of recall-eval, and from this one we used only the totals. The run without a card, the count by the first results, the benchmark's own score and agentsview's second setting came after the first scores.
 - A first try of funes, 14 questions, was thrown away because we hadn't downloaded its ranking model.
 
 ### Limits
 
-- **It isn't the benchmark's own score.** That one also takes the first 8 results, but goes by the position of a message and not by its text. By it, funes publishes [196 of 240](https://huggingface.co/datasets/dacorvo/funes-recall-eval) for version 1.14.0, and GroveMemory 1.1.1 had 159, with its results in lists by kind. We don't have it for 1.2.0.
+- We have the benchmark's own score only for GroveMemory. The one of funes is its own, for an earlier version. GroveMemory 1.1.1 had 159, as it put its results in three lists by kind, with what the person typed first.
 - funes was developed with these questions, and the sessions are its own history.
 - It is one of the benchmark's four sets. We used the others to build 1.2.0, so their scores would say little.
-- GroveMemory and funes print messages next to a match, which count as shown. That helps both.
+- GroveMemory and funes print messages next to a match, which count as shown, also in the benchmark's own score. That helps both. A longer reply helps in the column for the whole reply.
 
 ### Run it again
 
-It takes a clone of this repository with [Node.js](https://nodejs.org/) 26, Python 3.12 and a few minutes, and it's free. `card` uses the GroveMemory installed on this computer, with better ordering on. Leave it out without one. To add another tool, write its replies to a file named after it, such as `funes.jsonl`, with `{"id": …, "text": …}` on each line.
+It takes a clone of this repository with [Node.js](https://nodejs.org/) 26, Python 3.12 and a few minutes, and it's free. To run another tool, make the call in the table above. `card` uses the GroveMemory installed on this computer, with better ordering on. Leave it out without one. Write its replies to a file named after it, such as `funes.jsonl`, with `{"id": …, "text": …}` on each line, and name it in `recall score`.
 
 ```sh
 corepack pnpm install
@@ -157,6 +165,11 @@ recall() { evals/results/recall/env/bin/python evals/recall/recall.py "$@"; }
 recall logs && node evals/recall/ask.ts fill
 node evals/recall/ask.ts plain && node evals/recall/ask.ts card
 recall score card plain
+recall hits card plain
+curl -fL -o evals/results/recall/score.py https://huggingface.co/datasets/huggingface/recall-eval/resolve/e47b98d5/score.py
+for run in card plain; do
+  python3.12 evals/results/recall/score.py evals/results/recall/questions.jsonl evals/results/recall/$run-hits.jsonl
+done
 ```
 
 ## Long chat histories: LongMemEval
@@ -165,7 +178,7 @@ GroveMemory 1.1.0 on [LongMemEval-S](https://github.com/xiaowu0162/LongMemEval) 
 
 ### Result
 
-One answer for each question. A score is the share of right answers, with its 95% interval. The run we named in advance as the main one is the one with GPT-4.1 mini.
+One answer for each question. A score is the share of right answers, with its 95% interval. Intervals come from drawing the questions again. We had named the run with GPT-4.1 mini as the main one in advance.
 
 | Search | Answered by | Benchmark's judge | Raw-RAG paper's judge |
 | --- | --- | --- | --- |
@@ -184,7 +197,7 @@ With Sonnet, GroveMemory leads the search by meaning by 7.0 points (4.2 to 10.0)
 | What the assistant said in one chat | 56 | 96.4% | **98.2%** | 98.2% |
 | What the person likes | 30 | 93.3% | 93.3% | 60.0% |
 
-| Search | Answered by | Tokens read for each question, on average | Typical time |
+| Search | Answered by | Input tokens over all turns, on average | Median time |
 | --- | --- | --- | --- |
 | GroveMemory | Claude Sonnet 5.6 | 18,900 | 4.5 s |
 | By meaning, with a reranker | Claude Sonnet 5.6 | 18,200 | 2.6 s, without the search |
@@ -221,10 +234,10 @@ A memory may not be needed at all here. Honcho reports [92.0%](https://blog.plas
 
 ### How it was run
 
-- The rules, the two bars (87.5% and 89.9%) and the version were written down before any question was read. Nothing changed after the first answer was judged. One setting that lowers the price of repeated text was added before that, after 141 answers. The comparison with search by meaning was added after GroveMemory's scores were known, with rules of its own and one try.
+- The rules, the two scores to reach (87.5% and 89.9%) and the version were written down before any question was read. Nothing changed after the first answer was judged. Prompt caching was turned on before that, after 141 answers. The comparison with search by meaning was added after GroveMemory's scores were known, with rules of its own and one try.
 - **GroveMemory** has a store for each question, filled by its log reader. The model gets the four tools and calls them as often as it likes, three times in a typical question.
 - **Search by meaning** is built like the Raw-RAG paper's: windows of 256 tokens, the 128 nearest to the question, and the best 15 by a reranker, shown as whole messages. It searches once. Its models are others, BGE base and BGE reranker v2 m3, which run on our own graphics card. All marked evidence was in what it found for 408 of the 479 questions that have any.
-- **Answers:** the Raw-RAG paper's prompt. Sonnet ran in Claude Code with no tools but GroveMemory's, and without memory, settings or instruction files. It got the prompt without the form for writing out its reasoning. Chats dated after a question stay in the history, and the prompt says not to use them.
+- **Answers:** the Raw-RAG paper's prompt. Sonnet ran in Claude Code with no tools but GroveMemory's, and without memory, settings or instruction files. It wasn't asked to write out its reasoning, as the paper's prompt does. Chats dated after a question stay in the history, and the prompt says not to use them.
 - **Judges:** GPT-4o with the benchmark's own prompts, once, and GPT-4o mini with the Raw-RAG paper's prompt, three times.
 
 ### Limits
@@ -234,7 +247,7 @@ A memory may not be needed at all here. Honcho reports [92.0%](https://blog.plas
 
 ### Run it again
 
-It takes a clone of this repository with [Node.js](https://nodejs.org/) 26, the `claude` CLI, an AI Gateway key for the judges, Python 3.12 and, for the search by meaning, a graphics card with 8 GB. Judging one run costs about $0.45, and the answers of GPT-4.1 mini about $14. Sonnet uses your Claude plan. OpenAI ends all three of its models used here on January 14, 2027. For the third row run `lme answer mini` too, with `MOST=16`. Each step goes on from what is on disk and stops at `MOST` dollars.
+It takes a clone of this repository with [Node.js](https://nodejs.org/) 26, the `claude` CLI, an AI Gateway key for the judges, Python 3.12 and, for the search by meaning, a graphics card with 8 GB. Judging one run costs about $0.45, and the answers of GPT-4.1 mini about $14. Sonnet uses your Claude plan. OpenAI ends all three of its models used here on January 14, 2027. For the third row run `lme answer mini` too, with `MOST=16`. Each step resumes from what is on disk and stops after spending `MOST` dollars.
 
 ```sh
 corepack pnpm install

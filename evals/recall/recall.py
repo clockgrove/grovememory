@@ -1,8 +1,10 @@
 """recall-eval around ask.ts: recall.py logs, before it, and recall.py score <run>..., after it.
 
 A run is a file of replies, {"id", "text"} on each line, named after its tool: funes.jsonl, cass-10.jsonl.
-docs/benchmark.md has the call that gives each tool's replies."""
-import collections, datetime, hashlib, json, os, random, re, statistics, sys
+docs/benchmark.md has the call that gives each tool's replies.
+
+recall.py hits <run> writes a run of ask.ts for the benchmark's own score.py."""
+import collections, datetime, hashlib, json, os, random, re, sqlite3, statistics, sys
 import pyarrow.parquet
 
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../results/recall"))
@@ -30,14 +32,17 @@ def given(arguments):
     return arguments if isinstance(arguments, dict) else {"input": arguments}
 
 
+def started(n):
+    if sessions[n]["sent_at"]:
+        return datetime.datetime.fromisoformat(sessions[n]["sent_at"].replace("Z", "+00:00")).replace(microsecond=0)
+    return datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(hours=n)
+
+
 def logs():
     """Each session as a log in Claude Code's form, its messages a second apart."""
     os.makedirs("projects/work", exist_ok=True)
     for n, s in enumerate(sessions):
-        sid = uid(s["session_id"])
-        start = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(hours=n)
-        if s["sent_at"]:
-            start = datetime.datetime.fromisoformat(s["sent_at"].replace("Z", "+00:00"))
+        sid, start = uid(s["session_id"]), started(n)
         with open(f"projects/work/{sid}.jsonl", "w") as out:
             for k, m in enumerate(s["messages"]):
                 at = (start + datetime.timedelta(seconds=k)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -127,8 +132,39 @@ def score(runs):
             print(f"{runs[0]} - {other}, {depth or 'whole'}: {lead:.1f} points ({low:.1f} to {high:.1f})")
 
 
+def hits(run):
+    """The messages that each result shows, by their place in the session, which the time of an entry tells."""
+    places = {uid(s["session_id"]): (s["session_id"], started(n), len(s["messages"])) for n, s in enumerate(sessions)}
+    store = sqlite3.connect("file:record.sessions/history.sqlite?mode=ro", uri=True)
+    look = "SELECT session, at, durationMs, answeringAt FROM entries WHERE rowid = ?"
+
+    def shown(number, answered=False):
+        log, at, took, answering = store.execute(look, (number,)).fetchone()
+        session, start, count = places[log]
+        second = lambda when: round((datetime.datetime.fromisoformat(when.replace("Z", "+00:00")) - start).total_seconds())
+        at = second(at)
+        every = [at] + ([at + round(took / 1000)] if took else []) + ([second(answering)] if answered and answering else [])
+        return [{"session_id": session, "message": k} for k in every if 0 <= k < count]
+
+    with open(f"{run}-hits.jsonl", "w") as out:
+        for reply in map(json.loads, open(f"{run}.jsonl")):
+            listed = []
+            for line in reply["text"].split("\n"):
+                if own := re.match(r"#(\d+) .* · (?:person|agent) · \w+$", line):
+                    listed.append(shown(int(own[1])))
+                    number = int(own[1])
+                elif beside := re.match(r"(?:Opening typed|Last reply|Next typed) #(\d+) ", line):
+                    listed[-1] += shown(int(beside[1]))
+                elif listed and line.startswith("Answering "):
+                    listed[-1] += shown(number, answered=True)
+            out.write(json.dumps({"id": reply["id"], "hits": listed, "chars": len(reply["text"])}) + "\n")
+
+
 if sys.argv[1:] == ["logs"]:
     logs()
+elif sys.argv[1:2] == ["hits"] and sys.argv[2:]:
+    for run in sys.argv[2:]:
+        hits(run)
 elif sys.argv[1:2] == ["score"] and sys.argv[2:]:
     score(sys.argv[2:])
 else:
