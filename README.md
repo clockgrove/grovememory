@@ -114,10 +114,11 @@ We ran these tests ourselves. [The benchmark page](docs/benchmark.md) says how, 
 | --- | --- |
 | **GroveMemory** | **0.71** |
 | The full conversation | 0.54 |
+| A notes file, whole | 0.53 |
 | A notes file, from which an agent picks lines | 0.50 |
 | Search by meaning | 0.45 |
 
-GroveMemory used a sixth of the full conversation's text. It isn't first in every task: the full conversation is better at combining facts, and the notes file is as good at what you took back.
+GroveMemory showed the model a sixth of the full conversation's text. The whole notes file was much smaller: about 630 tokens a question, against GroveMemory's 5,300. It isn't first in every task: the full conversation is better at combining facts, and the notes file is as good at what you took back.
 
 ### Finding past sessions
 
@@ -129,14 +130,17 @@ GroveMemory used a sixth of the full conversation's text. It isn't first in ever
 | [funes](https://github.com/huggingface/funes) | 203 |
 | GroveMemory, without one | 196 |
 | [agentsview](https://github.com/kenn-io/agentsview) | 147 |
+| [MemPalace](https://github.com/MemPalace/mempalace) | 142 |
 | [cass](https://github.com/Dicklesworthstone/coding_agent_session_search) | 123 |
 | [memex](https://github.com/nicosuave/memex) | 108 |
 
 With a graphics card, GroveMemory is level with funes, which ranks with the same open model. Without one it uses no model, and funes ranks better: its first result has the answer 137 times, and ours 81 times. By the benchmark's own score it is 199 with a card and 182 without, and funes publishes 196. The sessions are funes' own history. An earlier version of GroveMemory was behind funes on these questions.
 
-**Is `grep` enough?** Often, yes. Claude Sonnet 5.6, free to search as often as it liked, found 115 of 120 answers with a plain shell over the logs, and 118 with GroveMemory 1.1.1. If you use one agent and ask about recent work, let it `grep`. GroveMemory helps when the answer may be in another agent's sessions, when the logs are already deleted, or when it matters whether a decision still holds.
+**Months of history.** With 715 sessions of another developer added, the history covers ten months and about 100 million tokens, far more than a model can read at once. The answer was then in the first 8 results 195 times with a graphics card and 187 without, and 196 times with funes.
 
-On [LongMemEval](https://github.com/xiaowu0162/LongMemEval), 500 questions about long chat histories, the model that answers matters most. With GroveMemory's search, Claude Sonnet 5.6 got 96.4% right. The much smaller GPT-4.1 mini got 85.3%, where a plain search by meaning has published scores of 87.5% and 89.9% with the same model and judge. So GroveMemory's search isn't better there.
+**Is `grep` enough to find something?** Yes, with a strong model. Claude Sonnet 5.6, free to search as often as it liked, found 116 of 120 answers in those ten months with a plain shell over the logs, and 113 with GroveMemory. With the work split between Claude Code and Codex it was 115 and 113. GroveMemory took about 40% less text, but found no more answers. What `grep` can't do is search logs that are gone, and Claude Code [deletes its own after 30 days](https://code.claude.com/docs/en/settings-reference#cleanupperioddays) unless you change that. And `grep` helps only an agent that thinks of looking. GroveMemory tells it what you decided.
+
+**Long chats.** On [LongMemEval](https://github.com/xiaowu0162/LongMemEval), 500 questions about long chat histories, Claude Sonnet 5.6 got 96.4% right with GroveMemory's search. That says more about Sonnet: on 100 of the questions it did as well or better with the whole history and no memory at all. The much smaller GPT-4.1 mini got 85.3%, where a plain search by meaning has published scores of 87.5% and 89.9% with the same model and judge.
 
 ## What to know first
 
@@ -150,7 +154,7 @@ On [LongMemEval](https://github.com/xiaowu0162/LongMemEval), 500 questions about
 
 We built GroveMemory for our own coding sessions. It's open source, and there is nothing to buy. Something simpler is often enough:
 
-- **One agent and recent sessions:** let it `grep` its own logs.
+- **Finding something in logs you still have:** let your agent `grep` them.
 - **A rule that never changes**, such as a build command, belongs in `CLAUDE.md` or `AGENTS.md`, where your team can review it.
 - **Memory for the users of your own app** is what [Mem0](https://github.com/mem0ai/mem0), [Hindsight](https://github.com/vectorize-io/hindsight) and [Supermemory](https://github.com/supermemoryai/supermemory) are made for.
 - **What an agent learned about your code** is what your agent's own memory keeps.

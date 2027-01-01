@@ -1,7 +1,7 @@
 """The MEME benchmark for GroveMemory and three other systems. docs/benchmark.md has the whole run.
 
-meme.py convert | read | context dense|md | answer <system> <model> <round> | judge <system> <model> <round> | score | spent
-Systems: grovememory, md (the notes file), dense (search by meaning), full (the whole conversation).
+meme.py convert | read | context dense|md|whole | answer <system> <model> <round> | judge <system> <model> <round> | score | spent
+Systems: grovememory, md (the lines picked from a notes file), whole (that file as it is), dense (search by meaning), full (the whole conversation).
 Each step goes on from what is on disk, under evals/results/meme.
 SET=used takes the 20 conversations that GroveMemory was built with, SET=final (the default) the 80 others.
 """
@@ -81,7 +81,7 @@ def context(kind):
         """The authors' notes-file agent on the gateway. A model that thinks gets 8,000 tokens a call in place of 2,000."""
         def __init__(s): s.chat = s; s.completions = s
         def create(s, **k):
-            check(); k["max_tokens"] = 8000; r = C.chat.completions.create(**k); spend("context md", cost(k["model"], r.usage)); return r
+            check(); k["max_tokens"] = 8000; r = C.chat.completions.create(**k); spend(f"context {kind}", cost(k["model"], r.usage)); return r
     def make():
         os.environ.update(OPENAI_API_KEY=KEY, OPENAI_BASE_URL=URL)
         if kind == "dense":
@@ -99,6 +99,7 @@ def context(kind):
             to = e[k]["position_after_session"] + 1
             for s in e["sessions"][at:to]: a.ingest_session(s)
             at = to
+            if kind == "whole": out[k] = [a.fs.get_all()] * len(e[k]["questions"]); continue
             with ThreadPoolExecutor(4) as x: out[k] = list(x.map(a.retrieve, [q["question"] for q in e[k]["questions"]]))
         if kind == "dense": spend("context dense", .001)  # about 40,000 tokens at $0.02 a million
         save(o, out); print(i, flush=True)

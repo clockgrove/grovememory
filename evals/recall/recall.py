@@ -1,17 +1,23 @@
 """recall-eval around ask.ts: recall.py logs, before it, and recall.py score <run>..., after it.
+recall.py logs larger adds the 715 sessions that larger.jsonl names, and gets them first.
 
 A run is a file of replies, {"id", "text"} on each line, named after its tool: funes.jsonl, cass-10.jsonl.
 docs/benchmark.md has the call that gives each tool's replies.
 
 recall.py hits <run> writes a run of ask.ts for the benchmark's own score.py."""
-import collections, datetime, hashlib, json, os, random, re, sqlite3, statistics, sys
+import collections, datetime, hashlib, itertools, json, os, random, re, shutil, sqlite3, statistics, sys, urllib.request
 import pyarrow.parquet
 
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../results/recall"))
 questions = [json.loads(line) for line in open("questions.jsonl")]
-sessions = pyarrow.parquet.read_table("traces.parquet", columns=["session_id", "messages", "sent_at"]).to_pylist()
-for s in sessions:
-    s["messages"] = [json.loads(m) if isinstance(m, str) else m for m in s["messages"]]
+
+
+def read(file):
+    rows = pyarrow.parquet.read_table(file, columns=["session_id", "messages", "sent_at"]).to_pylist()
+    return [s | {"messages": [json.loads(m) if isinstance(m, str) else m for m in s["messages"]]} for s in rows]
+
+
+sessions = read("traces.parquet")
 
 
 def uid(value):
@@ -32,17 +38,34 @@ def given(arguments):
     return arguments if isinstance(arguments, dict) else {"input": arguments}
 
 
-def started(n):
-    if sessions[n]["sent_at"]:
-        return datetime.datetime.fromisoformat(sessions[n]["sent_at"].replace("Z", "+00:00")).replace(microsecond=0)
+def started(n, session=None):
+    if sent := (session or sessions[n])["sent_at"]:
+        return datetime.datetime.fromisoformat(sent.replace("Z", "+00:00")).replace(microsecond=0)
     return datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(hours=n)
 
 
-def logs():
+def larger():
+    """The sessions that larger.jsonl names, each once."""
+    named = [json.loads(line) for line in open("larger.jsonl")]
+    wanted = {s["session_id"] for s in named}
+    for repo, revision, path in sorted({(s["repo"], s["revision"], s["path"]) for s in named}):
+        file = f"larger/{repo.replace('/', '-')}.parquet"
+        if not os.path.exists(file):
+            os.makedirs("larger", exist_ok=True)
+            urllib.request.urlretrieve(f"https://huggingface.co/datasets/{repo}/resolve/{revision}/{path}", f"{file}.part")
+            os.replace(f"{file}.part", file)
+        for s in read(file):
+            if s["session_id"] in wanted:
+                wanted.remove(s["session_id"])
+                yield s
+
+
+def logs(more=()):
     """Each session as a log in Claude Code's form, its messages a second apart."""
-    os.makedirs("projects/work", exist_ok=True)
-    for n, s in enumerate(sessions):
-        sid, start = uid(s["session_id"]), started(n)
+    shutil.rmtree("projects", ignore_errors=True)
+    os.makedirs("projects/work")
+    for n, s in enumerate(itertools.chain(sessions, more)):
+        sid, start = uid(s["session_id"]), started(n, s)
         with open(f"projects/work/{sid}.jsonl", "w") as out:
             for k, m in enumerate(s["messages"]):
                 at = (start + datetime.timedelta(seconds=k)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -87,6 +110,8 @@ def results(run, text):
             return ["\n".join([hit["content"], hit["snippet"], hit["title"]]) for hit in json.loads(text)["hits"]]
         except ValueError:  # cut at 30,000 characters
             return re.split(r'\n    \{\n      "title"', text)[1:]
+    if run.startswith("mempalace"):
+        return [hit["text"] for hit in json.loads(text)["results"]]
     if run.startswith("memex"):
         parts = ("before", "text", "after")
         return ["\n".join([hit["snippet"], *("".join(m.get(p) or "" for p in parts) for m in hit["matches"])])
@@ -162,6 +187,8 @@ def hits(run):
 
 if sys.argv[1:] == ["logs"]:
     logs()
+elif sys.argv[1:] == ["logs", "larger"]:
+    logs(larger())
 elif sys.argv[1:2] == ["hits"] and sys.argv[2:]:
     for run in sys.argv[2:]:
         hits(run)
