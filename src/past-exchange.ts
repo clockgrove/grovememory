@@ -22,7 +22,7 @@ function exchanges(db: DatabaseSync, window: Filter) {
   const get = db.prepare(`SELECT * FROM entries WHERE rowid=? AND ${window.where}`);
   return function exchange(row: Row) {
     const key = [row.rowid!, row.at!, row.rowid!];
-    const opening = row.kind === "typed" ? { n: row.rowid, at: row.at } : first.get(...key);
+    const opening = row.kind === "typed" ? { n: row.rowid!, at: row.at! } : first.get(...key);
     const following = next.get(...key);
     const reply = last.get(
       row.rowid!,
