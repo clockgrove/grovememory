@@ -1,3 +1,6 @@
+import { bytes } from "./folder-size.ts";
+import { modelsDir } from "./rerank-config.ts";
+import { offer } from "./rerank.ts";
 import { feederSettings, searchOnlyMode, decisionsOff } from "./search-only.ts";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdir, rm, stat } from "node:fs/promises";
@@ -167,8 +170,8 @@ async function history(ask: Ask, roots: string[]) {
 
 type Mode = "search" | "decisions";
 
-export async function setup(check: boolean, models = searchModels, mode?: Mode) {
-  const input = !check && process.stdin.isTTY && mode !== "search" ? questions() : undefined;
+export async function setup(check: boolean, models = searchModels, mode?: Mode, noRerank = false) {
+  const input = !check && process.stdin.isTTY ? questions() : undefined;
   try {
     if (input && !mode) {
       while (!mode) {
@@ -178,7 +181,20 @@ export async function setup(check: boolean, models = searchModels, mode?: Mode) 
         if (answer === "search" || answer === "decisions") mode = answer;
       }
     }
-    return await install(check, models, mode, input);
+    if (check && (await stat(modelsDir).catch(() => undefined))) {
+      const size = await bytes(modelsDir).then(
+        (n) => n + " bytes",
+        () => "size unavailable",
+      );
+      console.log("Better ordering (" + size + "): " + modelsDir);
+    }
+    const ready = await install(check, models, mode, input);
+    if (ready && !check && !noRerank) {
+      await offer(input ? (prompt) => input.ask(prompt, false, true) : undefined, true).catch(
+        (error) => console.error("Optional better ordering failed.", error.message),
+      );
+    }
+    return ready;
   } finally {
     input?.close();
   }
@@ -468,12 +484,23 @@ async function install(
 }
 if (import.meta.main) {
   const { values } = parseArgs({
-    options: { check: { type: "boolean" }, "search-only": { type: "boolean" } },
+    options: {
+      "no-rerank": { type: "boolean" },
+      check: { type: "boolean" },
+      "search-only": { type: "boolean" },
+    },
   });
   try {
     if (values.check && values["search-only"])
       throw new Error("Choose either --check or --search-only.");
-    if (!(await setup(!!values.check, searchModels, values["search-only"] ? "search" : undefined)))
+    if (
+      !(await setup(
+        !!values.check,
+        searchModels,
+        values["search-only"] ? "search" : undefined,
+        values["no-rerank"],
+      ))
+    )
       process.exitCode = 1;
   } catch (error) {
     console.error((error as Error).message);

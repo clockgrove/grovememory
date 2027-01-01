@@ -1,3 +1,4 @@
+import { fakeCard } from "../helpers/rerank.ts";
 import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
 import { home as setupHome } from "../helpers/setup.ts";
@@ -70,6 +71,24 @@ test("install the packed command and run the memory without a checkout", async (
   assert.match(check.stdout, /^Node 26\+ OK$/m);
   assert.match(check.stdout, /^Feeder service is missing or invalid\.$/m);
   assert.match(check.stdout, /^Run grovememory setup to finish or repair the installation\.$/m);
+  const registry = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) =>
+      /^(https?_proxy|no_proxy|npm_config_.*proxy)$/i.test(key),
+    ),
+  );
+  const gpuHome = await mkdtemp(join(root, "gpu-"));
+  const gpu = {
+    ...registry,
+    HOME: gpuHome,
+    PATH: process.env.PATH,
+    NODE_OPTIONS: fakeCard("cuda"),
+    npm_config_cache: process.env.npm_config_cache ?? join(root, "cache"),
+  };
+  const enable = execFileSync(bin, ["rerank", "on", "--yes"], { cwd, env: gpu, encoding: "utf8" });
+  assert.match(enable, /300 MB.*717 MB.*GroveIndex.*install CUDA.*install model.*on \(cuda/s);
+  assert.match(execFileSync(bin, ["status"], { cwd, env: gpu, encoding: "utf8" }), /on \(cuda/);
+  assert.ok(!(await readdir(join(gpuHome, ".grovememory"))).includes("index"));
+  await rm(gpuHome, { recursive: true });
   const help = run();
   assert.equal(help, run("--help"));
   const commands = help
@@ -92,9 +111,11 @@ test("install the packed command and run the memory without a checkout", async (
     "past-page",
     "redact-again",
     "reread",
+    "rerank",
     "service",
     "session",
     "setup",
+    "status",
     "stdio",
     "take-down",
     "uninstall",
@@ -198,11 +219,6 @@ test("install the packed command and run the memory without a checkout", async (
   assert.ok(!(await readdir(h.dir)).includes("parts"));
 
   // Use the real installer, with the same provider and model substitutes as the setup tests.
-  const registry = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) =>
-      /^(https?_proxy|no_proxy|npm_config_.*proxy)$/i.test(key),
-    ),
-  );
   const online = {
     ...registry,
     ...h.env,
