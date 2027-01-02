@@ -1,4 +1,5 @@
 /** Run with a clean home (no optional reranker). Keep writes on their own clock during sync scans. */
+import { forEach } from "../src/workers.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -59,7 +60,7 @@ if (parentPort) {
     );
     await scanHistory({ roots: [logs], settings, record, projects: { kiln: "pots" } });
     const initial = memory(record);
-    for (let i = 0; i < 10000; i++)
+    await forEach(Array(10000).keys(), 16, async (i) => {
       assert.ok(
         await initial.add({
           id: "pot-" + i,
@@ -69,6 +70,7 @@ if (parentPort) {
           text: "Use glaze " + i,
         }),
       );
+    });
     await new Ready(record).make(initial);
     const worker = new Worker(import.meta.filename, { workerData: record });
     try {
@@ -82,7 +84,7 @@ if (parentPort) {
         const next = Math.max(0, Math.ceil((Date.now() + 50 - first) / interval));
         await wait(first + next * interval - 50 - Date.now());
         const start = performance.now();
-        const result = await past("past_find", { query: "blue" }, env, "fern");
+        const result = await past("past_find", { query: "blue" }, env, "kiln");
         times.push(Math.round(performance.now() - start));
         assert.match(result.content[0]!.text, /blue glaze/);
       }
