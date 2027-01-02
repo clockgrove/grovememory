@@ -62,3 +62,33 @@ grovememory session add_note The latch may freeze in rain. --basis inferred
 
 - `inferred` is your own conclusion. `relayed` is what someone told you.
 - Leave out secrets and personal details. A note can't be edited, and it can't change a decision.
+
+## Other commands
+
+`grovememory --help` lists all commands. Run these on the computer with the memory. Substitute the person's ids, dates and folders for the invented ones below.
+
+### Open past sessions in a browser
+
+Run `grovememory past-page` and have the person open the printed address on this computer. Keep it private. Anyone here with the address can see local history, even permission messages hidden from agents. Ctrl+C stops the page and invalidates the address. No upload or model charge.
+
+### Erase for good
+
+**Ask the person first.** Confirm the exact target and whether they mean the record or just local history. Neither operation deletes the agent's original logs or backups.
+
+- `grovememory erase m1` takes one message or note id. A decision id means its whole source message. This removes the item, readings and decisions derived from it, its local history entry and current session title. It clears related search and brief data and **all** saved search words. The feeder passes the erasure to the configured server. Unsynced copies can still contain it.
+- `grovememory erase --history session orchard` removes that session and its helpers from local history only. In place of `session orchard`, use `project kiln` for a project's history so far, `exclude kiln` to keep future history out too, or `before 2031-04-02` for history before that local day in the configured time zone. These also remove copied replies and prevent reimport. Decisions stay.
+
+### Take decisions elsewhere
+
+**Ask the person first.** A nonempty export needs a model key and costs money. It sends the selected prose and quotations to a model to check for swearing. `grovememory export orchard-decisions` writes AIDR Markdown files to a new or empty folder. It includes standing and time-limited decisions and those they link to. The record stays in place.
+
+### Read messages again
+
+`grovememory reread m1` previews the cost locally for an already read message. Give more ids separated by spaces. **Ask the person before adding `--apply`**. It pays models to read the messages again and check decisions against earlier ones. The new readings take effect from the original dates. Old readings remain in the record and owner wording stands.
+
+### Compare usage and check search
+
+- `grovememory before --help` shows how to measure repeated decisions and corrections before sessions first heard from memory. **Ask the person before running the measurement, even the first sample.** Pass one or more log folders after `before`. It reads connected sessions or those named with `--session`, adds messages to the record and pays models to read messages and compare earlier decisions. The first run samples and estimates the rest. Ask again before continuing with `--go-on`.
+- For either paid reading command, `--max-usd 1` stops new calls once spending reaches one dollar. The last call can take it over.
+- `grovememory daily 2031-04-02` rebuilds, saves and prints one day's local usage summary. Omit the date for today. The feeder can sync summaries to the configured server.
+- `grovememory status` shows local search ordering, the provider and candidate count when enabled, and last scoring time. Neither daily summaries nor status call a paid model.
