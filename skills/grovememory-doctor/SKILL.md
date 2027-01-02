@@ -19,6 +19,10 @@ license: MIT
 
 3. Report the step that failed, the evidence and the smallest repair. After the repair, check that it works.
 
+## Check the connection
+
+`grovememory connect` shows the default and only the sessions switched by hand. A missing id can be connected. Search only connects automatically and past tools work even without a session id. With decisions, automatic connection needs a yes in setup and log evidence of an interactive session. No answer means manual connection, as do unattended runs. Check for an inherited `connect off`, a page switch or the global `off` file before suggesting a change.
+
 ## In Codex
 
 - `grovememory setup --check` also shows whether the hooks are trusted. Without that, sessions in Codex hear nothing. The person trusts them under `/hooks`.

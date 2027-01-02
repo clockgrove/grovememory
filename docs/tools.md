@@ -17,14 +17,16 @@ Install the [hook](hook.md). Claude Code, Codex and GitHub Copilot CLI supply th
 
 For a single call, `GROVEMEMORY_SERVER`, `GROVEMEMORY_DIR` and `GROVEMEMORY_INDEX_DIR` override their respective files. An empty server variable selects the computer. The feeder only uses its own server variable.
 
-Skip any user or project MCP registration. Remove any existing GroveMemory registration from those settings first, since it gives tools independently of the hook. Between connecting and disconnecting, use the commands printed by the first line.
+Skip any user or project MCP registration. Remove any existing GroveMemory registration from those settings first, since it gives tools independently of the hook. With search only, sessions connect automatically. The four past session tools also work from a terminal or an agent shell without a session id. With decisions on, `grovememory session` requires a connected session id. If you chose automatic connection in setup, it takes effect once the log shows an interactive session. Connect unattended runs by hand if needed.
+
+`grovememory connect` shows the default and lists manual switches. To override the default in the current session, use one of these commands. Copies inherit the choice until switched separately.
 
 ```sh
 grovememory connect on
 grovememory connect off
 ```
 
-Give the tool name and optionally one JSON object with its arguments. For another page pass the complete `next` object. For a local brief this includes `briefId`. A new process reads the kept lines without asking a model. If they no longer give the same brief, start again at page one. Local calls allow up to an hour for work such as the first search. Tool refusals go to standard error and the command exits with failure. The command fills in the current session for a note. The record tools each use the MCP server once. The four history commands always run locally. Without a connected session id every command fails and says on standard error how to connect. When a connected session's [switch](page.md#settings) is off on the computer or the global `off` file exists, calls fail and say so. Disconnect cannot withdraw text already read. This separates sessions of one trusted owner. Anyone with the same account can still run `grovememory connect on` or access the owner's files.
+Give the tool name and optionally one JSON object with its arguments. For another page pass the complete `next` object. For a local brief this includes `briefId`. A new process reads the kept lines without asking a model. If they no longer give the same brief, start again at page one. Local calls allow up to an hour for work such as the first search. Tool refusals go to standard error and the command exits with failure. The command fills in the current session for a note. The record tools each use the MCP server once. The four history commands always run locally. When a connected session's [switch](page.md#settings) is off on the computer or the global `off` file exists, calls fail and say so. Disconnect cannot withdraw text already read. This separates sessions of one trusted owner. Anyone with the same account can still run `grovememory connect on` or access the owner's files.
 
 ## Past sessions
 

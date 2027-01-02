@@ -34,13 +34,19 @@ Then it downloads the search models (about 260 MB), adds its hooks to each agent
 
 Quit and reopen every agent that was open during setup. It picks up the hooks when it starts, and until then its sessions hear nothing.
 
-Once connected, try `grovememory session past_find '{"query":"blue gate"}'` in the session with words from an earlier message. Results appear as the service reads the logs.
+Try `grovememory session past_find '{"query":"blue gate"}'` in the session with words from an earlier message. Results appear as the service reads the logs.
 
 `grovememory setup --check` checks the mode you installed. If Codex runs it, let it run outside the sandbox. Run `grovememory setup` again to repair it, or after you add an agent.
 
 ## Connect sessions
 
-A session hears from the memory only after you connect it. `grovememory connect on` connects the session in whose shell it runs, and `grovememory connect off` ends that. `grovememory connect` lists the connected ones.
+**Search only** connects sessions automatically. The four [past session tools](tools.md#past-sessions) also work in a shell without a session id, including your own terminal.
+
+**With decisions**, setup asks whether to connect new sessions automatically (default yes). Connected sessions hear what you type in others. Run setup again to change your answer. Until you answer, only sessions connected by hand and their copies are connected. Neither an update to the package nor `grovememory setup --check` chooses for you.
+
+Automatic connection with decisions waits until the log shows an interactive session. For unattended runs (`claude -p`, `codex exec`, `copilot -p`) or if you chose no, connect by hand when needed.
+
+`grovememory connect` shows the default and lists sessions you switched on or off by hand. `grovememory connect off` disconnects the current session and its copies unless a copy has its own setting. To connect a session, run `grovememory connect on` in its shell.
 
 - **Claude Code:** type `! grovememory connect on`.
 - **Codex:** review and trust the GroveMemory hooks first, then ask Codex to run the command.
@@ -55,7 +61,7 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-Setup asks for the mode again, so give the one you have. Answering `search` on an installation with decisions turns decisions off and forgets the start date and the daily limit. The record stays.
+Setup asks for the mode again, so give the one you have. If decisions are on, setup asks for confirmation before switching to search only. Without a terminal, `grovememory setup --search-only` then exits with an error and changes nothing. Use `grovememory setup --search-only --turn-off-decisions` only if you intend to disable decisions. The record stays, but setup forgets the start date and daily limit.
 
 The decisions service keeps its own copy of the program until setup switches it to the new release. Setup and [deployment](deploy.md) use separate folders under `~/.grovememory/parts` for each release. npm checks the locked packages against their hashes. If a download fails, repeat the command. Until the new decisions packages are available, local commands use the index code from the last successful decisions setup. `grovememory setup --check` lists other release folders for decisions and deployment. After setup switches the service and any older commands finish, you can remove the unused folders it lists.
 
