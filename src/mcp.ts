@@ -262,7 +262,7 @@ interface ServerOptions {
   own?: string;
   usage?: Usage;
   session?: string | ((meta?: Record<string, unknown>) => string | undefined);
-  isOn?: (session?: string) => Promise<boolean>;
+  isOn?: (meta?: Record<string, unknown>) => Promise<boolean>;
   unavailable?: () => Promise<string | undefined>;
   savedProject?: (name: string) => string;
   explainError?: (error: unknown) => string | undefined;
@@ -309,7 +309,7 @@ export function createServer({
   const callOf = ({ _meta }: { _meta?: Record<string, unknown> | undefined }) => {
     const session = typeof caller === "function" ? caller(_meta) : caller;
     const call = _meta?.["claudecode/toolUseId"];
-    return { ...(session !== undefined && { session }), ...(typeof call === "string" && { call }) };
+    return { ...(session && { session }), ...(typeof call === "string" && { call }) };
   };
   /** A tool that is counted, with what it gave or why it could not. */
   const counted =
@@ -317,7 +317,7 @@ export function createServer({
     async (args: Args, extra: Parameters<typeof callOf>[0]) => {
       const [from, start] = [callOf(extra), performance.now()];
       try {
-        if (isOn && !(await isOn(from.session)))
+        if (isOn && !(await isOn(extra._meta)))
           return { content: [{ type: "text" as const, text: OFF }] };
         const reason = await unavailable?.();
         if (reason) return { content: [{ type: "text" as const, text: reason }] };

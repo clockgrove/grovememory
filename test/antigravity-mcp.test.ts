@@ -6,6 +6,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { connect, switches } from "../src/connect.ts";
 import { scanHistory } from "../src/history-store.ts";
+import { openRecord } from "../src/open.ts";
+import { said } from "./helpers/items.ts";
+import { testRedactor } from "./helpers/redactor.ts";
 import { home } from "./helpers/setup.ts";
 
 async function server(t: TestContext, searchOnly: boolean, identified: boolean) {
@@ -138,4 +141,30 @@ test("Antigravity MCP uses each call's root metadata for searches and decisions"
   await control.apply([{ id: "tree", revision: "1", on: false }], 1);
   assert.deepEqual(await call("tree", "past_find"), quiet);
   assert.deepEqual(await call("tree", "what_holds"), quiet);
+});
+
+test("Antigravity MCP shares root access without sharing private permissions", async (t) => {
+  const { settings, client, env } = await server(t, false, false);
+  await connect(settings, "a", true);
+  const memory = openRecord(env, testRedactor());
+  for (const { receivedAt: _, ...item } of said("grant", 2, {
+    text: "Inspect gates",
+    permission: { all: false, sensitive: false },
+  }))
+    await memory.add(item);
+  await memory.finishChanges();
+  const read = async (session?: string) =>
+    JSON.stringify(
+      await client.callTool({
+        name: "what_holds",
+        arguments: {},
+        _meta: {
+          "antigravity.google/root_conversation_id": "a",
+          "antigravity.google/conversation_id": session,
+        },
+      }),
+    );
+  assert.match(await read("a"), /Inspect gates/);
+  assert.doesNotMatch(await read("helper"), /Inspect gates/);
+  assert.doesNotMatch(await read(), /Inspect gates/);
 });

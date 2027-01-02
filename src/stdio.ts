@@ -46,23 +46,29 @@ export async function serveLocal(
     env.GROVEMEMORY_ANTIGRAVITY_MANAGED === "1" ||
     !!env.ANTIGRAVITY_CONVERSATION_ID ||
     !!env.ANTIGRAVITY_ROOT_CONVERSATION_ID;
-  // Antigravity can reuse one server across conversations and their subagents.
-  const session = (meta?: Record<string, unknown>) => {
-    if (!agy) return currentSession;
-    for (const key of [
-      "antigravity.google/root_conversation_id",
-      "antigravity.google/conversation_id",
-    ]) {
-      if (meta && key in meta) return isSessionId(meta[key]) ? meta[key] : "";
+  // Subagents share the root's connection, but not its private permissions.
+  type Meta = Record<string, unknown>;
+  const identity = (meta?: Meta) => {
+    if (!agy) return { session: currentSession, root: shellSession };
+    const currentKey = "antigravity.google/conversation_id";
+    const rootKey = "antigravity.google/root_conversation_id";
+    if (meta && (currentKey in meta || rootKey in meta)) {
+      const session = meta[currentKey];
+      const root = rootKey in meta ? meta[rootKey] : session;
+      if (!isSessionId(root) || (currentKey in meta && !isSessionId(session))) return;
+      return { session: isSessionId(session) ? session : undefined, root };
     }
-    return env.ANTIGRAVITY_ROOT_CONVERSATION_ID || env.ANTIGRAVITY_CONVERSATION_ID || undefined;
+    const session = env.ANTIGRAVITY_CONVERSATION_ID || undefined;
+    const root = env.ANTIGRAVITY_ROOT_CONVERSATION_ID || session;
+    if ((session && !isSessionId(session)) || (root && !isSessionId(root))) return;
+    return { session, root };
   };
   const searchOnly = settings && (await isSearchOnly(settings));
-  const isOn = async (caller?: string, history = false) => {
+  const isOn = async (meta?: Meta, history = false) => {
     if (!settings) return !agy;
-    if (await isOff(settings)) return false;
-    const root = agy ? caller : shellSession;
-    if (agy && root !== undefined && !isSessionId(root)) return false;
+    const caller = identity(meta);
+    if (!caller || (await isOff(settings))) return false;
+    const { root } = caller;
     if (root && !(await switches(settings)).allows(root)) return false;
     if (!agy) return true;
     if (!root) return history && isSearchOnly(settings);
@@ -80,7 +86,7 @@ export async function serveLocal(
     briefs: openBriefs(),
     own: GROVEMEMORY_PROJECT || undefined,
     usage,
-    session,
+    session: (meta) => identity(meta)?.session,
     isOn,
     unavailable: async () =>
       settings && (await isSearchOnly(settings)) ? decisionsOff : undefined,
@@ -95,14 +101,19 @@ export async function serveLocal(
     annotations: { readOnlyHint: true },
   }));
   for (const { name, ...tool } of tools) {
-    server.registerTool(name, tool, async (input: unknown, extra) => {
-      const caller = session(extra._meta);
-      return (await isOn(caller, true))
-        ? past(name, input, env, caller)
-        : {
-            content: [{ type: "text" as const, text: "GroveMemory is off. Go by your own notes." }],
-          };
-    });
+    server.registerTool(
+      name,
+      tool,
+      async (input: unknown, { _meta }: { _meta?: Meta | undefined }) => {
+        return (await isOn(_meta, true))
+          ? past(name, input, env, identity(_meta)?.session)
+          : {
+              content: [
+                { type: "text" as const, text: "GroveMemory is off. Go by your own notes." },
+              ],
+            };
+      },
+    );
   }
   // Keep the decisions-off reply for clients that cached an older tool list.
   if (searchOnly)
@@ -113,7 +124,7 @@ export async function serveLocal(
       })),
     }));
   await server.connect(transport);
-  if (usage && (await isOn(session()))) await usage.add({ kind: "health" });
+  if (usage && (await isOn())) await usage.add({ kind: "health" });
 
   return async () => {
     await server.close();
