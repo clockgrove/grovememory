@@ -35,6 +35,7 @@ import { availableParallelism } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
+import { PiIndex, piWarning } from "./pi-roam.ts";
 import { AntigravityIndex, conversation, type Details } from "./antigravity-entries.ts";
 import { scriptFailed } from "./history.ts";
 import {
@@ -329,6 +330,8 @@ export interface Scan extends Pick<LogOptions, "projects" | "withoutTerminal"> {
   record: string;
   settings: string;
   roots: string[];
+  piRoot?: string;
+  onUnavailable?: () => void;
   /** Actual import boundary of this feeder, including manual starts. */
   decisionsSince?: string | false;
   /** How many logs are read at once. */
@@ -552,7 +555,7 @@ class Writer {
     if (this.#q.replaced!.get(ask.id)) return 0;
     if (item?.kind === "message" && ask.kind === "typed") item = undefined;
     if (!item) return ask.result ? 3 : 1;
-    if (item.kind === "typed" && ask.kind !== "typed") return 0;
+    if (item.kind === "typed" && ask.kind !== "typed" && !log.pi) return 0;
     const refresh = log.refresh && log.key === this.keyOf.get(item.log);
     return (
       (refresh || this.#lower(log, item.log) ? 1 : 0) |
@@ -690,7 +693,10 @@ class Writer {
     if (this.#gone(id) || q.replaced!.get(id)) return;
     let item = this.#item(id);
     // Claude can report an SDK prompt as a message before identifying the person's words.
-    if (item?.kind === "message" && op.kind === "typed") {
+    if (
+      (item?.kind === "message" && op.kind === "typed") ||
+      (item?.kind === "typed" && op.harness === "pi-roam" && op.kind === "message")
+    ) {
       this.#drop(id);
       item = undefined;
     }
@@ -742,7 +748,7 @@ class Writer {
     }
     if (
       this.#lower(log, item.log) ||
-      (log.n === item.log && text && op.harness === "antigravity")
+      (log.n === item.log && text && (op.harness === "antigravity" || op.harness === "pi-roam"))
     ) {
       if (!text) throw new Changed();
       const s = this.#session(op.harness, op.s, text.session);
@@ -789,6 +795,7 @@ const checkpointReader = (kind: Job["kind"]) =>
 interface Candidate {
   refresh?: boolean;
   details?: Details;
+  pi?: Job["pi"];
   path: string;
   key: string;
   stamp: string;
@@ -837,6 +844,7 @@ function settingsStampSync(settings: string) {
 export class HistoryFill {
   readonly #scan: Scan;
   #writer: Writer | undefined;
+  readonly #pi = new PiIndex();
   readonly #antigravity = new AntigravityIndex();
   #pool: Slot[] = [];
   #version = 0;
@@ -977,9 +985,22 @@ export class HistoryFill {
       });
       if (info) found.push({ ...one, key: hash(one.path), ...stamped(info) });
     });
+    if (!named && this.#scan.piRoot) {
+      for (const one of await this.#pi.scan(this.#scan.piRoot, this.#unavailable)) {
+        const previous = writer?.logs.get(one.key)?.stamp;
+        const refresh = !!previous && previous.split("/").at(-1) !== one.stamp.split("/").at(-1);
+        found.push({ ...one, refresh });
+        for (const { session, parent } of one.pi.info.threads.values())
+          if (parent) links.push(["s" + hash(session), "s" + hash(parent)]);
+      }
+    }
     return { files: new Set(files), links, byPath: new Map(found.map((one) => [one.path, one])) };
   }
 
+  #unavailable = () => {
+    if (this.#scan.onUnavailable) this.#scan.onUnavailable();
+    else console.error(piWarning);
+  };
   #listing: Listing | undefined;
   #remember(listing: Listing) {
     for (const [path, candidate] of listing.byPath) {
@@ -1206,6 +1227,7 @@ export class HistoryFill {
           path: candidate.path,
           kind: candidate.kind,
           modified: candidate.modified,
+          ...(candidate.pi && { pi: candidate.pi }),
           ...(candidate.details && { details: candidate.details }),
           ...(candidate.events && { events: candidate.events }),
         };
@@ -1237,6 +1259,11 @@ export class HistoryFill {
         slot.job = undefined;
         running.delete(job.job.job);
       };
+      if (message.type === "skipped") {
+        end();
+        this.#unavailable();
+        return;
+      }
       if (message.type === "failed") {
         end();
         throw new Error("Could not read session history.");

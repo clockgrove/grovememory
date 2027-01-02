@@ -1,3 +1,4 @@
+import { piRoot, piWarning } from "./pi-roam.ts";
 import { fork } from "node:child_process";
 import { watchLogs } from "./watch.ts";
 import { constants, setPriority } from "node:os";
@@ -19,6 +20,7 @@ export function collectHistory(scan: Scan, say: (line: string) => void) {
   );
   child.on("error", () => say("Could not start session history."));
   child.on("message", (status) => {
+    if (status === "pi-unavailable") say(piWarning);
     if (status === "scoring-failed") say(scoringFailure);
     if (status === "failed") say("Could not update session history. Will try again.");
   });
@@ -50,12 +52,21 @@ if (import.meta.main && process.send) {
 export async function watchHistory(
   scan: Scan,
   signal: AbortSignal,
-  report: (status: "done" | "failed" | "scoring-failed") => void,
+  report: (status: "pi-unavailable" | "done" | "failed" | "scoring-failed") => void,
 ) {
   setPriority(0, constants.priority.PRIORITY_LOW);
   let wake: (() => void) | undefined;
   signal.addEventListener("abort", () => wake?.(), { once: true });
-  const fill = new HistoryFill({ ...scan, service: true });
+  let warned = false;
+  const fill = new HistoryFill({
+    piRoot: piRoot(),
+    ...scan,
+    service: true,
+    onUnavailable() {
+      if (!warned) report("pi-unavailable");
+      warned = true;
+    },
+  });
   const stopScoring = rerankPool()
     ? await serveScores().catch(() => report("scoring-failed"))
     : undefined;
@@ -77,6 +88,7 @@ export async function watchHistory(
   );
   while (!signal.aborted) {
     const full = performance.now() >= due;
+    if (full) warned = false;
     const only = full ? undefined : named;
     named = new Set();
     try {

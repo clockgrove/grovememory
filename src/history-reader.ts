@@ -6,6 +6,8 @@
  * It reads under the rules it was given and names them on every batch. The writer takes a batch
  * only while those rules still hold.
  */
+import type { PiJob } from "./pi-roam.ts";
+import { visitPi } from "./pi-roam-entries.ts";
 import { hash } from "./history-info.ts";
 export { hash } from "./history-info.ts";
 import { stat } from "node:fs/promises";
@@ -59,7 +61,9 @@ export interface Job {
   job: number;
   path: string;
   details?: Details;
+  pi?: PiJob;
   kind:
+    | "pi-roam"
     | "antigravity"
     | "claude-code"
     | "codex"
@@ -145,6 +149,7 @@ export type FromReader =
   | { type: "ops"; job: number; version: number; stamp: string; ops: Op[] }
   | { type: "done"; stamp: string; job: number; version: number; at?: number; state?: ReaderState }
   | { type: "dropped"; job: number }
+  | { type: "skipped"; job: number }
   | { type: "failed"; job: number };
 
 /** How much text a reader holds before it hands it over. It bounds a reader's memory, not speed. */
@@ -596,7 +601,19 @@ export function serve(port: MessagePort) {
       lastAt,
       titles: titleCount,
     });
-    if (job.kind === "antigravity") {
+    if (job.kind === "pi-roam") {
+      const names = await visitPi(job.path, job.pi!, sink);
+      for (const [session, { value, at }] of names) {
+        if (allowed(session, Infinity) && allowed(session, at))
+          raw.push({
+            t: "title",
+            s: keyOf("s", session),
+            harness: job.kind,
+            title: await clean(value),
+            ord: new Date(at).toISOString(),
+          });
+      }
+    } else if (job.kind === "antigravity") {
       await visitAntigravity(job.path, job.details!, sink, filters);
     } else if (job.kind === "claude-code") {
       await visitClaude([job.path], filters, sink, {
@@ -674,6 +691,7 @@ export function serve(port: MessagePort) {
           // A file failure belongs to this stamp. Settings failures still stop the pass.
           const { path, code, syscall } = error as NodeJS.ErrnoException;
           const ready = await settings.catch(() => undefined);
+          if (ready && job.pi) return port.postMessage({ type: "skipped", job: job.job });
           if (
             ready &&
             (path === job.path ||
