@@ -84,7 +84,8 @@ test("the skill's commands run on an invented record and local history", async (
     page.kill();
     await closed;
   }
-  for (const { receivedAt: _, ...item } of said("decision-id", 1, {
+  const decision = "claude-abcde123-4567-4abc-8901-23456789abcd-d1";
+  for (const { receivedAt: _, ...item } of said(decision, 1, {
     text: "Keep the garden gate shut.",
   }))
     await record.add(item);
@@ -116,9 +117,9 @@ test("the skill's commands run on an invented record and local history", async (
   assert.ok(address && typeof address !== "string");
   const connected = { ...env, GROVEMEMORY_SERVER: `http://127.0.0.1:${address.port}` };
   const expected = new Map([
-    ["what_holds", /\[decision-id\]/],
-    ["what_changed", /CHANGE to \[decision-id\]/],
-    ["statement_history", /HOLDS \[decision-id\]/],
+    ["what_holds", /\[claude-abcde\]/],
+    ["what_changed", /CHANGE to \[claude-abcde\]/],
+    ["statement_history", /HOLDS \[claude-abcde\]/],
     ["search_memory", /Keep the garden gate shut/],
     ["past_find", /#1 .*orchard-2031/],
     ["past_grep", /Check the blue gate latch with --finish/],
@@ -142,4 +143,6 @@ test("the skill's commands run on an invented record and local history", async (
   assert.deepEqual(JSON.parse(run("reread")).messages, ["m1"]);
   assert.match(run("erase m1"), /Erased here for good: 2 items/);
   assert.deepEqual(await record.erased(), ["m1", "m1-r"]);
+  assert.match(run("erase claude-abcde"), /Erased here for good: 2 items/);
+  assert.deepEqual((await record.erased()).sort(), [decision, `m-${decision}`, "m1", "m1-r"]);
 });

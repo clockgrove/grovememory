@@ -28,7 +28,7 @@ The example starts from an empty record. Copy the full value after `Cursor:` fro
 ## statement_history
 
 ```sh
-grovememory session statement_history decision-id
+grovememory session statement_history claude-abcde
 ```
 
 - Takes an id, or the start of one, from any other answer.
@@ -77,8 +77,8 @@ Run `grovememory past-page` and have the person open the printed address on this
 
 Find a message or note by searching for its words under `$GROVEMEMORY_DIR/items` in the local record. Check the kind, text and date. The full id is the filename without `.md`.
 
-- `grovememory erase m1` takes one full message or note id. A full decision id from `what_holds` erases its whole source message. This removes the item, readings and decisions derived from it, its local history entry and current session title. It clears related search and brief data and **all** saved search words. The feeder passes the erasure to the configured server. Unsynced copies can still contain it.
-- `grovememory erase --history session orchard-2031-04-01` removes that session and its helpers from local history only. Copy the **full session id** from the original session log (for example, `sessionId` in Claude Code). Titles and id prefixes work only for searches. Check the removal count. Zero means no entries were removed, even on success.
+- `grovememory erase m1` takes one full message or note id. To erase a decision's whole source message, copy the id exactly as `what_holds` prints it inside the brackets, even when shortened. For example, for `[claude-abcde]` run `grovememory erase claude-abcde`. This removes the item, readings and decisions derived from it, its local history entry and current session title. It clears related search and brief data and **all** saved search words. The feeder passes the erasure to the configured server. Unsynced copies can still contain it.
+- `grovememory erase --history session orchard-2031-04-01` removes that session and its helpers from local history only. Copy the **full session id** from the original session log (for example, `sessionId` in Claude Code). A title or id prefix from `past_find` can help you search but cannot identify a session for erasure. Check the removal count. Zero means no entries were removed, even on success.
 - In place of `session orchard-2031-04-01`, use `project kiln` for a project's history so far, `exclude kiln` to keep future history out too, or `before 2031-04-02` for history before that local day in the configured time zone. These also remove copied replies and prevent reimport. Nothing is sent. Decisions stay.
 
 ### Take decisions elsewhere
