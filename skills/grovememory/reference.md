@@ -20,10 +20,10 @@ grovememory session what_holds --project orchard
 ## what_changed
 
 ```sh
-grovememory session what_changed --since cursor
+grovememory session what_changed --since 1970-01-01T00:00:00.000Z_0_2031-04-01T08:00:00.000Z
 ```
 
-Use the cursor of your last `what_holds` or `what_changed`. If the cursor is refused, read `what_holds` again from page 1.
+The example starts from an empty record. Copy the full value after `Cursor:` from your last `what_holds` or `what_changed`. If the cursor is refused, read `what_holds` again from page 1.
 
 ## statement_history
 
@@ -46,8 +46,8 @@ grovememory session search_memory garden gate
 
 ```sh
 grovememory session past_find gate latch
-grovememory session past_grep --harness codex -- --finish
-grovememory session past_read 42
+grovememory session past_grep --harness claude-code -- --finish
+grovememory session past_read 1
 grovememory session past_read --at 2031-04-01T17:00:00Z
 grovememory session past_typed --session orchard --from 2031-04-01 --to 2031-04-02
 ```
@@ -75,8 +75,11 @@ Run `grovememory past-page` and have the person open the printed address on this
 
 **Ask the person first.** Confirm the exact target and whether they mean the record or just local history. Both are free. The agent's original logs and backups stay.
 
-- `grovememory erase m1` takes one message or note id. A decision id means its whole source message. This removes the item, readings and decisions derived from it, its local history entry and current session title. It clears related search and brief data and **all** saved search words. The feeder passes the erasure to the configured server. Unsynced copies can still contain it.
-- `grovememory erase --history session orchard` removes that session and its helpers from local history only. In place of `session orchard`, use `project kiln` for a project's history so far, `exclude kiln` to keep future history out too, or `before 2031-04-02` for history before that local day in the configured time zone. These also remove copied replies and prevent reimport. Nothing is sent. Decisions stay.
+Find a message or note by searching for its words under `$GROVEMEMORY_DIR/items` in the local record. Check the kind, text and date. The full id is the filename without `.md`.
+
+- `grovememory erase m1` takes one full message or note id. A full decision id from `what_holds` erases its whole source message. This removes the item, readings and decisions derived from it, its local history entry and current session title. It clears related search and brief data and **all** saved search words. The feeder passes the erasure to the configured server. Unsynced copies can still contain it.
+- `grovememory erase --history session orchard-2031-04-01` removes that session and its helpers from local history only. Copy the **full session id** from the original session log (for example, `sessionId` in Claude Code). Titles and id prefixes work only for searches. Check the removal count. Zero means no entries were removed, even on success.
+- In place of `session orchard-2031-04-01`, use `project kiln` for a project's history so far, `exclude kiln` to keep future history out too, or `before 2031-04-02` for history before that local day in the configured time zone. These also remove copied replies and prevent reimport. Nothing is sent. Decisions stay.
 
 ### Take decisions elsewhere
 
@@ -84,7 +87,7 @@ Run `grovememory past-page` and have the person open the printed address on this
 
 ### Read messages again
 
-`grovememory reread m1` previews the cost locally for an already read message. Give more ids separated by spaces. **Ask the person before adding `--apply`**. For ordinary messages this sends the text and relevant decisions to paid models for a new reading and comparison. The new readings take effect from the original dates. Old readings remain in the record and owner wording stands. For messages identified as scripts by the `not-mine` setting, applying permanently excludes their words and decisions from tools without a model call.
+`grovememory reread m1` previews the cost locally for an already read message. Use full message ids from the record files as above, separated by spaces. Decision and note ids do not work here. **Ask the person before adding `--apply`**. For ordinary messages this sends the text and relevant decisions to paid models for a new reading and comparison. The new readings take effect from the original dates. Old readings remain in the record and owner wording stands. For messages identified as scripts by the `not-mine` setting, applying permanently excludes their words and decisions from tools without a model call.
 
 ### Measure usage before memory
 
