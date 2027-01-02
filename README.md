@@ -14,7 +14,7 @@ You tell one session to hold the release. An hour later another one is about to 
 
 - **Nothing to write down.** It learns from the conversations you already have in Claude Code, Codex and GitHub Copilot CLI.
 - **It knows what holds now.** A new decision replaces the old one. Ask what the rule was last week, and it can still tell you.
-- **It finds what was said and done.** Your words, what agents answered, the commands they ran and what came back. This part is free, and GroveMemory sends none of it anywhere.
+- **It finds what was said and done.** Your words, what agents answered, the commands they ran and what came back. This part runs on your computer, and GroveMemory sends none of it anywhere.
 - **Every answer has a source.** You get the exact words, when they were said and where.
 
 ## See it work
@@ -67,13 +67,13 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-Setup asks whether you want search only, or search with decisions. You can add decisions later by running it again.
+GroveMemory is free and open source, all of it. Setup asks whether you want search only, or search with decisions. Decisions are read by hosted models, which you pay for through your own key. You can add them later by running setup again.
 
 | | Search only | Search with decisions |
 | --- | --- | --- |
 | Agents can look up past sessions | Yes | Yes |
 | Agents know what you decided, and what changed | No | Yes |
-| Cost | Free | About $4 for every 1,000 messages you type, up to your daily limit |
+| What you pay for | Nothing: it uses no hosted models | The hosted models: about $4 for every 1,000 messages you type, up to your daily limit |
 | Needs | Nothing else | A [Vercel AI Gateway](https://vercel.com/ai-gateway) or [OpenRouter](https://openrouter.ai/) key and the [GitHub CLI](https://cli.github.com/) |
 | GroveMemory sends out | Nothing | Your messages, after known secrets are removed |
 | Disk space | 60 MB and the history | About 1.6 GB more |
@@ -147,7 +147,7 @@ With a graphics card, GroveMemory is level with funes, which ranks with the same
 - **It reads every project.** Your agents' logs on this computer are read for all projects. Connecting a session decides who is told, not what is read.
 - **With decisions on, hosted models see your messages**, after known secrets are removed. They are paid for with your gateway key, not with your agent's subscription. A private detail can slip through. [What leaves your computer](docs/privacy.md)
 - **Past sessions stay until you remove them**, longer than your agent's own logs. You can [remove](docs/privacy.md#local-session-history) a message, a session, a project or everything before a day.
-- **Decisions cost about $4 for every 1,000 messages you type.** You set a daily limit, and reading stops there. [Costs](docs/costs.md)
+- **The models that read decisions cost about $4 for every 1,000 messages you type.** That goes to your gateway, none of it to us. You set a daily limit, and reading stops there. [Costs](docs/costs.md)
 - **It can be wrong.** A model can miss a decision or keep an old one, so check the source before something you can't undo. [Correct a decision](docs/corrections.md)
 
 ## When to use something else
