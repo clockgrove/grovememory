@@ -31,7 +31,7 @@ export type Redact = (message: NewMessage) => Promise<NewMessage>;
 
 export interface LogOptions {
   /** A previously seen prompt has been taken back in the transcript. */
-  rewound?: (message: string, at: string) => Promise<void>;
+  rewound?: (message: string, at: string, source: NewMessage) => Promise<void>;
   /** A legacy event may already have been saved before its completed item arrived. */
   hasLegacy?: (id: string) => Promise<boolean>;
   notMine?: (text: string) => boolean;
@@ -2115,10 +2115,14 @@ export async function messagesAfter(
   path: string,
   from: number,
   options: Pick<LogOptions, "withoutTerminal" | "allows" | "notMine"> = {},
+  confirmed?: (end: number) => void,
 ): Promise<NewMessage[]> {
   const only = { ...options, byFolder: false, withoutCopied: true };
-  if (basename(path) === "transcript_full.jsonl")
-    return (await messagesFrom(path, from, only)).messages;
+  if (basename(path) === "transcript_full.jsonl") {
+    const { messages, end } = await messagesFrom(path, from, only);
+    confirmed?.(end);
+    return messages;
+  }
   for (let back = 1 << 16; ; back *= 16) {
     const start = Math.max(0, from - back);
     const messages: NewMessage[] = [];

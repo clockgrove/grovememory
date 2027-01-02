@@ -111,4 +111,24 @@ test("Antigravity delivers decisions and news once, isolates subagents, and carr
   assert.equal(call("a", 8), "");
   h.cli(["connect", "on"]);
   assert.match(call("a", 9), /Choose pine floors/);
+  const logs = join(brain, "garden", ".system_generated/logs");
+  await mkdir(logs, { recursive: true });
+  const transcript = join(logs, "transcript_full.jsonl");
+  const history = join(folder, "history.jsonl");
+  for (const [step_index, display] of ["Choose mint", "Add thyme"].entries()) {
+    await appendFile(
+      transcript,
+      JSON.stringify({
+        step_index,
+        type: "USER_INPUT",
+        source: "USER_EXPLICIT",
+        content: "<USER_REQUEST>" + display + "</USER_REQUEST>",
+        created_at: new Date(Date.now() + 5000).toISOString(),
+      }) + "\n",
+    );
+    assert.equal(call("a", 10 + 3 * step_index), "");
+    await appendFile(history, JSON.stringify({ conversationId: "garden", display }) + "\n");
+    assert.match(call("a", 11 + 3 * step_index), new RegExp(display));
+    assert.equal(call("a", 12 + 3 * step_index), "");
+  }
 });

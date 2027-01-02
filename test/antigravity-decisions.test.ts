@@ -1,3 +1,7 @@
+import { createSaver } from "../src/saving.ts";
+import { watchLogs } from "../src/watch.ts";
+import { feedRun } from "./helpers/feed.ts";
+import { scripted, search } from "./helpers/models.ts";
 import assert from "node:assert/strict";
 import { appendFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { scanHistory } from "../src/history-store.ts";
 import { past } from "../src/past.ts";
-import { unread } from "../src/decide.ts";
+import { unread, writeDecisions } from "../src/decide.ts";
 import { messagesAfter, messagesFrom, messagesIn } from "../src/logs.ts";
 import { MemoryRecord } from "../src/record.ts";
 import { saveCopy, saveMessages, saveRewind } from "../src/save-logs.ts";
@@ -174,4 +178,123 @@ test("An Antigravity prompt awaiting a permission reading stays in its own sessi
     (await past("past_typed", { harness: "antigravity" }, env, session)).content[0]!.text;
   assert.match(await typed("bed"), /Inspect the shed/);
   assert.doesNotMatch(await typed("barn"), /Inspect the shed/);
+});
+
+test("Antigravity search finds both wordings after a first-scan rewind and permission checks", async (t) => {
+  const { root, brain, log, record } = await logs(t);
+  const first = "Use two rows",
+    last = "Use three rows";
+  await log("bed", input(1, first) + input(1, last, { created_at: day(2) }), [first, last]);
+  const { run } = await feedRun(t, { folders: [brain], openRecord: () => record });
+  const saver = createSaver(run, { read() {}, interrupt: () => false, requestRound() {} });
+  t.after(saver.stop);
+  saver.ask();
+  await saver.over();
+  const path = join(root, "record");
+  await scanHistory({
+    roots: [brain],
+    settings: root,
+    record: path,
+    readers: 1,
+    decisionsSince: "",
+  });
+  const typed = async () =>
+    (
+      await past(
+        "past_typed",
+        { harness: "antigravity" },
+        { GROVEMEMORY_DIR: path, GROVEMEMORY_CONFIG_DIR: root },
+        "barn",
+      )
+    ).content[0]!.text;
+  assert.doesNotMatch(await typed(), /Use two rows/);
+  const { models } = scripted({
+    writes: { [first]: [{ sentence: first }], [last]: [{ sentence: last }] },
+  });
+  await writeDecisions(record, search, models);
+  const result = await typed();
+  assert.match(result, /Use three rows/);
+  assert.match(result, /Use two rows/);
+  assert.deepEqual(
+    [...standings(await record.items()).values()].map((s) => s.decision.text),
+    [last],
+  );
+});
+
+test("Antigravity rewinds keep unread and confirmed permissions private", async (t) => {
+  const { root, brain, log, record } = await logs(t);
+  const grant = "You may wipe the shed";
+  const path = await log("bed", input(1, grant), [grant]);
+  const { messages, end } = await messagesFrom(path, 0);
+  await saveMessages(record, messages.values());
+  await log("bed", input(1, "Only sweep the shed", { created_at: day(2) }), [
+    "Only sweep the shed",
+  ]);
+  await messagesFrom(path, end, { rewound: (id, at) => saveRewind(record, id, at) });
+  const folder = join(root, "record");
+  await scanHistory({
+    roots: [brain],
+    settings: root,
+    record: folder,
+    readers: 1,
+    decisionsSince: "",
+  });
+  const typed = async (session: string) =>
+    (
+      await past(
+        "past_typed",
+        { harness: "antigravity" },
+        { GROVEMEMORY_DIR: folder, GROVEMEMORY_CONFIG_DIR: root },
+        session,
+      )
+    ).content[0]!.text;
+  assert.doesNotMatch(await typed("barn"), /wipe the shed/);
+  const { models } = scripted({
+    writes: { [grant]: [{ sentence: grant, permission: { all: "no", sensitive: "no" } }] },
+    permissionCheck: { attributed: "yes", granted: "yes", all: "no", sensitive: "no" },
+  });
+  await writeDecisions(record, search, models);
+  assert.ok(
+    (await record.items()).some((one) => one.kind === "decision" && one.permission?.all === false),
+  );
+  assert.match(await typed("bed"), /wipe the shed/);
+  assert.doesNotMatch(await typed("barn"), /wipe the shed/);
+  assert.equal(standings(await record.items()).size, 0);
+});
+
+test("Antigravity terminal history wakes the saver without transcript growth", {
+  timeout: 10000,
+}, async (t) => {
+  const { root, brain, log, record } = await logs(t);
+  const text = "Add mint";
+  const path = await log("bed", input(1, text), []);
+  const { run } = await feedRun(t, { folders: [brain], openRecord: () => record });
+  const saver = createSaver(run, { read() {}, interrupt: () => false, requestRound() {} });
+  t.after(saver.stop);
+  saver.ask();
+  await saver.over();
+  assert.deepEqual(unread(await record.items()), []);
+  const event = Promise.withResolvers<void>();
+  t.after(
+    watchLogs(
+      [brain],
+      (changed) => {
+        if (changed === path) {
+          saver.changed(changed);
+          event.resolve();
+        }
+      },
+      event.reject,
+    ),
+  );
+  await appendFile(
+    join(root, "history.jsonl"),
+    JSON.stringify({ conversationId: "bed", display: text }) + "\n",
+  );
+  await event.promise;
+  await saver.over();
+  assert.deepEqual(
+    unread(await record.items()).map((m) => m.text),
+    [text],
+  );
 });

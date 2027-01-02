@@ -10,6 +10,7 @@ import {
   watch,
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
+import { terminalChanges } from "./antigravity-entries.ts";
 import { logChild, type LogLevel, unavailableFolder } from "./logs.ts";
 
 /** On macOS each new watch starts all the others again, and what changes in that moment is missed. So one
@@ -94,11 +95,21 @@ export function watchLogs(
         level === "session-state"
       )
         folder = realpathSync(given);
-      if (history && level === "sessions" && !indexes.has(folder)) {
+      if ((level === "brain" || (history && level === "sessions")) && !indexes.has(folder)) {
         const parent = dirname(folder);
-        const watcher = watch(parent, (_, name) => {
-          if (name === "session_index.jsonl") changed(join(parent, name));
-        });
+        const notify =
+          level === "brain"
+            ? terminalChanges(
+                folder,
+                (path) => {
+                  if (indexes.has(folder)) changed(path);
+                },
+                failed,
+              )
+            : (name: string | null) => {
+                if (name === "session_index.jsonl") changed(join(parent, name));
+              };
+        const watcher = watch(parent, (_, name) => notify(name));
         watcher.on("error", failed);
         indexes.set(folder, watcher);
       }
@@ -142,5 +153,6 @@ export function watchLogs(
     for (const watcher of watchers.values()) watcher?.close();
     watchers.clear();
     for (const watcher of indexes.values()) watcher.close();
+    indexes.clear();
   };
 }

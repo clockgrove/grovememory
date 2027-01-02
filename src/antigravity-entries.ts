@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { existsSync, statSync } from "node:fs";
+import { open, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -79,6 +79,48 @@ export async function antigravityCopy(path: string) {
       }
     return { copy: { session, of, until }, own };
   }
+}
+
+/** Terminal history may arrive after the last write to the transcript.
+ * Follow complete lines and notify only the conversations named in them. */
+export function terminalChanges(
+  brain: string,
+  changed: (path: string) => void,
+  failed: (error: Error) => void,
+) {
+  const path = join(dirname(brain), "history.jsonl");
+  let offset = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+  let work = Promise.resolve();
+  async function scan() {
+    const file = await open(path, "r");
+    try {
+      const { size } = await file.stat();
+      if (size === offset) return;
+      if (offset) {
+        const last = Buffer.alloc(1);
+        await file.read(last, 0, 1, offset - 1);
+        // Replaced file, or a partial row at watcher startup.
+        if (size < offset || last[0] !== 10) offset = 0;
+      }
+    } finally {
+      await file.close();
+    }
+    const sessions = new Set<string>();
+    for await (const { line, end, whole } of lines(path, offset)) {
+      const id = parse(line)?.conversationId;
+      if (isSessionId(id)) sessions.add(id);
+      if (whole) offset = end;
+    }
+    for (const session of sessions)
+      changed(join(brain, session, ".system_generated/logs/transcript_full.jsonl"));
+  }
+  return (name: string | null) => {
+    if (name !== null && name !== "history.jsonl") return;
+    work = work.then(scan).catch((error) => {
+      if (error.code === "ENOENT") offset = 0;
+      else failed(error);
+    });
+  };
 }
 
 async function* terminal(brain: string) {
@@ -215,7 +257,7 @@ export async function visitAntigravity(
     decisions?: {
       reached(end: number): void;
       steps: Step[];
-      removed: Map<string, string>;
+      removed: Map<NewMessage, string>;
       from: number;
     };
     projects?: Readonly<Record<string, string>> | undefined;
@@ -271,7 +313,7 @@ export async function visitAntigravity(
         const prior = steps.pop()!;
         ({ reply, pending } = prior);
         if (prior.message && end > from && filters.allows(session, time))
-          removed.set(prior.message.id, at);
+          removed.set(prior.message, at);
       }
       steps.push({
         index: row.step_index,
@@ -396,12 +438,12 @@ export async function antigravityMessages(
     let candidate = false;
     for await (const { line, whole, end } of lines(path, from)) {
       if (!whole) break;
-      reached(end);
       const type = parse(line)?.type;
       if (type === "USER_INPUT" || type === "ASK_QUESTION" || type === "GENERIC") {
         candidate = true;
         break;
       }
+      reached(end);
     }
     if (!candidate) return [];
   }
@@ -412,7 +454,7 @@ export async function antigravityMessages(
   if (!info || (!info.prompts.length && !info.slash) || info.parent) return [];
   if (from && (await stat(path)).size === from) return [];
   const steps: Step[] = [];
-  const removed = new Map<string, string>();
+  const removed = new Map<NewMessage, string>();
   const allows = options.allows ?? (() => true);
   await visitAntigravity(
     path,
@@ -455,7 +497,7 @@ export async function antigravityMessages(
       decisions: { reached, steps, removed, from },
     },
   );
-  for (const [id, at] of removed) await options.rewound?.(id, at);
+  for (const [message, at] of removed) await options.rewound?.(message.id, at, message);
   return steps.flatMap(({ end, message, choice }) =>
     end > from && message
       ? [{ message, way: choice ? ("dialog" as const) : ("typed" as const), terminal: true }]

@@ -33,7 +33,7 @@ import {
   type Message,
   type Reading,
 } from "./items.ts";
-import { idOf, isLive, isWhole, liveOf, readingsOf, stemOf } from "./readings.ts";
+import { idOf, isLive, isWhole, liveOf, readingsOf, REWOUND, stemOf } from "./readings.ts";
 import type { Models } from "./models.ts";
 import type { MemoryRecord } from "./record.ts";
 import type { MemorySearch } from "./search.ts";
@@ -75,17 +75,30 @@ export function dueToRead(items: readonly Item[]) {
   const readings = items.filter((item) => item.kind === "reading");
   const read = new Set(readings.filter((one) => !isLive(one)).map(({ message }) => message));
   const whole = new Set(readings.filter(isWhole).map(({ message }) => message));
-  return threadsOf(items).map((thread) => ({
+  const threads = threadsOf(items).map((thread) => ({
     thread,
     due: thread.messages.filter(
       (message) => !read.has(message.id) || (thread.next(message) && !whole.has(message.id)),
     ),
   }));
+  // A rewind cancels decisions, but search still needs a permission check.
+  // Read each withdrawn turn alone so it cannot supply context to its replacement.
+  const withdrawn = new Set(readings.filter((one) => one.by === REWOUND).map((one) => one.message));
+  if (withdrawn.size) {
+    for (const one of readings) if (one.by !== REWOUND) withdrawn.delete(one.message);
+    for (const item of items) {
+      if (item.kind !== "message" || !withdrawn.has(item.id)) continue;
+      for (const thread of threadsOf([item])) threads.push({ thread, due: [item] });
+    }
+  }
+  return threads;
 }
 
 /** The messages that nothing has read yet. */
 export function unread(items: readonly Item[]): Message[] {
-  const read = new Set(items.flatMap((one) => (one.kind === "reading" ? [one.message] : [])));
+  const read = new Set(
+    items.flatMap((one) => (one.kind === "reading" && one.by !== REWOUND ? [one.message] : [])),
+  );
   return items.filter((item) => item.kind === "message").filter(({ id }) => !read.has(id));
 }
 

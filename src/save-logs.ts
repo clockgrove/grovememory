@@ -92,6 +92,7 @@ export async function saveMessages(
  * also takes precedence over a model call finishing after the rewind. */
 export async function saveRewind(record: MemoryRecord, message: string, saidAt: string) {
   const id = "rewind-" + createHash("sha256").update(message).digest("hex");
-  if ((await record.knows(id)) || !(await record.get(message))) return;
+  // Mark it before queuing even a first-scan source for its permission check.
+  if (await record.knows(id)) return;
   await record.add({ id, kind: "reading", by: REWOUND, message, saidAt, text: "", decisions: [] });
 }

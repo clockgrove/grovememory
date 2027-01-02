@@ -407,11 +407,18 @@ async function prepare(
     const from = done[path] ?? 0;
     const backlog = last.waiting?.[path];
     const read = async (offset: number, owed?: Set<string>) => {
-      for (const message of await messagesAfter(path, offset, {
-        ...options,
-        allows,
-        notMine: scripted,
-      })) {
+      for (const message of await messagesAfter(
+        path,
+        offset,
+        {
+          ...options,
+          allows,
+          notMine: scripted,
+        },
+        (end) => {
+          if (!owed) positions[path] = Math.min(size, end);
+        },
+      )) {
         if ((owed && !owed.has(message.id)) || !isNews(message)) continue;
         if (owed) waited.add(message.id);
         found.set(message.id, message);
