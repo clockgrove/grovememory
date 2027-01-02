@@ -44,7 +44,7 @@ const claude: Agent = {
   reader: () => undefined,
 };
 
-export const codex: Agent = {
+export const codex = {
   name: "Codex",
   shortName: "Codex",
   binary: "codex",
@@ -64,7 +64,7 @@ export const codex: Agent = {
   // GroveMemory budgets its own output and marks the whole delivery as told.
   additionalContextLimit: 0,
   reader: (first) => (first?.type === "session_meta" ? new CodexLog(first.payload) : undefined),
-};
+} satisfies Agent;
 
 export const copilotEvents = new Map([
   ["postToolUse", "PostToolUse"],

@@ -43,8 +43,8 @@ function antigravityParent(brain: string, session: string) {
     if (isSessionId(direct) && direct !== session) return direct;
     // The binary reference can contain both trajectory and conversation UUIDs.
     if (!(row.data instanceof Uint8Array)) return;
-    const ids = Buffer.from(row.data)
-      .toString()
+    const ids = new TextDecoder()
+      .decode(row.data)
       .match(/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}/gi)
       ?.filter((id) => id !== session);
     return (
