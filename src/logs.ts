@@ -6,7 +6,7 @@
  * needs a step of its own.
  */
 import { type LongMessage, messageText, opening } from "./long-message.ts";
-import { t3, t3Prompts, type T3Thread } from "./t3.ts";
+import { t3, t3Prompts, type T3Thread, t3Version } from "./t3.ts";
 import { isSessionId } from "./ids.ts";
 import { CopilotLog, unattendedPrompt } from "./copilot-logs.ts";
 import { CodexLog } from "./codex-logs.ts";
@@ -81,8 +81,14 @@ export interface LogOptions {
 /** What the project at an address or in a folder is called, for as long as the caller keeps it. */
 export class Known {
   #sessions?: Map<string, T3Thread>;
+  #version?: string;
   projected() {
-    return (this.#sessions ??= t3().sessions);
+    const version = t3Version();
+    if (!this.#sessions || !version || this.#version !== version) {
+      this.#version = version;
+      this.#sessions = t3().sessions;
+    }
+    return this.#sessions;
   }
   antigravity?: import("./antigravity-entries.ts").AntigravityIndex;
   /** Every former name found, with the name now. */
@@ -909,6 +915,7 @@ function invalidHeader(row: Row) {
 
 /** Read only enough of a changed log to link helpers before importing any entries. */
 export async function historyHeader(path: string, harness?: "codex" | "copilot" | SearchHarness) {
+  let pending: string | undefined;
   const expected = searchAgents.find((agent) => agent.harness === harness);
   for await (const { line } of storeLines(path, 0, 8192)) {
     let row: Row;
@@ -931,7 +938,17 @@ export async function historyHeader(path: string, harness?: "codex" | "copilot" 
       return { harness: "codex" as const, header: new CodexLog(row.payload, true) };
     if ((!harness || harness === "copilot") && row?.type === "session.start")
       return { harness: "copilot" as const, header: new CopilotLog(row.data, row.timestamp, true) };
-    // An explicit directory may contain Claude logs. Stop at their first valid row.
+    // Queue and title rows can precede the first evidence of the entrypoint.
+    if (
+      !harness &&
+      typeof row.sessionId === "string" &&
+      !row.entrypoint &&
+      row.type !== "user" &&
+      row.type !== "assistant"
+    ) {
+      pending = row.sessionId;
+      continue;
+    }
     if (!harness && typeof (row.forkedFrom?.sessionId ?? row.sessionId) === "string")
       return {
         harness: "claude-code" as const,
@@ -939,6 +956,7 @@ export async function historyHeader(path: string, harness?: "codex" | "copilot" 
         t3: row.entrypoint === "t3-code",
       };
   }
+  if (pending) return { harness: "claude-code" as const, session: pending, t3: undefined };
 }
 
 async function parentMetadata(files: string[], session: string) {
@@ -1232,7 +1250,7 @@ export async function* find(
   } = options;
   const seen = new Set<string>();
   const known = shared ?? new Known();
-  const projected = () => options.t3Sessions ?? known.projected();
+
   const { renamed, names, places: repositories } = known;
   /** The project at `owner/name` on GitHub, under the name its repository has now. */
   const named = (address: string) => {
@@ -1297,6 +1315,8 @@ export async function* find(
 
   for (const part of parts) {
     const { path, from, observe, helper, history, skippedCall, historyStore } = part;
+    let sessions = options.t3Sessions;
+    const projected = () => (sessions ??= known.projected());
     if (basename(path) === "transcript_full.jsonl") {
       const { antigravityMessages, conversation } = await import("./antigravity-entries.ts");
       if (conversation(path)) {
@@ -1542,8 +1562,11 @@ export async function* find(
       const owner = row.forkedFrom?.sessionId ?? row.sessionId;
       const inT3 = reader instanceof CodexLog ? reader.t3 : !reader && row.entrypoint === "t3-code";
       const thread = inT3 ? projected().get(owner) : undefined;
-      const automated = inT3 && automatedT3(row, thread, t3Prompt, !!reader, !!helper);
-      if (automated && !reader && !thread && end > from) count(WAITING_T3);
+      const automated =
+        inT3 &&
+        automatedT3(row, thread, t3Prompt, !!reader, !!helper, () => {
+          if (end > from) count(WAITING_T3);
+        });
       if (placed && !reader && row.type === "assistant" && !row.isCompactSummary) {
         const blocks: Row[] = Array.isArray(row.message?.content) ? row.message.content : [];
         const asked = blocks.flatMap((block) =>
@@ -1925,6 +1948,7 @@ function automatedT3(
   t3Prompt: ReturnType<typeof t3Prompts>,
   codex: boolean,
   helper: boolean,
+  waiting: () => void,
 ) {
   const input =
     row.type === "attachment" && row.attachment?.type === "queued_command" ? row.attachment : row;
@@ -1935,8 +1959,12 @@ function automatedT3(
       : [];
     const raw = typeof content === "string" ? content : blocks.map((b) => b.text).join("\n");
     if (raw) {
-      const prompt = t3Prompt(thread, raw, new Date(row.sentAtMs ?? row.timestamp).getTime());
-      if (prompt.text !== raw) {
+      const command = !codex && typeof content === "string" ? claudeCommand(raw) : undefined;
+      const lookup = command?.command
+        ? [command.command, command.words.trim()].join(" ").trim()
+        : raw;
+      const prompt = t3Prompt(thread, lookup, row.sentAtMs ?? row.timestamp);
+      if (prompt.text !== lookup) {
         if (input !== row && typeof content === "string") input.prompt = prompt.text;
         else if (typeof content === "string") row.message.content = prompt.text;
         else {
@@ -1949,9 +1977,8 @@ function automatedT3(
           }
         }
       }
-      const human = codex
-        ? row.userTurn && (thread ? prompt.typed === true : prompt.typed !== false)
-        : prompt.typed === true;
+      const human = prompt.typed ?? (codex && row.userTurn);
+      if (prompt.typed === undefined && !human && !helper) waiting();
       if (human && !helper) input.origin = { kind: "human" };
       else return true;
     }
@@ -2251,11 +2278,14 @@ export async function messagesAfter(
     const start = Math.max(0, from - back);
     const messages: NewMessage[] = [];
     let unseen = false;
+    let waiting = false;
     const count: Count = (what) => {
       unseen ||= what === UNSEEN;
+      waiting ||= what === WAITING_T3;
     };
     for await (const { message } of find([{ path, from, start }], only, count))
       messages.push(message);
+    if (waiting) confirmed?.(from);
     const whole = messages.every(({ title, answering }) => title && answering);
     if (start === 0 || (whole && !unseen)) return messages;
     // An untitled session is not worth reading a whole log for.

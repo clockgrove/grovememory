@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { projectName } from "./items.ts";
 
 const id = z.string().min(1);
 const provider = z.object({
@@ -11,7 +12,7 @@ const provider = z.object({
   nativeThreadRef: z.object({ nativeId: id.nullable() }).nullish(),
 });
 const thread = z.object({ id, title: z.string(), projectId: id.optional() });
-const project = z.object({ id, title: id.optional(), name: id.optional() });
+const project = z.object({ project_id: id, title: z.string() });
 const message = z.object({
   threadId: id,
   role: z.literal("user"),
@@ -25,6 +26,7 @@ const message = z.object({
 export interface T3Thread {
   title: string;
   project?: string;
+  through?: number;
   prompts: Map<string, { at: number; typed: boolean }[]>;
 }
 
@@ -41,14 +43,11 @@ function read(db: DatabaseSync) {
       yield JSON.parse(String(row.payload_json));
   }
   const projects = new Map<string, string>();
-  if (
-    db
-      .prepare("SELECT 1 FROM sqlite_schema WHERE name='orchestration_v2_projection_projects'")
-      .get()
-  )
-    for (const row of rows("projects")) {
-      const { id, title, name } = project.parse(row);
-      if (title || name) projects.set(id, (title ?? name)!);
+  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='projection_projects'").get())
+    for (const row of db.prepare("SELECT project_id, title FROM projection_projects").iterate()) {
+      const { project_id, title } = project.parse(row);
+      const name = projectName(title);
+      if (name) projects.set(project_id, name);
     }
   const threads = new Map<string, T3Thread>();
   for (const row of rows("threads")) {
@@ -83,12 +82,26 @@ function read(db: DatabaseSync) {
   return sessions;
 }
 
+const database = () =>
+  join(process.env.T3CODE_HOME || join(homedir(), ".t3"), "userdata", "statev2.sqlite");
+
+// A scan can outlive a write to an existing thread, including a WAL checkpoint.
+export function t3Version() {
+  const path = database();
+  try {
+    return [path, path + "-wal"]
+      .map((file) => {
+        const info = statSync(file, { bigint: true, throwIfNoEntry: false });
+        return info && [info.ino, info.size, info.ctimeNs].join("/");
+      })
+      .join(":");
+  } catch {
+    return undefined;
+  }
+}
+
 export function t3(): { sessions: Map<string, T3Thread>; problem?: string } {
-  const path = join(
-    process.env.T3CODE_HOME || join(homedir(), ".t3"),
-    "userdata",
-    "statev2.sqlite",
-  );
+  const path = database();
   try {
     if (!existsSync(path))
       return { sessions: new Map(), problem: "database missing or inaccessible" };
@@ -112,16 +125,30 @@ const note =
 // Each native log has its own cursor, even when it shares a thread.
 export function t3Prompts() {
   const used = new Set<object>();
-  return (thread: T3Thread | undefined, raw: string, time: number) => {
+  return (thread: T3Thread | undefined, raw: string, timestamp: string | number) => {
     const text = raw.replace(note, "");
     if (text !== raw) return { text, typed: false };
     // A thread may switch providers. Never consume a prompt just because it
     // comes next in that thread. Its projection precedes its native log row.
+    const time = new Date(timestamp).getTime();
+    const wholeSecond =
+      typeof timestamp === "string" &&
+      /:\d\d(?:Z|[+-]\d\d:?\d\d)?$/.test(timestamp) &&
+      !timestamp.includes(".");
+    const through = time + (wholeSecond ? 999 : 0);
+    // History workers receive their own copy and checkpoint the range they consulted.
+    if (thread && Number.isFinite(through)) thread.through = Math.max(thread.through ?? 0, through);
     const matches = thread?.prompts.get(digest(text));
-    const index = matches?.findLastIndex((m) => m.at <= time) ?? -1;
+    const index = matches?.findLastIndex((m) => m.at <= through) ?? -1;
     const match = matches?.[index];
-    if (!match || used.has(match) || matches?.[index - 1]?.at === match.at)
-      return { text, typed: undefined };
+    if (!match) return { text, typed: undefined };
+    const previous = matches?.[index - 1];
+    if (
+      used.has(match) ||
+      previous?.at === match.at ||
+      (wholeSecond && previous && previous.at >= time)
+    )
+      return { text, typed: false };
     used.add(match);
     return { text, typed: match.typed };
   };

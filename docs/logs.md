@@ -6,9 +6,9 @@ For Codex and Copilot CLI, the readers keep plain and multiline text, pastes, an
 
 ## T3 Code
 
-GroveMemory reads the usual Claude Code, Codex and Antigravity CLI logs. It opens the local T3 Code database read-only to match each native session to its thread. Switching agents in a thread keeps each message under the agent that ran it. The thread supplies its title and project when available. A project you set for a session still takes precedence.
+GroveMemory reads the usual Claude Code, Codex and Antigravity CLI logs. It opens the local T3 Code database read-only to match each native session to its thread. Switching agents in a thread keeps each message under the agent that ran it. The thread supplies its title and links to the project title, which follows the usual project naming rules (for example, `My App` becomes `my-app`). A project you set for a session still takes precedence.
 
-The reader checks each prompt against the thread's text and creation time. A user message counts as yours only when you sent it and it has no scheduled task. Codex also identifies the turn's trigger. Claude Code marks T3 Code prompts as SDK input and Antigravity CLI can lack a terminal history row. Search keeps automated prompts as messages, strips T3 Code's sender note and checks slash commands even when there is no note. Only your prompts go to the decision reader.
+The reader checks each prompt against the thread's text and creation time. A user message counts as yours only when you sent it and it has no scheduled task. A matching T3 Code message takes precedence over the turn trigger. When you continue in a terminal, a Codex user turn or matching Antigravity terminal history still identifies your input. Claude Code marks T3 Code prompts as SDK input and Antigravity CLI can lack a terminal history row. Search keeps automated prompts as messages, strips T3 Code's sender note and checks slash commands even when there is no note. Only your prompts go to the decision reader.
 
 If the database is unavailable, the native logs remain searchable. A Codex user turn still identifies your input. The reader leaves unconfirmed SDK and Antigravity requests untyped. Once the database is readable, a full scan updates the same history entries, even for unchanged logs. See [installation checks](install.md#t3-code).
 

@@ -809,6 +809,21 @@ type LogRef = { n: number; key: string; projected?: boolean };
 const checkpointReader = (kind: Job["kind"]) =>
   kind === "codex" || kind === "copilot" ? kind : null;
 
+// Only projected prompts already in range of this native log can change
+// an earlier classification. A later turn may belong to another provider.
+function revision(thread: T3Thread, through: number) {
+  const prompts = [];
+  for (const [key, list] of thread.prompts) {
+    const prior = list.filter((prompt) => prompt.at <= through);
+    if (prior.length) prompts.push([key, prior]);
+  }
+  return through + ":" + hash(JSON.stringify([thread.title, thread.project, prompts]));
+}
+
+function checkpointTime(previous?: string | null) {
+  return Number(previous?.match(/\/(\d+):[^/]+$/)?.[1] ?? 0);
+}
+
 interface Candidate {
   projection?: Job["projection"];
   refresh?: boolean;
@@ -954,16 +969,8 @@ export class HistoryFill {
     }
     const sessions = t3().sessions;
     // Checkpoint only hashes. Several native sessions may use one app thread.
-    const revisions = new Map<T3Thread, string>();
     const projections = new Map<string, NonNullable<Job["projection"]>>();
-    for (const [session, thread] of sessions) {
-      if (!revisions.has(thread))
-        revisions.set(
-          thread,
-          hash(JSON.stringify([thread.title, thread.project, ...thread.prompts])),
-        );
-      projections.set(hash(session), { session, thread });
-    }
+    for (const [session, thread] of sessions) projections.set(hash(session), { session, thread });
     // A helper's log can come before its parent's, and a parent's log can be gone. So the header
     // of every changed log is read before any entry: it says which harness wrote a log that is in
     // a folder of no known kind, and which session a helper was started by.
@@ -978,19 +985,12 @@ export class HistoryFill {
         if (!index) brains.set(brain, (index = this.#antigravity.load(brain)));
         const details = (await index).get(session) ?? { prompts: [] };
         if (details.parent) links.push(["s" + hash(session), "s" + hash(details.parent)]);
-        // Re-request redacted entries from the same log only when its workspace
-        // or helper status changes, not on every appended step.
         const projection = projections.get(hash(session));
+        const previous = writer?.logs.get(one.key)?.stamp;
         const metadata =
           "/" +
-          hash(
-            JSON.stringify([
-              details.workspace,
-              details.parent,
-              ...(projection ? [revisions.get(projection.thread)] : []),
-            ]),
-          );
-        const previous = writer?.logs.get(one.key)?.stamp;
+          hash(JSON.stringify([details.workspace, details.parent])) +
+          (projection ? "/" + revision(projection.thread, checkpointTime(previous)) : "");
         found.push({
           ...one,
           kind: "antigravity",
@@ -1012,7 +1012,9 @@ export class HistoryFill {
       const saved = writer?.logs.get(one.key);
       const [native, prior] = saved?.stamp?.split("/").slice(5) ?? [];
       let key = native;
-      const discover = sessions.size && !native;
+      const discover =
+        (sessions.size && !native) ||
+        (native === "?" && saved?.stamp?.split("/")[2] !== String(one.size));
       if (!discover && saved?.stamp?.split("/").slice(0, 5).join("/") === one.stamp) {
         if (saved.reader === "codex" || saved.reader === "copilot") readers.set(path, saved.reader);
       } else if (
@@ -1032,7 +1034,12 @@ export class HistoryFill {
           return;
         }
         if (detected.harness === "claude-code") {
-          key = detected.t3 && detected.session ? hash(detected.session) : undefined;
+          key =
+            detected.t3 === undefined
+              ? "?"
+              : detected.t3 && detected.session
+                ? hash(detected.session)
+                : undefined;
         } else if (detected.harness === "codex" || detected.harness === "copilot") {
           const { harness, header } = detected;
           key =
@@ -1046,12 +1053,14 @@ export class HistoryFill {
         }
       }
       const projection = key && projections.get(key);
-      const revision = projection ? revisions.get(projection.thread) : undefined;
-      if (key || sessions.size || native) one.stamp += "/" + (key || "-") + "/" + (revision ?? "-");
+      const current = projection
+        ? revision(projection.thread, checkpointTime(saved?.stamp))
+        : undefined;
+      if (key || sessions.size || native) one.stamp += "/" + (key || "-") + "/" + (current ?? "-");
       found.push({
         ...one,
         kind: readers.get(path) ?? "claude-code",
-        ...(projection && { projection, refresh: prior !== revision }),
+        ...(projection && { projection, refresh: prior !== current }),
       });
     });
     const titles = new Map<string, Pick<Candidate, "path" | "kind" | "events">>();
@@ -1436,7 +1445,16 @@ export class HistoryFill {
             state: message.state,
           } satisfies Resumed);
         }
-        const { kind } = job.candidate;
+        const { kind, projection } = job.candidate;
+        if (projection && message.through !== undefined) {
+          const through = Math.max(
+            message.through,
+            job.job.start ? checkpointTime(job.candidate.stamp) : 0,
+          );
+          job.candidate.stamp =
+            job.candidate.stamp.slice(0, job.candidate.stamp.lastIndexOf("/") + 1) +
+            revision(projection.thread, through);
+        }
         if (!writer.again.has(log.n))
           writer.checkpoint(log, job.candidate.stamp, job.resume ?? null, checkpointReader(kind));
         tx!.ended.push(job);

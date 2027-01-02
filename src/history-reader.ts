@@ -162,6 +162,7 @@ export type FromReader =
       version: number;
       at?: number;
       state?: ReaderState;
+      through?: number;
       watermark?: Watermark;
     }
   | { type: "dropped"; job: number }
@@ -701,6 +702,7 @@ export function serve(port: MessagePort) {
       stamp,
       job: job.job,
       version,
+      ...(projection && { through: projection.thread.through }),
       ...(watermark && { watermark }),
       ...(ended && { at: ended.at, state: ended.state }),
     });

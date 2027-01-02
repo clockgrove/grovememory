@@ -408,7 +408,8 @@ export async function visitAntigravity(
       pending.length = 0;
       if (!filters.decisions && Number.isSafeInteger(step)) context.push({ step, reply });
       const raw = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(text)?.[1]?.trim();
-      const prompt = raw && (thread || !interactive) ? t3Prompt(thread, raw, time) : undefined;
+      const prompt =
+        raw && (thread || !interactive) ? t3Prompt(thread, raw, row.created_at) : undefined;
       const request = prompt?.text ?? raw;
       if (!request) {
         reply = undefined;
@@ -417,13 +418,18 @@ export async function visitAntigravity(
       const digest = hash(request);
       const count = prompts.get(digest) ?? 0;
       if (count) prompts.set(digest, count - 1);
-      else if (!thread && filters.decisions && !awaitingHistory && end > filters.decisions.from) {
+      else if (
+        prompt?.typed === undefined &&
+        filters.decisions &&
+        !awaitingHistory &&
+        end > filters.decisions.from
+      ) {
         // Terminal history may be flushed after the transcript. Recheck
         // from this row on the next scan, even if only history changed.
         awaitingHistory = true;
         (filters.decisions.awaitingTerminal ?? filters.decisions.reached)(end - size - 1);
       }
-      if ((thread ? prompt?.typed : count) && !info.parent && !filters.notMine(request))
+      if ((prompt?.typed ?? count) && !info.parent && !filters.notMine(request))
         await sink.entry({ ...source, id, at, kind: "typed", text: request, ...reply });
       else
         await sink.entry({ ...source, id, at, kind: "message", text: request, unattended: true });
@@ -582,7 +588,14 @@ export async function antigravityMessages(
       allows,
       acceptsContext: options.acceptsContext ?? (() => true),
       notMine: options.notMine ?? (() => false),
-      decisions: { reached, steps, removed, from, awaitingTerminal: options.awaitingTerminal },
+      // T3 attribution can arrive without any terminal history write.
+      decisions: {
+        reached,
+        steps,
+        removed,
+        from,
+        awaitingTerminal: thread ? undefined : options.awaitingTerminal,
+      },
     },
   );
   for (const [message, at] of removed) await options.rewound?.(message.id, at, message);

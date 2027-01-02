@@ -432,7 +432,8 @@ async function prepare(
           known: logs,
         },
         (end, retry) => {
-          if (owed || options.withoutTerminal) return;
+          if (owed || (options.withoutTerminal && basename(path) === "transcript_full.jsonl"))
+            return;
           positions[path] = Math.min(size, end);
           if (retry !== undefined) terminal?.retry(path, retry);
         },
