@@ -20,7 +20,7 @@ grovememory setup
 
 The global package includes everything for local session search. For offline setup use `grovememory setup --search-only --no-rerank`. You can ignore npm's notice about install scripts. GroveMemory works without them.
 
-Choose **search only** by typing `search`. For the same installation without a terminal run `grovememory setup --search-only`. It installs hooks and runs a service that indexes [past sessions](privacy.md#local-session-history) on this computer. The service makes no network requests. Search is free and needs no GitHub sign-in, model key, model download, start date or spending limit.
+Choose **search only** by typing `search`. For the same installation without a terminal run `grovememory setup --search-only`. It installs hooks and runs a service that indexes [past sessions](privacy.md#local-session-history) on this computer. The service makes no network requests. Search uses no hosted models, so there is nothing to pay for. It needs no GitHub sign-in, model key, model download, start date or spending limit.
 
 On Apple silicon or Linux with an NVIDIA card, both modes offer [better ordering](search.md#better-ordering-for-past_find) for `past_find`. The optional downloads default to yes even without a terminal. Decline or pass `--no-rerank` to skip them. You can run `grovememory rerank on` later.
 

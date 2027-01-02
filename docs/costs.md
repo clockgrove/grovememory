@@ -1,6 +1,6 @@
 # What it costs
 
-GroveMemory is free. You pay for the models that read your messages.
+GroveMemory is free and open source, all of it. What can cost money is what it runs on: the hosted models that read your messages when decisions are on, and Cloudflare if you install the web app. You pay those services directly.
 
 | | Cost |
 | --- | --- |
