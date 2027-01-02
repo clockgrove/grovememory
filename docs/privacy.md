@@ -12,7 +12,9 @@ With search only, sessions connect automatically. Any shell running as you can u
 
 With decisions, setup asks whether new sessions should connect automatically (default yes). **Connected sessions hear what you type in other sessions.** Automatic connection waits for evidence of an interactive run in the log. Unattended runs need a manual connection. If you decline or have never answered, only sessions connected by hand and their copies hear updates. Connecting never transfers permission.
 
-Use `grovememory connect off` in a session to stop delivery and session commands. Copies inherit that choice until switched separately. The [page switch and global pause](hook.md) also apply to automatic connections. Disconnecting leaves the history on disk.
+Use `grovememory connect off` in a session to stop delivery and commands that use that session’s id. Copies inherit that choice until switched separately. The [page switch and global pause](hook.md) also apply to automatic connections. Disconnecting leaves the history on disk.
+
+Even with decisions on, any shell running as you can set `GROVEMEMORY_PI_ROAM=1` and use the four [past session tools](tools.md#past-sessions) without a session id. This gives search only. Switching off one session cannot stop these searches. Use the [global switch](hook.md) to stop them.
 
 ## Local session history
 

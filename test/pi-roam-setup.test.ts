@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { chmod, mkdir, readFile, readlink, stat, symlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { home } from "./helpers/setup.ts";
 
@@ -82,4 +83,58 @@ test("setup and uninstall leave an edited Pi Roam block for the owner to review"
     assert.match(h.cli(args, 1), /edited GroveMemory block/);
     assert.equal(await readFile(file, "utf8"), edited);
   }
+});
+
+test("Pi Roam alone requires search only before decisions setup asks for a key", async (t) => {
+  const h = await home(t, false);
+  await writeFile(join(h.root, "pi-roam"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  const out = h.setup("decisions\n", 1, false, true);
+  assert.match(out, /Pi Roam has search only.*grovememory setup --search-only/);
+  assert.doesNotMatch(out, /Models key|fetch models/);
+  await assert.rejects(stat(h.unit), { code: "ENOENT" });
+  h.cli(["setup", "--search-only"]);
+  assert.match(h.cli(["setup", "--check"]), /Pi Roam search block OK/);
+});
+
+test("Pi Roam preserves a linked instructions file through setup and uninstall", async (t) => {
+  const h = await home(t, false);
+  await writeFile(join(h.root, "pi-roam"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  const file = join(h.root, ".config/pi/AGENTS.md");
+  const target = join(h.root, "notes");
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(target, "Keep these notes.");
+  await symlink("../../notes", file);
+  h.cli(["setup", "--search-only"]);
+  assert.match(await readFile(target, "utf8"), /past_find/);
+  assert.match(h.cli(["setup", "--check"]), /Pi Roam search block OK/);
+  h.cli(["uninstall"]);
+  assert.equal(await readlink(file), "../../notes");
+  assert.equal(await readFile(target, "utf8"), "Keep these notes.");
+  h.cli(["uninstall"]);
+});
+
+test("Pi Roam commands carry custom settings into a fresh shell", async (t) => {
+  const h = await home(t, false);
+  await writeFile(join(h.root, "pi-roam"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  const settings = join(h.root, "other settings");
+  h.env.GROVEMEMORY_CONFIG_DIR = settings;
+  h.cli(["setup", "--search-only"]);
+  const file = join(h.root, ".config/pi/AGENTS.md");
+  const text = await readFile(file, "utf8");
+  const commands = [...text.matchAll(/^- `([^`]+)`/gm)];
+  assert.equal(commands.length, 4);
+  for (const [, command] of commands) {
+    const output = execFileSync(
+      "/bin/sh",
+      [
+        "-c",
+        'grovememory() { echo "$GROVEMEMORY_PI_ROAM $GROVEMEMORY_CONFIG_DIR $1 $2"; }\n' + command,
+      ],
+      { env: {}, encoding: "utf8" },
+    );
+    assert.equal(output.trim(), "1 " + settings + " session " + command!.match(/past_\w+/)![0]);
+  }
+  assert.match(h.cli(["setup", "--check"]), /Pi Roam search block OK/);
+  h.cli(["uninstall"]);
+  await assert.rejects(stat(file), { code: "ENOENT" });
 });

@@ -57,7 +57,7 @@ Other calls, including `add_note`, get no such rule. `grovememory setup --check`
 
 ## Pi Roam
 
-Pi Roam has search only. Setup finds local Pis and adds a marked block to `~/.config/pi/AGENTS.md`. Start a new session to read it. There are no Pi Roam hooks, decision capture or automatic updates.
+Pi Roam has search only. If it is your only agent, run `grovememory setup --search-only`. Decisions require logs from another supported agent. Setup finds local Pis and adds a marked block to `~/.config/pi/AGENTS.md`. If the file is a symbolic link, setup updates its target. The commands include your custom settings directory if you use one. Start a new session to read it. There are no Pi Roam hooks, decision capture or automatic updates.
 
 In Pi Roam's shell, run `GROVEMEMORY_PI_ROAM=1 grovememory session past_find blue gate --harness pi-roam`. The four past tools work without a session id even with decisions on.
 
