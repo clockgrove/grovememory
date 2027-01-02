@@ -10,7 +10,11 @@ import { Usage } from "../../src/usage.ts";
 import { day } from "./items.ts";
 import { testRedactor } from "./redactor.ts";
 
-export async function batch(root: string, during: () => void) {
+export async function batch(
+  root: string,
+  during: () => void | Promise<void>,
+  onPiece?: () => void,
+) {
   const session = "kiln";
   const receivedAt = day(29);
   const record = new MemoryRecord(
@@ -66,7 +70,8 @@ export async function batch(root: string, during: () => void) {
   const shorten = record.shortenExtract.bind(record);
   let calls = 0;
   record.shortenExtract = async (parts) => {
-    if (++calls === 2) during();
+    onPiece?.();
+    if (++calls === 2) await during();
     return shorten(parts);
   };
   await saveExtracts(
