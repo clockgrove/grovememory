@@ -67,6 +67,8 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
+[T3 Code](docs/logs.md#t3-code) needs no extra setup. Search finds what you type under Claude Code, Codex or Antigravity CLI. With decisions on, your messages count just as they do in the agent's terminal. Agent and scheduled prompts stay out of decisions.
+
 [OpenCode](docs/install.md#opencode) has search only. You can find OpenCode sessions from any supported agent and search across agents from OpenCode.
 
 Antigravity CLI (`agy`) uses [local MCP tools](docs/install.md#antigravity-cli) for search and decisions. Setup offers to let the four past session tools run without prompting. After reopening, ask Antigravity to use `past_find` with words you remember. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.

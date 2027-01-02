@@ -22,7 +22,7 @@ The background service keeps your past sessions searchable. It reads the logs of
 
 Antigravity's app and IDE share the CLI's [MCP server settings](install.md#antigravity-cli). In search-only mode, clients without a conversation ID can search even if you switch off one session. The [global switch](hook.md) stops them too. With decisions enabled, unidentified Antigravity calls get nothing.
 
-For Antigravity CLI, GroveMemory checks [requests against terminal history](logs.md#antigravity-cli) before counting them as typed. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
+For [T3 Code](logs.md#t3-code), GroveMemory reads the local database to match messages to their senders, titles and projects. It does not write to that database. For Antigravity CLI outside T3 Code, GroveMemory checks [requests against terminal history](logs.md#antigravity-cli) before counting them as typed. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
 
 - **It stays on this computer.** None of it goes to a hosted model, the record, usage reporting or the web app. When an agent [searches it](tools.md#past-sessions), its harness can send what it found to its own model, like everything else in that session.
 - **Known secrets are removed first**, by the same local checks as for decisions: known formats, random strings and the words in `remove.txt`. Names of people can remain. After you add a word, `grovememory redact-again` applies it to what is already there.

@@ -4,6 +4,14 @@
 
 For Codex and Copilot CLI, the readers keep plain and multiline text, pastes, and text sent with images or during a turn. Resuming or forking a session does not save the same message twice.
 
+## T3 Code
+
+GroveMemory reads the usual Claude Code, Codex and Antigravity CLI logs. It opens the local T3 Code database read-only to match each native session to its thread. Switching agents in a thread keeps each message under the agent that ran it. The thread supplies its title and project when available. A project you set for a session still takes precedence.
+
+The reader checks each prompt against the thread's text and creation time. A user message counts as yours only when you sent it and it has no scheduled task. Codex also identifies the turn's trigger. Claude Code marks T3 Code prompts as SDK input and Antigravity CLI can lack a terminal history row. Search keeps automated prompts as messages, strips T3 Code's sender note and checks slash commands even when there is no note. Only your prompts go to the decision reader.
+
+If the database is unavailable, the native logs remain searchable. A Codex user turn still identifies your input. The reader leaves unconfirmed SDK and Antigravity requests untyped. Once the database is readable, a full scan updates the same history entries, even for unchanged logs. See [installation checks](install.md#t3-code).
+
 ## Codex
 
 The reader follows `sessions/YYYY/MM/DD/*.jsonl` under `CODEX_HOME` (default `~/.codex`). It reads interactive `cli` and `vscode` sessions, including saved terminal side chats. It reads prompts in `user`, `goal` and `queue` turns and older turns without a trigger. It skips exec runs, subagents and automated prompts. `--without-terminal` skips `cli` and sessions whose originator is `codex_cli_rs` or `codex-tui`, even with a `vscode` source.
@@ -39,7 +47,7 @@ Messages typed while Copilot works can lack that ID. The reader keeps them when 
 
 Under `~/.gemini/antigravity-cli`, GroveMemory reads `brain/<conversation>/.system_generated/logs/transcript_full.jsonl` for messages, tool calls and results. The reader removes the paired `Created At:` and `Completed At:` timestamps around tool output and picked answers. It ignores the duplicate `transcript.jsonl`. After a rewind, local search keeps both versions of a repeated step. With decisions on, other sessions can find a withdrawn message once it has been checked for permissions. A withdrawn permission stays private. For decisions, the later wording wins. A fork starts with new steps, so the feeder saves the shared messages only once.
 
-To count as typed, a `USER_EXPLICIT` / `USER_INPUT` request must match the conversation and displayed text in `history.jsonl`. The reader takes the words inside `<USER_REQUEST>`, leaving out surrounding metadata. Shell and slash commands in terminal history do not count. This keeps scripted prompts (`agy -p`), hook and system text and subagent instructions out of what you typed. A multiple-choice answer appears with its question when terminal history shows an interactive conversation, even if a slash command started the turn. After a rewind, the edited message shows the reply that preceded the restored step. With decisions on, the feeder keeps the reply a message answered and the question behind a multiple-choice answer. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
+Outside T3 Code, a `USER_EXPLICIT` / `USER_INPUT` request must match the conversation and displayed text in `history.jsonl`. The reader takes the words inside `<USER_REQUEST>`, leaving out surrounding metadata. Shell and slash commands in terminal history do not count. This keeps scripted prompts (`agy -p`), hook and system text and subagent instructions out of what you typed. A multiple-choice answer appears with its question when terminal history shows an interactive conversation, even if a slash command started the turn. After a rewind, the edited message shows the reply that preceded the restored step. With decisions on, the feeder keeps the reply a message answered and the question behind a multiple-choice answer. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
 
 The reader opens `conversation_summaries.db` for titles and folders and `conversations/<conversation>.db` for the original session of a fork. Both databases are read-only and optional.
 

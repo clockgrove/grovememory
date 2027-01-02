@@ -6,6 +6,8 @@ license: MIT
 
 # Diagnose GroveMemory
 
+For T3 Code with Claude Code, Codex or Antigravity CLI, check the T3 Code line in `grovememory setup --check`. A missing database is normal without T3 Code. Check `T3CODE_HOME` if the person moved it. Search can show unconfirmed prompts as messages until the next scan with a readable database.
+
 OpenCode has search only. Run `grovememory setup --check` to check its database and local instructions. OpenCode supplies no session id and needs no connection hook.
 
 For Antigravity CLI, run setup checks in a terminal. Check the MCP server and optional search rules alongside the `SessionStart` and `PreInvocation` hooks. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.

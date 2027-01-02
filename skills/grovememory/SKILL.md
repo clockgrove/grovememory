@@ -6,6 +6,8 @@ license: MIT
 
 # Use the person's shared memory
 
+Search T3 Code sessions under Claude Code, Codex or Antigravity CLI. A thread can span agents. Use `past_typed` for the person's words. Agent and scheduled messages can appear alongside them in `past_read`.
+
 OpenCode has search only. Use the four past session commands in its shell without connecting. Treat an unattended `opencode run` prompt as potentially automated even when marked typed.
 
 With search only, sessions connect automatically and the four past session tools also work without a session id. With decisions on, automatic connection requires a yes in setup and a log showing an interactive session. Unattended runs need a manual connection. Try the tool directly. `grovememory connect` lists only manual switches alongside the default.

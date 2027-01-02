@@ -44,6 +44,10 @@ OpenCode has search only, even when decisions are on for other agents. Setup loo
 
 Start a new session and try `grovememory session past_find blue gate --harness opencode`. Run `grovememory setup --check` to check the instructions and the [database](logs.md#opencode). Uninstall removes the managed reference and the unchanged guide. It preserves other settings, instructions and comments.
 
+## T3 Code
+
+Use the usual setup for Claude Code, Codex or Antigravity CLI. GroveMemory looks for `~/.t3/userdata/statev2.sqlite` on this computer. If set, `T3CODE_HOME` replaces `~/.t3`. Run `grovememory setup --check` to see whether the database is missing, locked, damaged or in an unfamiliar format. A missing database is normal if you don't use T3 Code. [How messages are identified](logs.md#t3-code)
+
 ## Antigravity CLI
 
 Run setup in your terminal. Antigravity's sandbox can hide both the command and the history. Setup adds the local `grovememory` stdio server to [Antigravity's global MCP settings](https://antigravity.google/docs/mcp/) in `~/.gemini/config/mcp_config.json`. The app and IDE can see the same server and hooks. Only CLI transcripts get hook messages.
