@@ -24,11 +24,13 @@ export const stemOf = ({
 /** Whether it is what a message settles by all that is known of it, and no correction made it. */
 export const isWhole = ({ first, after }: Reading) => !first && after === undefined;
 
-/** An empty reading by the owner rules out the source itself, including in a shuffled copy. */
+/** Empty readings for scripts and rewinds rule out the source itself, even in a shuffled copy. */
 export const SCRIPT = "not-mine";
+export const REWOUND = "antigravity-rewind";
+export const excludedReading = (one: Reading) => one.by === SCRIPT || one.by === REWOUND;
 export const scriptMessages = (items: readonly Item[]) =>
   new Set(
-    items.flatMap((one) => (one.kind === "reading" && one.by === SCRIPT ? [one.message] : [])),
+    items.flatMap((one) => (one.kind === "reading" && excludedReading(one) ? [one.message] : [])),
   );
 
 export interface Readings {
@@ -62,7 +64,7 @@ export function readingsOf(every: readonly Item[]): Readings {
         withdrawn.add(item.id);
         gone.add(item.id);
       }
-      if (item.kind === "reading" && scripts.has(item.message) && item.by !== SCRIPT)
+      if (item.kind === "reading" && scripts.has(item.message) && !excludedReading(item))
         gone.add(item.id);
     }
   }

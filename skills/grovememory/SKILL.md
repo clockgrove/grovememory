@@ -8,7 +8,7 @@ license: MIT
 
 With search only, sessions connect automatically and the four past session tools also work without a session id. With decisions on, automatic connection requires a yes in setup and a log showing an interactive session. Unattended runs need a manual connection. Try the tool directly. `grovememory connect` lists only manual switches alongside the default.
 
-Use the current conversation and repository first. If they answer the question, skip past sessions. For a past decision, check what holds. For what happened, look across Claude Code, Codex, GitHub Copilot CLI and Antigravity CLI on this computer. Antigravity CLI has search only for now.
+Use the current conversation and repository first. If they answer the question, skip past sessions. For a past decision, check what holds. For what happened, look across Claude Code, Codex, GitHub Copilot CLI and Antigravity CLI on this computer. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 In any connected shell run `grovememory session` with a tool, words and flags, such as `grovememory session past_find blue gate --project kiln`. Use `grovememory session past_find --help` for its arguments. For another page pass the complete printed JSON object in single quotes. If the hook printed another command prefix, use that prefix.
 

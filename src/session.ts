@@ -1,6 +1,6 @@
 /** One tool call from the shell. Never take the session id from an argument. */
 import { antigravity } from "./antigravity.ts";
-import { shellAgent, shellSession as session } from "./agents.ts";
+import { shellAgent, shellSession, currentSession as session } from "./agents.ts";
 import { isConnected, isOff, switches } from "./connect.ts";
 import { isSearchOnly } from "./search-only.ts";
 import { isTool, sessionArguments, unknownTool } from "./session-arguments.ts";
@@ -55,8 +55,8 @@ export async function runSession(args: string[], home?: string) {
     const agy = shellAgent === antigravity;
     const allowed =
       settings &&
-      (session
-        ? await isConnected(settings, { session_id: session, antigravity: agy })
+      (shellSession
+        ? await isConnected(settings, { session_id: shellSession, antigravity: agy })
         : (await isSearchOnly(settings)) && isPast(name ?? ""));
     if (!settings || !allowed) {
       const { toolCommand } = await import("./session-help.ts");
@@ -66,7 +66,7 @@ export async function runSession(args: string[], home?: string) {
       );
       process.exitCode = 1;
     } else if (
-      (session && !(await switches(settings)).allows(session)) ||
+      (shellSession && !(await switches(settings)).allows(shellSession)) ||
       (await isOff(settings))
     ) {
       console.error("The person switched GroveMemory off for this session.");
@@ -74,12 +74,7 @@ export async function runSession(args: string[], home?: string) {
     } else {
       if (!name || !parsed) {
         const { sessionHelp } = await import("./session-help.ts");
-        console.error(sessionHelp(settings, agy ? "antigravity" : await isSearchOnly(settings)));
-        process.exitCode = 1;
-        return;
-      }
-      if (agy && !isPast(name)) {
-        console.error("Antigravity CLI supports search only.");
+        console.error(sessionHelp(settings, await isSearchOnly(settings)));
         process.exitCode = 1;
         return;
       }

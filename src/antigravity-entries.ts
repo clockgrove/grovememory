@@ -8,8 +8,10 @@ import { antigravity } from "./antigravity.ts";
 import { hash } from "./history-info.ts";
 import type { Sink } from "./history.ts";
 import { isSessionId } from "./ids.ts";
-import { projectName } from "./items.ts";
-import { lines, repositoryAt } from "./logs.ts";
+import { itemIdPattern, projectName } from "./items.ts";
+import { markLines } from "./lines.ts";
+import { messageText } from "./long-message.ts";
+import { type LogOptions, type NewMessage, lines, repositoryAt } from "./logs.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: private transcript rows and tool arguments.
 type Row = any;
@@ -194,11 +196,28 @@ async function projectOf(workspace?: string) {
   return projectName((await repositoryAt(folder)) ?? folder);
 }
 
+type Reply = { answering: string; answeringAt: string };
+type Call = { id: string; at: string; question: string };
+interface Step {
+  index: number;
+  end: number;
+  reply: Reply | undefined;
+  pending: Call[];
+  choice: boolean;
+  message?: NewMessage;
+}
+
 export async function visitAntigravity(
   path: string,
   info: Details,
   sink: Sink,
   filters: {
+    decisions?: {
+      reached(end: number): void;
+      steps: Step[];
+      removed: Map<string, string>;
+      from: number;
+    };
     projects?: Readonly<Record<string, string>> | undefined;
     notMine: (text: string) => boolean;
     acceptsContext: (session: string, project: string | undefined, at: string) => boolean;
@@ -218,16 +237,21 @@ export async function visitAntigravity(
   };
   const prompts = new Map<string, number>();
   for (const digest of info.prompts) prompts.set(digest, (prompts.get(digest) ?? 0) + 1);
-  let reply: { answering: string; answeringAt: string } | undefined;
+  let reply: Reply | undefined;
+  let awaitingHistory = false;
   // The dialog result has no terminal row of its own. Slash commands and
   // expanded prompts still establish that a person is at this terminal.
   const interactive = !info.parent && (info.slash || info.prompts.length > 0);
   const context: { step: number; reply: typeof reply }[] = [];
-  const pending: { id: string; at: string; question: string }[] = [];
+  let pending: Call[] = [];
   for await (const { line, end, size, whole } of lines(path, 0)) {
+    if (filters.decisions) {
+      if (!whole) break;
+      if (!awaitingHistory) filters.decisions.reached(end);
+    }
     const row = parse(line);
     const step = row?.step_index;
-    if (Number.isSafeInteger(step)) {
+    if (!filters.decisions && Number.isSafeInteger(step)) {
       while (context.length && context.at(-1)!.step >= step) reply = context.pop()!.reply;
     }
     if (
@@ -240,17 +264,45 @@ export async function visitAntigravity(
     const time = Date.parse(row.created_at);
     if (!Number.isFinite(time)) continue;
     const at = new Date(time).toISOString();
+    if (filters.decisions) {
+      if (!Number.isSafeInteger(row.step_index) || row.step_index < 0) continue;
+      const { steps, removed, from } = filters.decisions;
+      while (steps.length && steps.at(-1)!.index >= row.step_index) {
+        const prior = steps.pop()!;
+        ({ reply, pending } = prior);
+        if (prior.message && end > from && filters.allows(session, time))
+          removed.set(prior.message.id, at);
+      }
+      steps.push({
+        index: row.step_index,
+        end,
+        reply,
+        pending: pending.slice(),
+        choice: row.type !== "USER_INPUT",
+      });
+    }
     // Rewinds reuse step_index, but append at a new byte offset.
-    const id = `antigravity-${session}-${end - size - Number(whole)}`;
+    const key = `antigravity-${session}-${end - size - Number(whole)}`;
+    // Reserve room for ids derived from this one (readings and decisions).
+    const id = itemIdPattern.test(key) && key.length <= 96 ? key : "antigravity-" + hash(key);
     const text = typeof row.content === "string" ? row.content : "";
     if (row.type === "USER_INPUT" && row.source === "USER_EXPLICIT") {
       pending.length = 0;
-      if (Number.isSafeInteger(step)) context.push({ step, reply });
+      if (!filters.decisions && Number.isSafeInteger(step)) context.push({ step, reply });
       const request = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(text)?.[1]?.trim();
-      if (!request) continue;
+      if (!request) {
+        reply = undefined;
+        continue;
+      }
       const digest = hash(request);
       const count = prompts.get(digest) ?? 0;
       if (count) prompts.set(digest, count - 1);
+      else if (filters.decisions && !awaitingHistory && end > filters.decisions.from) {
+        // Terminal history may be flushed after the transcript. Recheck
+        // from this row on the next scan, even if only history changed.
+        awaitingHistory = true;
+        filters.decisions.reached(end - size - 1);
+      }
       if (count && !info.parent && !filters.notMine(request))
         await sink.entry({ ...source, id, at, kind: "typed", text: request, ...reply });
       else
@@ -259,7 +311,7 @@ export async function visitAntigravity(
     } else if (row.type === "PLANNER_RESPONSE" && row.source === "MODEL") {
       if (text.trim()) {
         await sink.entry({ ...source, id, at, kind: "said", text });
-        if (Number.isSafeInteger(step)) context.push({ step, reply });
+        if (!filters.decisions && Number.isSafeInteger(step)) context.push({ step, reply });
         reply =
           filters.allows(session, time) && filters.acceptsContext(session, project, at)
             ? { answering: text, answeringAt: at }
@@ -300,6 +352,10 @@ export async function visitAntigravity(
         (row.exit_code != null && Number(row.exit_code) !== 0);
       const answered = !!(
         call.question &&
+        (!filters.decisions ||
+          row.source === "MODEL" ||
+          row.source === "TOOL" ||
+          row.source === "USER_EXPLICIT") &&
         text.trim() &&
         !failed &&
         interactive &&
@@ -319,4 +375,90 @@ export async function visitAntigravity(
         });
     }
   }
+}
+
+/** Replay the active branch. A rewind restores the context before the reused
+ * step, including any question still waiting for its answer. History retains
+ * every version and gives each one a stable byte-based identity. */
+export async function antigravityMessages(
+  path: string,
+  from: number,
+  options: LogOptions,
+  reached: (end: number) => void,
+) {
+  const found = conversation(path);
+  if (!found || options.withoutTerminal) return [];
+  const { brain, session } = found;
+  // A hook usually sees only model output or tool activity. Don't replay
+  // the transcript or load the terminal index unless a new prompt or
+  // possible answer calls for the preceding context.
+  if (from && !options.rewound) {
+    let candidate = false;
+    for await (const { line, whole, end } of lines(path, from)) {
+      if (!whole) break;
+      reached(end);
+      const type = parse(line)?.type;
+      if (type === "USER_INPUT" || type === "ASK_QUESTION" || type === "GENERIC") {
+        candidate = true;
+        break;
+      }
+    }
+    if (!candidate) return [];
+  }
+  const index = options.known
+    ? (options.known.antigravity ??= new AntigravityIndex())
+    : new AntigravityIndex();
+  const info = (await index.load(brain)).get(session);
+  if (!info || (!info.prompts.length && !info.slash) || info.parent) return [];
+  if (from && (await stat(path)).size === from) return [];
+  const steps: Step[] = [];
+  const removed = new Map<string, string>();
+  const allows = options.allows ?? (() => true);
+  await visitAntigravity(
+    path,
+    info,
+    {
+      result() {},
+      entry(entry) {
+        if (
+          entry.kind !== "typed" ||
+          entry.at < (options.since ?? "") ||
+          !allows(session, Date.parse(entry.at)) ||
+          options.notMine?.(entry.text)
+        )
+          return;
+        const step = steps.at(-1)!;
+        const { id, project, answering, answeringAt } = entry;
+        const { cut, ...body } = messageText(
+          step.choice ? markLines("[picked]", entry.text) : entry.text,
+          "",
+        );
+        step.message = {
+          id,
+          session,
+          agent: "antigravity",
+          kind: "message",
+          saidAt: entry.at,
+          ...body,
+          ...(project && { project }),
+          ...(info.title && { title: info.title }),
+          ...(answering && answeringAt && { answering, answeringAt }),
+          ...(cut && { pointer: `Antigravity CLI session ${session}, step ${step.index}` }),
+        };
+      },
+    },
+    {
+      projects: options.projects,
+      allows,
+      acceptsContext: options.acceptsContext ?? (() => true),
+      notMine: options.notMine ?? (() => false),
+      decisions: { reached, steps, removed, from },
+    },
+  );
+  for (const [id, at] of removed) await options.rewound?.(id, at);
+  return steps.flatMap(({ end, message, choice }) =>
+    end > from && message
+      ? [{ message, way: choice ? ("dialog" as const) : ("typed" as const), terminal: true }]
+      : [],
+  );
 }

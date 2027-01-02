@@ -1,7 +1,8 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Agent } from "./agents.ts";
+import type { HookInput } from "./hook.ts";
 import { isSessionId } from "./ids.ts";
 
 export const antigravity: Agent = {
@@ -21,6 +22,7 @@ export const antigravity: Agent = {
   label: "Antigravity config/hooks.json",
   marker: "GROVEMEMORY_ANTIGRAVITY_MANAGED=1 ",
   session: "ANTIGRAVITY_CONVERSATION_ID",
+  afterTools: "PreInvocation",
   rootSession: "ANTIGRAVITY_ROOT_CONVERSATION_ID",
   reader: () => undefined,
 };
@@ -28,25 +30,29 @@ export const antigravity: Agent = {
 type Handler = { type?: string; command?: string };
 
 export function antigravityHooks(
-  config: Record<string, { SessionStart?: Handler[] }>,
+  config: Record<string, { SessionStart?: Handler[]; PreInvocation?: Handler[] }>,
   mode: "install" | "check" | "remove",
   command: string,
 ) {
   const group = config.grovememory ?? {};
   if (typeof group !== "object" || Array.isArray(group)) throw new Error("Invalid hook group");
-  const start = group.SessionStart ?? [];
-  const owned = start.filter(
-    (item) => item.type === "command" && item.command?.startsWith(antigravity.marker),
-  );
-  const wanted = { type: "command", command: antigravity.marker + command };
-  if (mode === "remove" ? !owned.length : isDeepStrictEqual(owned, [wanted])) return false;
-  const keep = start.filter((item) => !owned.includes(item));
-  if (mode !== "remove") keep.push(wanted);
-  if (keep.length) group.SessionStart = keep;
-  else delete group.SessionStart;
+  let changed = false;
+  for (const event of ["SessionStart", "PreInvocation"] as const) {
+    const handlers = group[event] ?? [];
+    const owned = handlers.filter(
+      (item) => item.type === "command" && item.command?.startsWith(antigravity.marker),
+    );
+    const wanted = { type: "command", command: antigravity.marker + command };
+    if (mode === "remove" ? !owned.length : isDeepStrictEqual(owned, [wanted])) continue;
+    changed = true;
+    const keep = handlers.filter((item) => !owned.includes(item));
+    if (mode !== "remove") keep.push(wanted);
+    if (keep.length) group[event] = keep;
+    else delete group[event];
+  }
   if (Object.keys(group).length) config.grovememory = group;
   else delete config.grovememory;
-  return true;
+  return changed;
 }
 
 export const antigravityTranscript = (session: string) =>
@@ -58,32 +64,44 @@ export async function antigravityEvidence(session: string) {
 }
 
 // The app and IDE read the same hooks file. Only act on the CLI's conversations.
-export function antigravityStart(input: {
+export function antigravityInput(input: {
   hookEventName: string;
   conversationId: string;
   rootConversationId?: string;
   transcriptPath: string;
-}) {
-  const { conversationId, transcriptPath, hookEventName } = input;
-  if (hookEventName !== "SessionStart" || !isSessionId(conversationId)) return;
-  const logs = join(antigravity.folder, conversationId, ".system_generated", "logs");
+  cwd?: string;
+  source?: string;
+}): HookInput | undefined {
+  const { conversationId, rootConversationId, transcriptPath, hookEventName, cwd, source } = input;
   if (
-    transcriptPath === join(logs, "transcript.jsonl") ||
-    transcriptPath === join(logs, "transcript_full.jsonl")
+    (hookEventName !== "SessionStart" && hookEventName !== "PreInvocation") ||
+    !isSessionId(conversationId) ||
+    (rootConversationId != null && !isSessionId(rootConversationId))
   )
-    return input.rootConversationId == null
-      ? conversationId
-      : isSessionId(input.rootConversationId)
-        ? input.rootConversationId
-        : undefined;
+    return;
+  const full = antigravityTranscript(conversationId);
+  if (transcriptPath !== full && transcriptPath !== join(dirname(full), "transcript.jsonl")) return;
+  return {
+    antigravity: true,
+    session_id: rootConversationId ?? conversationId,
+    hook_event_name: hookEventName,
+    transcript_path: full,
+    cwd,
+    source:
+      source === "compact" || source === "compaction"
+        ? "compact"
+        : hookEventName === "SessionStart"
+          ? "startup"
+          : undefined,
+  };
 }
 
 export const antigravityInstructions = (systemMessage: string) => ({
   injectSteps: [{ systemMessage: { systemMessage } }],
 });
 
-export function antigravityChild(level: string, name: string, history: boolean) {
-  if (level === "brain") return history && isSessionId(name) ? "conversation" : undefined;
+export function antigravityChild(level: string, name: string) {
+  if (level === "brain") return isSessionId(name) ? "conversation" : undefined;
   if (level === "conversation") return name === ".system_generated" ? "generated" : undefined;
   if (level === "generated") return name === "logs" ? "transcripts" : undefined;
   if (level === "transcripts") return name === "transcript_full.jsonl" ? "log" : undefined;

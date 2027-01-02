@@ -11,7 +11,7 @@ import { Known, messagesFrom, type NewMessage, scanLogs } from "./logs.ts";
 import { Meter } from "./meter.ts";
 import { earliest, inOrder } from "./order.ts";
 import { Pauses, Retry } from "./retry.ts";
-import { saveCopy } from "./save-logs.ts";
+import { saveCopy, saveRewind } from "./save-logs.ts";
 import type { MemorySearch } from "./search.ts";
 import { forEach } from "./workers.ts";
 
@@ -152,6 +152,11 @@ export function createSaver(run: FeedRun, { read, interrupt, requestRound }: OnS
             settled.add(path);
           const how = {
             notMine: scripted,
+            rewound: async (id: string, at: string) => {
+              waiting.delete(id);
+              deferred.delete(id);
+              await saveRewind(record, id, at);
+            },
             hasLegacy: async (id: string) => waiting.has(id) || record.knows(id),
             allows,
             withoutTerminal,

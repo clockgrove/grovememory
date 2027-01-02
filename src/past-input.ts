@@ -1,7 +1,7 @@
 /** What searches need from the record, before the caller and history store are known. */
 import { idsOf, type Item } from "./items.ts";
 import { permissionScope } from "./owner.ts";
-import { idOf, readingsOf, SCRIPT, stemOf } from "./readings.ts";
+import { idOf, readingsOf, excludedReading, stemOf } from "./readings.ts";
 
 export function pastInput(record: readonly Item[]) {
   const { items } = readingsOf(record);
@@ -28,7 +28,7 @@ export function pastInput(record: readonly Item[]) {
     if (item.kind === "addition") markSources.add(item.id);
     // Only these sources can lose a reading in readingsOf. Keep their whole
     // history since filtering agent decisions can change the winning match.
-    if (item.kind === "reading" && (item.first || item.replaces || item.by === SCRIPT))
+    if (item.kind === "reading" && (item.first || item.replaces || excludedReading(item)))
       reread.add(item.message);
   }
 

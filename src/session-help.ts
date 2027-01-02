@@ -14,7 +14,7 @@ export function toolCommand(name: "session" | "connect", settings: string) {
 }
 
 /** Shown only to the connected session. No key or session id goes in a command. */
-export function sessionHelp(settings: string, searchOnly: boolean | "antigravity" = false) {
+export function sessionHelp(settings: string, searchOnly: boolean | "pending" = false) {
   const command = toolCommand("session", settings);
   const examples = {
     past_find: "words  # Find a discussion by topic",
@@ -31,7 +31,7 @@ export function sessionHelp(settings: string, searchOnly: boolean | "antigravity
     const instructions = (prefix: string) => `GroveMemory session search in your shell:
 ${history(prefix)}
 ${filters}
-${searchOnly === "antigravity" ? "Antigravity CLI supports search only." : decisionsOff}`;
+${searchOnly === "pending" ? "Search needs an interactive session or a manual connection." : decisionsOff}`;
     const full = instructions(command);
     if (full.length <= 1200) return full;
     const short = instructions("grovememory session");

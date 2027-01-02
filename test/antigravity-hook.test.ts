@@ -99,6 +99,7 @@ test("Antigravity CLI start instructions and shell search follow the session con
   });
   const find = (code = 0) => h.cli(["session", "past_find", "cobalt"], code);
   assert.match(find(), /Choose cobalt for the lantern/);
+  assert.match(h.cli(["session", "what_holds"]), /Decisions are off/);
   const child = () => start(transcript.replace("/orchard/", "/twig/"), "twig");
   Object.assign(h.env, { ANTIGRAVITY_CONVERSATION_ID: "twig" });
   assert.match(child(), /session past_find/);
@@ -125,7 +126,9 @@ test("Antigravity CLI start instructions and shell search follow the session con
   assert.equal(start(), "");
   assert.match(find(1), /connect on in Antigravity CLI/);
   await writeFile(h.config, JSON.stringify({ autoConnect: true }));
-  assert.match(start(), /session past_find/);
+  const early = start();
+  assert.match(early, /session past_find/);
+  assert.doesNotMatch(early, /Decisions are off|what_holds/);
   assert.match(find(1), /connect on in Antigravity CLI/);
   await writeFile(
     join(dirname(brain), "history.jsonl"),
@@ -138,7 +141,7 @@ test("Antigravity CLI start instructions and shell search follow the session con
   );
   assert.match(find(), /Choose cobalt for the lantern/);
   assert.match(start(), /session past_find/);
-  assert.match(child(), /session past_find/);
+  assert.equal(child(), "");
   Object.assign(h.env, { ANTIGRAVITY_CONVERSATION_ID: id });
   await writeFile(h.config, JSON.stringify({ autoConnect: false }));
   const databases = join(dirname(brain), "conversations");
@@ -159,7 +162,7 @@ test("Antigravity CLI start instructions and shell search follow the session con
   assert.match(h.cli(["connect", "on"]), /session past_find/);
   assert.match(start(), /session past_find/);
   assert.match(find(), /Choose cobalt for the lantern/);
-  assert.match(h.cli(["session", "what_holds"], 1), /supports search only/);
+  assert.doesNotMatch(h.cli(["session", "what_holds"]), /Decisions are off/);
 });
 
 test("first decisions setup accepts an Antigravity brain beside other logs", async (t) => {
@@ -179,14 +182,14 @@ test("full decision scans retain automatic Antigravity connections and fork orig
   await writeFile(h.config, JSON.stringify({ autoConnect: true }));
   await writeFile(join(h.settings, "automatic", "orchard"), JSON.stringify({ interactive: true }));
   await writeFile(join(h.settings, "origins", "orchard"), "original");
-  const scan = async () => {
+  const scan = async (expected: string[]) => {
     const found = await scanLogs({ roots: [brain] });
-    assert.deepEqual(found.files, []);
+    assert.deepEqual(found.files, expected);
     await pruneOrigins(h.settings, found.files, found.conversations);
   };
-  await scan();
+  await scan([join(logs, "transcript_full.jsonl")]);
   assert.deepEqual(await connected(h.settings), [{ session: "orchard", copyOf: "original" }]);
   await rm(join(brain, "orchard"), { recursive: true });
-  await scan();
+  await scan([]);
   assert.deepEqual(await connected(h.settings), []);
 });

@@ -37,7 +37,7 @@ jq -r .secret "$folder/laptop.json" > "$folder/session-key"
 pnpm exec wrangler dev --enable-containers=false --env-file "$folder/.env"
 ```
 
-In the shell running Claude Code, Codex or GitHub Copilot CLI, set `GROVEMEMORY_SERVER=http://localhost:8787` and follow [the session instructions](tools.md).
+In the shell running Antigravity CLI, Claude Code, Codex or GitHub Copilot CLI, set `GROVEMEMORY_SERVER=http://localhost:8787` and follow [the session instructions](tools.md).
 
 - The bucket has the record as above under `record/`, without `redaction-key`, the events under `events/`, their summaries under `daily/`, owner-only judge checks under `checks/` and weekly draw reservations under `check-draws/`, the words that `keep.txt` lists in `control/keep.txt`, and `control/off` while the owner has it switched off. One Durable Object holds the record except for spending items and session extracts in memory and is the only one that writes. Its own database has a copy of the files, so that a start needs only the list of what is in the bucket. The copy can be deleted.
 - An item keeps its id and gets the time that this record received it, in the order it came. So a cursor is of one record, and `since` is a time from this one.
