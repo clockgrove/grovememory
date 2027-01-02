@@ -147,13 +147,12 @@ export class Ready {
 
   #matches(expected: string) {
     const folder = new LocalFolder(dirname(this.#file));
-    let offset = 0;
-    for (const path of this.#paths()) {
-      const stamp = folder.stamp(path);
-      if (!stamp || !expected.startsWith(stamp, offset)) return false;
-      offset += stamp.length;
+    // Additions belong to the next search. Only the files in this snapshot must still match.
+    for (const stamp of expected.trimEnd().split("\n")) {
+      const path = stamp.slice(0, stamp.indexOf(":"));
+      if (folder.stamp(path) !== stamp + "\n") return false;
     }
-    return offset === expected.length;
+    return true;
   }
 
   #save(db: DatabaseSync, copy: ReturnType<typeof snapshot>) {
