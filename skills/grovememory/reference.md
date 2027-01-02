@@ -20,15 +20,15 @@ grovememory session what_holds --project orchard
 ## what_changed
 
 ```sh
-grovememory session what_changed --since cursor
+grovememory session what_changed --since 1970-01-01T00:00:00.000Z_0_2031-04-01T08:00:00.000Z
 ```
 
-Use the cursor of your last `what_holds` or `what_changed`. If the cursor is refused, read `what_holds` again from page 1.
+The example starts from an empty record. Copy the full value after `Cursor:` from your last `what_holds` or `what_changed`. If the cursor is refused, read `what_holds` again from page 1.
 
 ## statement_history
 
 ```sh
-grovememory session statement_history decision-id
+grovememory session statement_history claude-abcde
 ```
 
 - Takes an id, or the start of one, from any other answer.
@@ -46,8 +46,8 @@ grovememory session search_memory garden gate
 
 ```sh
 grovememory session past_find gate latch
-grovememory session past_grep --harness codex -- --finish
-grovememory session past_read 42
+grovememory session past_grep --harness claude-code -- --finish
+grovememory session past_read 1
 grovememory session past_read --at 2031-04-01T17:00:00Z
 grovememory session past_typed --session orchard --from 2031-04-01 --to 2031-04-02
 ```
@@ -62,3 +62,40 @@ grovememory session add_note The latch may freeze in rain. --basis inferred
 
 - `inferred` is your own conclusion. `relayed` is what someone told you.
 - Leave out secrets and personal details. A note can't be edited, and it can't change a decision.
+
+## Other commands
+
+`grovememory --help` lists all commands. Run these on the computer with the memory. Substitute the person's ids, dates and folders for the invented ones below.
+
+### Open past sessions in a browser
+
+Run `grovememory past-page` and have the person open the printed address on this computer. Keep it private. Anyone here with the address can see local history, even permission messages hidden from agents. Ctrl+C stops the page and invalidates the address. No upload or model charge.
+
+### Erase for good
+
+**Ask the person first.** Confirm the exact target and whether they mean the record or just local history. Both are free. The agent's original logs and backups stay.
+
+Find a message or note by searching for its words under `$GROVEMEMORY_DIR/items` in the local record. Check the kind, text and date. The full id is the filename without `.md`.
+
+- `grovememory erase m1` takes one full message or note id. To erase a decision's whole source message, copy the id exactly as `what_holds` prints it inside the brackets, even when shortened. For example, for `[claude-abcde]` run `grovememory erase claude-abcde`. This removes the item, readings and decisions derived from it, its local history entry and current session title. It clears related search and brief data and **all** saved search words. The feeder passes the erasure to the configured server. Unsynced copies can still contain it.
+- `grovememory erase --history session orchard-2031-04-01` removes that session and its helpers from local history only. Copy the **full session id** from the original session log (for example, `sessionId` in Claude Code). A title or id prefix from `past_find` can help you search but cannot identify a session for erasure. Check the removal count. Zero means no entries were removed, even on success.
+- In place of `session orchard-2031-04-01`, use `project kiln` for a project's history so far, `exclude kiln` to keep future history out too, or `before 2031-04-02` for history before that local day in the configured time zone. These also remove copied replies and prevent reimport. Nothing is sent. Decisions stay.
+
+### Take decisions elsewhere
+
+**Ask the person first.** A nonempty export needs a model key and costs money. It sends the selected prose and quotations to a model to check for swearing. `grovememory export orchard-decisions` writes AIDR Markdown files to a new or empty folder. It includes standing and time-limited decisions and those they link to. The record stays in place.
+
+### Read messages again
+
+`grovememory reread m1` previews the cost locally for an already read message. Use full message ids from the record files as above, separated by spaces. Decision and note ids do not work here. **Ask the person before adding `--apply`**. For ordinary messages this sends the text and relevant decisions to paid models for a new reading and comparison. The new readings take effect from the original dates. Old readings remain in the record and owner wording stands. For messages identified as scripts by the `not-mine` setting, applying permanently excludes their words and decisions from tools without a model call.
+
+### Measure usage before memory
+
+**Ask the person first, even for the sample.** To measure repeated decisions and corrections before sessions first heard from memory, pass one or more log folders to the `before` command. See `grovememory before --help` for the syntax. It reads connected sessions or those named with `--session`, adds messages to the record and sends messages, context and earlier decisions to paid models. The first run samples and estimates the rest. Ask again before continuing with `--go-on`.
+
+For `before` and `reread`, `--max-usd 1` stops new calls once spending reaches one dollar. The last call can take it over.
+
+### Check usage and search locally
+
+- `grovememory daily 2031-04-02` rebuilds, saves and prints one day's local usage summary. Omit the date for today. The feeder can sync summaries to the configured server.
+- `grovememory status` shows local search ordering, the provider and candidate count when enabled, and last scoring time. Neither daily summaries nor status call a paid model.
