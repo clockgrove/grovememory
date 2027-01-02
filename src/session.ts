@@ -1,6 +1,7 @@
 /** One tool call from a connected session. Never take the session id from an argument. */
 import { shellAgent, shellSession as session } from "./agents.ts";
 import { isConnected, isOff, switches } from "./connect.ts";
+import { isSearchOnly } from "./search-only.ts";
 import { localRecord } from "./local-settings.ts";
 import { privateWrites } from "./storage.ts";
 import { Worker } from "node:worker_threads";
@@ -36,14 +37,23 @@ function prepare(record: string | undefined): (PastScan & { close(): void }) | u
 
 export async function runSession(args: string[], home?: string) {
   try {
-    if (!settings || !session || !(await isConnected(settings, { session_id: session }))) {
+    const allowed =
+      settings &&
+      (session
+        ? await isConnected(settings, { session_id: session })
+        : (await isSearchOnly(settings)) &&
+          (await import("./past-tools.ts")).isPast(args[0] ?? ""));
+    if (!settings || !allowed) {
       const { toolCommand } = await import("./session-help.ts");
       const command = settings ? toolCommand("connect", settings) : "grovememory connect";
       console.error(
         `This session is not connected to GroveMemory. Run ${command} on in ${shellAgent?.name ?? "your session"}.`,
       );
       process.exitCode = 1;
-    } else if (!(await switches(settings)).allows(session) || (await isOff(settings))) {
+    } else if (
+      (session && !(await switches(settings)).allows(session)) ||
+      (await isOff(settings))
+    ) {
       console.error("The person switched GroveMemory off for this session.");
       process.exitCode = 1;
     } else {
@@ -53,7 +63,7 @@ export async function runSession(args: string[], home?: string) {
       const pending = prepare(record);
       try {
         const { call } = await import("./session-call.ts");
-        await call(settings, session, args, home, pending);
+        await call(settings, session ?? "", args, home, pending);
       } finally {
         pending?.close();
       }

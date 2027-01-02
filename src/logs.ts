@@ -7,7 +7,7 @@
  */
 import { type LongMessage, messageText, opening } from "./long-message.ts";
 import { isSessionId } from "./ids.ts";
-import { CopilotLog } from "./copilot-logs.ts";
+import { CopilotLog, unattendedPrompt } from "./copilot-logs.ts";
 import { CodexLog } from "./codex-logs.ts";
 import { agents, readerFor } from "./agents.ts";
 import { inOrder } from "./order.ts";
@@ -1821,6 +1821,64 @@ export async function* find(
   }
   // The feeder keeps this map across scans and removes addresses as they recover.
   if (!shared) for (const project of known.unanswered.values()) onGitHub?.(project, undefined);
+}
+
+export function unattendedClaude(row: Row): boolean {
+  return (
+    row.origin?.kind !== "human" &&
+    (row.promptSource === "sdk" || !!row.isNonInteractiveSession || !!row.isNonInteractive)
+  );
+}
+
+/** Wait for the session's own input. A fork can begin with its parent's entire conversation. */
+export async function interactiveRun(path: string, session: string): Promise<boolean | undefined> {
+  let pilot: CopilotLog | undefined;
+  for await (const { line, end } of lines(path, 0, false, 16384)) {
+    let row: Row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!row) continue;
+    if (row.type === "session_meta") {
+      const meta = row.payload;
+      if (meta?.id !== session) return;
+      const reader = new CodexLog(meta, true);
+      if (reader.unattended || reader.helper) return false;
+      return reader.session === session ? true : undefined;
+    }
+    if (row.type === "session.start") {
+      pilot = new CopilotLog(row.data, row.timestamp);
+      if (pilot.session !== session) return;
+      continue;
+    }
+    if (pilot) {
+      if (row.type !== "user.message" || !(Date.parse(row.timestamp) > pilot.started)) continue;
+      if (pilot.row(row, end)?.type === "user") return true;
+      const data = row.data;
+      if (
+        unattendedPrompt(data) &&
+        !row.agentId &&
+        !data.agentAuthored &&
+        !data.isAutopilotContinuation &&
+        data.hasSubmittedTask !== false &&
+        (data.source === undefined || data.source === "user")
+      )
+        return false;
+      continue;
+    }
+    if (row.sessionId !== session || row.forkedFrom?.sessionId || row.isSidechain) continue;
+    if (unattendedClaude(row)) return false;
+    if (
+      row.type === "user" &&
+      (row.origin?.kind === "human" ||
+        row.promptSource === "typed" ||
+        row.isNonInteractiveSession === false ||
+        row.isNonInteractive === false)
+    )
+      return true;
+  }
 }
 
 /** Of which session a session is a copy, and until when it is the same. */

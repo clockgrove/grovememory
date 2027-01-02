@@ -11,7 +11,6 @@
  *
  * It runs for every event of every session, so all that is big is loaded only once it is needed.
  */
-import { isSearchOnly } from "./search-only.ts";
 import { afterTools, copilotEvents } from "./agents.ts";
 import { notMine } from "./not-mine.ts";
 import { bySaidAt } from "./order.ts";
@@ -25,7 +24,7 @@ import { DatabaseSync } from "node:sqlite";
 import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { isConnected, isOff, switches } from "./connect.ts";
+import { connectionMode, isConnected, isOff, switches } from "./connect.ts";
 import { isSessionId } from "./ids.ts";
 import { kindOf, SetupError } from "./failure.ts";
 import type { Holding, List } from "./holding.ts";
@@ -674,13 +673,14 @@ const localRedactor = async () =>
 /** How long a session waits for what holds, when it is not ready and the record is read for it. */
 const LONGEST = 5_000;
 
-async function searchHelpDue(settings: string, input: HookInput) {
+async function searchHelpDue(settings: string, input: HookInput, folders: string[]) {
   const { session_id, hook_event_name: event, copilot } = input;
   const folder = join(settings, "looks");
   const pending = join(folder, session_id + ".search-help");
   const start = event === "SessionStart" || (copilot && event === "PreCompact");
   if (!start && !copilot && event !== "UserPromptSubmit") return false;
   if (!start && !existsSync(pending)) return false;
+  if (!(await isConnected(settings, input, folders, "search"))) return false;
   if (
     (start && copilot) ||
     (await isOff(settings)) ||
@@ -744,9 +744,10 @@ if (import.meta.main) {
       allowPositionals: true,
       options: { "without-terminal": { type: "boolean" } },
     });
-    if (input.agent_id || !(await isConnected(settings, input, positionals))) process.exit();
-    if (await isSearchOnly(settings)) {
-      if (await searchHelpDue(settings, input)) {
+    if (input.agent_id || !isSessionId(session)) process.exit();
+    const mode = await connectionMode(settings);
+    if (mode === "search") {
+      if (await searchHelpDue(settings, input, positionals)) {
         const additionalContext = sessionHelp(settings, true);
         console.log(
           JSON.stringify(
@@ -758,6 +759,7 @@ if (import.meta.main) {
       }
       process.exit();
     }
+    if (!(await isConnected(settings, input, positionals, mode))) process.exit();
     /** Without what holds, a session still gets what is new. */
     const openHolding = async () => {
       if (!record) return undefined;

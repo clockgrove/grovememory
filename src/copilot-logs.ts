@@ -3,6 +3,14 @@ import { createHash } from "node:crypto";
 // biome-ignore lint/suspicious/noExplicitAny: only the fields used from a local JSONL row are checked.
 type Row = any;
 
+export function unattendedPrompt(data: Row): boolean {
+  return (
+    data?.delivery === "idle" &&
+    !data.clientTurnId &&
+    (data.agentMode == null || data.agentMode === "plan" || data.agentMode === "autopilot")
+  );
+}
+
 function repository(context: Row) {
   if (typeof context?.repository !== "string") return;
   const from = context.repository.trim();

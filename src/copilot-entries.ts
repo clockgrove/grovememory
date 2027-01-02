@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { parseDocument } from "yaml";
+import { unattendedPrompt } from "./copilot-logs.ts";
 import { History, type Options, type Sink } from "./history.ts";
 import { scanLogs, unavailableFolder } from "./logs.ts";
 
@@ -93,13 +94,7 @@ export function copilotPart(path: string, sink: Sink) {
       if (!peer && data.source !== undefined && data.source !== "user") return;
       if (data.isAutopilotContinuation || data.hasSubmittedTask === false) return;
       if (!peer && !helper && !data.agentAuthored) {
-        if (
-          row.type === "user" ||
-          data.delivery !== "idle" ||
-          data.clientTurnId ||
-          (data.agentMode != null && data.agentMode !== "plan" && data.agentMode !== "autopilot")
-        )
-          return;
+        if (row.type === "user" || !unattendedPrompt(data)) return;
         unattended = true;
         if (sink instanceof History) sink.unattended.add(session);
       }

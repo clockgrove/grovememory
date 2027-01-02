@@ -1,14 +1,14 @@
 /**
  * Which sessions the hook tells. With GROVEMEMORY_CONFIG_DIR set, `node src/connect.ts on|off
  * [<session>...]` connects or disconnects them, or without an id the session it is run in, and
- * `node src/connect.ts` lists those that are connected.
+ * `node src/connect.ts` lists manual switches.
  *
  * `sessions/<session>` in the settings' folder says `on` or `off`. A session without that file counts
  * as the one that it is a copy of. `origins/<session>` keeps the parent id only for copies.
  *
  * The hook asks this for every session there is, so nothing big is loaded here before it is needed.
  */
-import { isSearchOnly } from "./search-only.ts";
+import { feederSettings, searchOnlyMode, isSearchOnly } from "./search-only.ts";
 import { shellAgent, shellSession as here } from "./agents.ts";
 import { isSessionId } from "./ids.ts";
 import { writeFailure } from "./sandbox.ts";
@@ -90,13 +90,16 @@ async function names(settings: string, folder: string) {
 /** Only a full scan can tell a missing log from one that simply hasn't grown. */
 export async function pruneOrigins(settings: string, logs: string[]) {
   const origins = await names(settings, "origins");
-  if (!origins.length) return;
+  const automatic = await names(settings, "automatic");
+  if (!origins.length && !automatic.length) return;
   const { sessionOfLog } = await import("./logs.ts");
   const live = new Set<string>();
   for (const path of logs) {
     const id = await sessionOfLog(path);
     if (id) live.add(id);
   }
+  for (const id of automatic.filter(isSessionId))
+    if (!live.has(id)) await rm(join(settings, "automatic", id), { force: true });
   const folder = join(settings, "origins");
   const parents = new Map<string, string>();
   for (const session of origins.filter(isSessionId)) {
@@ -146,6 +149,17 @@ async function originOf(
   return origin;
 }
 
+export async function connectionMode(settings: string) {
+  const config = await feederSettings(settings);
+  if (searchOnlyMode(config)) return "search";
+  return config &&
+    typeof config === "object" &&
+    "autoConnect" in config &&
+    config.autoConnect === true
+    ? "interactive"
+    : "manual";
+}
+
 /**
  * Whether the hook tells this session. Explicit switches take precedence over inherited ones.
  */
@@ -157,6 +171,7 @@ export async function isConnected(
     copilot,
   }: Pick<HookInput, "session_id" | "transcript_path" | "copilot">,
   folders?: string[],
+  mode?: Awaited<ReturnType<typeof connectionMode>>,
 ): Promise<boolean> {
   const log = async (session: string) => {
     if (copilot) {
@@ -178,27 +193,63 @@ export async function isConnected(
     const { parentLog } = await import("./logs.ts");
     return parentLog(transcript_path, session);
   };
+  if (!isSessionId(session_id)) return false;
+  const [own, policy] = await Promise.all([
+    textOf(join(settings, "sessions", session_id)),
+    mode ?? connectionMode(settings),
+  ]);
+  if (own !== undefined) return own === "on";
+  const folder = join(settings, "automatic");
+  // Classification follows origin discovery. Later hooks need only the saved links.
+  const known = policy === "interactive" ? await textOf(join(folder, session_id)) : undefined;
   const seen = new Set<string>();
+  let path: string | undefined;
+  const locate = async (id: string) => {
+    if (id !== session_id) return log(id);
+    return (path ??= await log(id));
+  };
   for (let session = session_id; session && !seen.has(session); ) {
     seen.add(session);
     if (!isSessionId(session)) return false;
-    const own = await textOf(join(settings, "sessions", session));
-    if (own !== undefined) return own === "on";
+    if (session !== session_id) {
+      const inherited = await textOf(join(settings, "sessions", session));
+      if (inherited !== undefined) return inherited === "on";
+    }
     const current = session;
-    session = (await originOf(settings, session, () => log(current))) ?? "";
+    session =
+      (await originOf(
+        settings,
+        session,
+        known !== undefined && current === session_id ? undefined : () => locate(current),
+      )) ?? "";
   }
-  return false;
+  if (policy !== "interactive") return policy === "search";
+  if (known !== undefined) return known === "interactive";
+  const file = await locate(session_id);
+  if (!file) return false;
+  const { interactiveRun } = await import("./logs.ts");
+  const interactive = await interactiveRun(file, session_id).catch((error) => {
+    if (!missing(error)) throw error;
+  });
+  if (interactive === undefined) return false;
+  await put(folder, session_id, interactive ? "interactive" : "unattended");
+  await utimes(folder, new Date(), new Date());
+  return interactive;
 }
 
 /** The connected sessions, with the one that each is a copy of. */
 export async function connected(settings: string) {
-  const all = new Set([
-    ...(await names(settings, "sessions")),
-    ...(await names(settings, "origins")),
+  const [policy, manual, origins] = await Promise.all([
+    connectionMode(settings),
+    names(settings, "sessions"),
+    names(settings, "origins"),
   ]);
+
+  const automatic = policy === "interactive" ? await names(settings, "automatic") : [];
+  const all = new Set([...automatic, ...manual, ...origins]);
   const found: { session: string; copyOf?: string }[] = [];
   for (const session of [...all].filter((name) => !name.startsWith(".")).sort()) {
-    if (!(await isConnected(settings, { session_id: session }))) continue;
+    if (!(await isConnected(settings, { session_id: session }, undefined, policy))) continue;
     const copyOf = await originOf(settings, session);
     found.push({ session, ...(copyOf && { copyOf }) });
   }
@@ -214,9 +265,23 @@ export async function runConnect(args: string[]) {
       throw new Error("Use it with `on` or `off` and the ids of sessions, or with nothing.");
     const sessions = given.length ? given : here ? [here] : [];
     if (what && !sessions.length) throw new Error("Give the id of a session: /status shows it.");
-    if (what) for (const session of sessions) await connect(settings, session, what === "on");
+    if (!what) {
+      const mode = await connectionMode(settings);
+      console.log(
+        mode === "manual"
+          ? "New sessions do not connect automatically."
+          : mode === "search"
+            ? "New sessions connect automatically for search."
+            : "New interactive sessions connect automatically. Unattended runs need connect on.",
+      );
+      const ids = (await names(settings, "sessions")).filter(isSessionId).sort();
+      console.log(ids.length ? "Switched by hand:" : "No sessions switched by hand.");
+      for (const id of ids) console.log(id, await textOf(join(settings, "sessions", id)));
+      return;
+    }
+    for (const session of sessions) await connect(settings, session, what === "on");
     const all = await connected(settings);
-    console.log(all.length ? "Connected:" : "No session is connected.");
+    console.log(all.length ? "Connected:" : "No connected sessions to list.");
     for (const { session, copyOf } of all)
       console.log(`${session}${copyOf ? `, a copy of ${copyOf}` : ""}`);
     if (what === "on" && here && sessions.includes(here)) {
