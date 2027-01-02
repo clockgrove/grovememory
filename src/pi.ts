@@ -48,11 +48,12 @@ export function piPatterns(file: string) {
   return [file, "*/" + file];
 }
 
-export async function piTranscript(session: string) {
+export async function piTranscript(session: string, folder?: string) {
   if (!isSessionId(session)) return;
-  const cwd = piSessions();
-  for await (const file of glob(piPatterns("*_" + session + ".jsonl"), { cwd }))
-    return join(cwd, file);
+  const file = "*_" + session + ".jsonl";
+  const patterns = folder ? [file] : piPatterns(file);
+  for await (const entry of glob(patterns, { cwd: folder ?? piSessions(), withFileTypes: true }))
+    if (entry.isFile()) return join(entry.parentPath, entry.name);
 }
 
 type Header = {

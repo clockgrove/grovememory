@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
-import { piHeader, piCopy } from "./pi.ts";
+import { dirname } from "node:path";
+import { piHeader, piCopy, piTranscript } from "./pi.ts";
 import { hash } from "./history-info.ts";
 import type { Sink } from "./history.ts";
 import { projectName } from "./items.ts";
@@ -31,6 +32,29 @@ function prompt(text: string) {
   );
 }
 
+// A copied row keeps its id and time through every generation. Look up parents
+// by validated session id, never by opening the path supplied in a transcript.
+async function parentCopy(folder: string, session: string) {
+  const path = (await piTranscript(session, folder)) ?? (await piTranscript(session));
+  if (!path) return;
+  for await (const { line } of lines(path, 0, false, 8192)) {
+    const copy = piCopy(JSON.parse(line));
+    return copy?.session === session ? copy : undefined;
+  }
+}
+
+async function lineage(path: string, header: Row) {
+  const copies = [];
+  const seen = new Set([header.id]);
+  let copy = piCopy(header);
+  while (copy && !seen.has(copy.of)) {
+    copies.push(copy);
+    seen.add(copy.of);
+    copy = await parentCopy(dirname(path), copy.of).catch(() => undefined);
+  }
+  return copies;
+}
+
 export async function visitPi(
   path: string,
   sink: Sink & { title(session: string, value: string, time: number): void },
@@ -38,7 +62,7 @@ export async function visitPi(
 ) {
   let session = "";
   let project = "";
-  let copy: ReturnType<typeof piCopy>;
+  let copies: Awaited<ReturnType<typeof lineage>> = [];
   const replies = new Map<string, { session: string; at: string; text: string; model?: string }>();
   let first = true;
   let named = false;
@@ -59,7 +83,7 @@ export async function visitPi(
       project = projectName(
         override ?? (row.cwd === homedir() ? "" : ((await repositoryAt(row.cwd)) ?? row.cwd)),
       );
-      copy = piCopy(row);
+      copies = await lineage(path, row);
       continue;
     }
     const time = Date.parse(row?.timestamp);
@@ -90,7 +114,11 @@ export async function visitPi(
     if (unattended && message.role !== "user") marked.add(row.id);
     // Submit the same identity from either file. The store coalesces duplicates
     // and can still index the original's rows when only the fork survives.
-    const owner = copy && at < copy.until ? copy.of : session;
+    let owner = session;
+    for (const copy of copies) {
+      if (at >= copy.until) break;
+      owner = copy.of;
+    }
     const id = "pi-" + hash(JSON.stringify([owner, row.id, at]));
     const source = { id, session: owner, harness: "pi", at, ...(project && { project }) };
     const raw = body(message.content);

@@ -74,6 +74,14 @@ test("Pi history searches every branch, joins results, separates unattended prom
   const scan = () =>
     scanHistory({ record, settings, roots: [root], readers: 1, decisionsSince: at(0) });
   await scan();
+  const twig = join(project, "2031-03-01T00-00-18-000Z_twig.jsonl");
+  await writeFile(
+    twig,
+    header("twig", 18, { parentSession: fork }) +
+      start +
+      message(10, 3, "user", "fork request") +
+      message(19, 10, "user", "second fork"),
+  );
   const more =
     ["print", "json", "tui"]
       .map(
@@ -122,10 +130,14 @@ test("Pi history searches every branch, joins results, separates unattended prom
     /pi "Winter crops"/,
   );
   using db = new DatabaseSync(historyFile(record), { readOnly: true });
-  const rows = db.prepare("SELECT kind,body,failed FROM entries ORDER BY at").all();
+  const rows = db.prepare("SELECT session,kind,body,failed FROM entries ORDER BY at").all();
   assert.deepEqual(
     rows.filter((r) => r.kind === "typed").map((r) => r.body),
-    ["choose seedlings", "other branch", "fork request", "back to terminal"],
+    ["choose seedlings", "other branch", "fork request", "back to terminal", "second fork"],
+  );
+  assert.deepEqual(
+    rows.filter((r) => r.kind === "said" || r.kind === "typed").map((r) => r.session),
+    ["bud", "bud", "bud", "leaf", "bud", "twig"],
   );
   assert.deepEqual(
     rows.filter((r) => r.kind === "run").map((r) => r.failed),
