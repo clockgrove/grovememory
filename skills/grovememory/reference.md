@@ -2,7 +2,7 @@
 
 In Antigravity CLI call the named MCP tools directly. For example, give `past_find` the input `{"query":"blue gate"}`. Use MCP for decisions too.
 
-In Pi Roam with search only, run `grovememory session past_find blue gate --harness pi-roam` without a session id. With decisions on, search Pi Roam history from a connected agent.
+In Pi Roam's shell, run `GROVEMEMORY_PI_ROAM=1 grovememory session past_find blue gate --harness pi-roam`. The four past tools work without a session id even with decisions on.
 
 Run these in the connected session's shell in Claude Code, Codex or GitHub Copilot CLI. Replace the sample ids, cursors and subjects.
 

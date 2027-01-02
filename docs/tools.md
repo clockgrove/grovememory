@@ -16,7 +16,7 @@ An explicit grant to everyone or an owner tap can share a standing permission. R
 
 When the call lacks root metadata, GroveMemory checks the server's `ANTIGRAVITY_ROOT_CONVERSATION_ID` or, failing that, `ANTIGRAVITY_CONVERSATION_ID`. Only in this fallback can `ANTIGRAVITY_CONVERSATION_ID` supply the caller for private permissions and attribution. Without an ID, decisions mode denies every call. Search-only mode allows the four history tools just as it does in an unidentified shell. A single session's switch cannot stop those anonymous searches. Use the global `off` file to stop all calls.
 
-**[Pi Roam](install.md#pi-roam)** has search only. Try `grovememory session past_find blue gate --harness pi-roam` in its shell with search only. With decisions on, the command requires a connected session in another agent.
+**[Pi Roam](install.md#pi-roam)** has search only. In Pi Roam's shell, run `GROVEMEMORY_PI_ROAM=1 grovememory session past_find blue gate --harness pi-roam`. The four past tools work without a session id even with decisions on.
 
 **Other agents** use the [hook](hook.md). Claude Code, Codex and GitHub Copilot CLI supply the session id. Put `grovememory` on the session shell's PATH. With the default folders the shell needs no GroveMemory variables. When moving settings, set the same `GROVEMEMORY_CONFIG_DIR` for the hook and connect. The printed commands carry that setting. Both the hook and `grovememory connect on` print commands such as `grovememory session what_holds`.
 
@@ -25,7 +25,7 @@ When the call lacks root metadata, GroveMemory checks the server's `ANTIGRAVITY_
 
 For a single call, `GROVEMEMORY_SERVER`, `GROVEMEMORY_DIR` and `GROVEMEMORY_INDEX_DIR` override their respective files. An empty server variable selects the computer. The feeder only uses its own server variable.
 
-Keep Antigravity's managed server. Skip extra user or project MCP registrations. Remove any duplicate GroveMemory registration from those settings first, since it gives tools independently of the hook. With search only, sessions connect automatically. The four past session tools also work from a terminal or an agent shell without a session id. With decisions on, `grovememory session` requires a connected session id. If you chose automatic connection in setup, it takes effect once the log shows an interactive session. Connect unattended runs by hand if needed.
+Keep Antigravity's managed server. Skip extra user or project MCP registrations. Remove any duplicate GroveMemory registration from those settings first, since it gives tools independently of the hook. With search only, sessions connect automatically. The four past session tools also work from a terminal or an agent shell without a session id. With decisions on, `grovememory session` requires a connected session id except for Pi Roam searches as shown above. If you chose automatic connection in setup, it takes effect once the log shows an interactive session. Connect unattended runs by hand if needed.
 
 `grovememory connect` shows the default and lists manual switches. To override the default in the current session, use one of these commands. Copies inherit the choice until switched separately.
 
