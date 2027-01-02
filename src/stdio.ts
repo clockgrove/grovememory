@@ -50,13 +50,11 @@ export async function serveLocal(
   type Meta = Record<string, unknown>;
   const identity = (meta?: Meta) => {
     if (!agy) return { session: currentSession, root: shellSession };
-    const currentKey = "antigravity.google/conversation_id";
     const rootKey = "antigravity.google/root_conversation_id";
-    if (meta && (currentKey in meta || rootKey in meta)) {
-      const session = meta[currentKey];
-      const root = rootKey in meta ? meta[rootKey] : session;
-      if (!isSessionId(root) || (currentKey in meta && !isSessionId(session))) return;
-      return { session: isSessionId(session) ? session : undefined, root };
+    if (meta && rootKey in meta) {
+      const root = meta[rootKey];
+      if (!isSessionId(root)) return;
+      return { session: undefined, root };
     }
     const session = env.ANTIGRAVITY_CONVERSATION_ID || undefined;
     const root = env.ANTIGRAVITY_ROOT_CONVERSATION_ID || session;

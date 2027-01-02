@@ -11,7 +11,7 @@ import { said } from "./helpers/items.ts";
 import { testRedactor } from "./helpers/redactor.ts";
 import { home } from "./helpers/setup.ts";
 
-async function server(t: TestContext, searchOnly: boolean, identified: boolean) {
+async function server(t: TestContext, searchOnly: boolean, identified: boolean, current = "bud") {
   const h = await home(t);
   await mkdir(h.settings, { recursive: true });
   await writeFile(h.config, JSON.stringify({ searchOnly }));
@@ -45,7 +45,7 @@ async function server(t: TestContext, searchOnly: boolean, identified: boolean) 
         GROVEMEMORY_ANTIGRAVITY_MANAGED: "1",
         CLAUDE_CODE_SESSION_ID: "launcher",
         ...(identified && {
-          ANTIGRAVITY_CONVERSATION_ID: "bud",
+          ANTIGRAVITY_CONVERSATION_ID: current,
           ANTIGRAVITY_ROOT_CONVERSATION_ID: "branch",
         }),
       },
@@ -127,7 +127,6 @@ test("Antigravity MCP uses each call's root metadata for searches and decisions"
       arguments: name === "past_find" ? { query: "indigo" } : {},
       _meta: {
         "antigravity.google/root_conversation_id": root,
-        "antigravity.google/conversation_id": "leaf",
       },
     });
   for (const name of ["past_find", "what_holds"]) {
@@ -144,7 +143,8 @@ test("Antigravity MCP uses each call's root metadata for searches and decisions"
 });
 
 test("Antigravity MCP shares root access without sharing private permissions", async (t) => {
-  const { settings, client, env } = await server(t, false, false);
+  const { settings, client, env } = await server(t, false, true, "a");
+  await connect(settings, "branch", true);
   await connect(settings, "a", true);
   const memory = openRecord(env, testRedactor());
   for (const { receivedAt: _, ...item } of said("grant", 2, {
@@ -164,7 +164,12 @@ test("Antigravity MCP shares root access without sharing private permissions", a
         },
       }),
     );
-  assert.match(await read("a"), /Inspect gates/);
+  const direct = await client.callTool({ name: "what_holds", arguments: {} });
+  assert.match(JSON.stringify(direct), /Inspect gates/);
+  // An undocumented extra field cannot establish a private audience.
+  assert.doesNotMatch(await read("a"), /Inspect gates/);
   assert.doesNotMatch(await read("helper"), /Inspect gates/);
-  assert.doesNotMatch(await read(), /Inspect gates/);
+  const rootOnly = await read();
+  assert.match(rootOnly, /View: every project/);
+  assert.doesNotMatch(rootOnly, /Inspect gates/);
 });
