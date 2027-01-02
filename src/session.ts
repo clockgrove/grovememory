@@ -38,7 +38,8 @@ function prepare(record: string | undefined): (PastScan & { close(): void }) | u
 export async function runSession(args: string[], home?: string) {
   try {
     const [name, ...tokens] = args;
-    const parsed = name && isTool(name) ? await sessionArguments(name, tokens, session) : undefined;
+    const parsed =
+      name && isTool(name) ? await sessionArguments(name, tokens, session, settings) : undefined;
     if (name && !parsed) {
       console.error(unknownTool);
       process.exitCode = 1;

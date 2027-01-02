@@ -1,3 +1,4 @@
+import { toolCommand } from "./session-help.ts";
 import type { toolInputs } from "./mcp.ts";
 import { isPast, pastHelp, pastInputs } from "./past-tools.ts";
 
@@ -34,6 +35,7 @@ export async function sessionArguments(
   name: Tool,
   tokens: string[],
   session?: string,
+  settings?: string,
 ): Promise<
   { args: Record<string, unknown>; help: () => string } | { usage: string } | { error: string }
 > {
@@ -43,7 +45,8 @@ export async function sessionArguments(
   if (name === "add_note") fields.delete("session");
   const [positional, sample, description] = tools[name];
   function help() {
-    const lines = [description, `Example: grovememory session ${name} ${sample}`, "Arguments:"];
+    const command = settings ? toolCommand("session", settings) : "grovememory session";
+    const lines = [description, `Example: ${command} ${name} ${sample}`, "Arguments:"];
     for (const [key, field] of fields) {
       if (typeof field === "boolean") continue;
       const details = [field.enum?.join("|") ?? field.type];
@@ -61,9 +64,9 @@ export async function sessionArguments(
   }
   const fail = (reason: string) => ({ error: reason + "\n" + help() });
   let args: Record<string, unknown> = {};
+  const mixed = "Invalid JSON arguments. Give one quoted JSON object without extra arguments.";
   if (tokens[0]?.trimStart().startsWith("{")) {
-    if (tokens.length !== 1)
-      return fail("Invalid JSON arguments. Give one quoted JSON object without extra arguments.");
+    if (tokens.length !== 1) return fail(mixed);
     try {
       args = JSON.parse(tokens[0]);
     } catch {
@@ -111,7 +114,9 @@ export async function sessionArguments(
     }
     if (words.length) {
       if (!positional || Object.hasOwn(args, positional)) return fail("Unexpected extra words.");
-      assign(positional, words.join(" "));
+      const text = words.join(" ");
+      if (text.trimStart().startsWith("{")) return fail(mixed);
+      assign(positional, text);
     }
   }
   if (name === "add_note") args.session = session;

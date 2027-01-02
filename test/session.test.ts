@@ -72,7 +72,8 @@ test("same folder gives only the connected session guidance and local tools", as
   const missing = run("gate", "session", "statement_history", "private-marker");
   assert.equal(missing.status, 1);
   assert.doesNotMatch(missing.stderr, /private-marker/);
-  assert.match(missing.stderr, /Example: grovememory session statement_history/);
+  const example = `Example: GROVEMEMORY_CONFIG_DIR='${settings}' node '${join(import.meta.dirname, "../src/session.ts")}'`;
+  assert.ok(missing.stderr.includes(example + " statement_history decision-id"));
   const extra = run("gate", "session", "what_holds", "{}", "{}");
   assert.equal(extra.status, 1);
   assert.equal(extra.stdout, "");
@@ -80,7 +81,7 @@ test("same folder gives only the connected session guidance and local tools", as
     extra.stderr,
     /^Invalid JSON arguments. Give one quoted JSON object without extra arguments\./,
   );
-  assert.match(extra.stderr, /Example: grovememory session what_holds --project kiln/);
+  assert.ok(extra.stderr.includes(example + " what_holds --project kiln"));
   assert.match(extra.stderr, /--cursor/);
   assert.deepEqual(await readdir(cwd), []);
   const quiet = (id: string, why: RegExp) => {
@@ -164,4 +165,46 @@ test("tool refusals keep their recovery instructions", async (t) => {
   assert.equal(refused.status, 1);
   assert.equal(refused.stdout, "");
   assert.match(refused.stderr, /Read every page of what_holds instead\./);
+});
+
+test("examples use the connected settings and executable", async (t) => {
+  const { run, env, settings } = await setup(t);
+  assert.equal(run("marker", "connect", "on").status, 0);
+  for (const [cli, command] of [
+    ["", "node '" + join(import.meta.dirname, "../src/session.ts") + "'"],
+    ["1", "grovememory session"],
+  ] as const) {
+    Object.assign(env, { GROVEMEMORY_CLI: cli });
+    const sample =
+      "Example: GROVEMEMORY_CONFIG_DIR='" + settings + "' " + command + " past_find blue gate";
+    assert.ok(run("marker", "session", "past_find").stderr.includes(sample));
+    assert.ok(run("marker", "session", "past_find", "--help").stdout.includes(sample));
+  }
+});
+
+test("local decision refusals explain how to recover", async (t) => {
+  const { run, env } = await setup(t);
+  env.GROVEMEMORY_BRIEF_DIR = "";
+  const memory = openRecord(env, testRedactor());
+  for (const { receivedAt: _, ...item } of [...said("green", 1), ...said("grey", 2)])
+    await memory.add(item);
+  await memory.finishChanges();
+  assert.equal(run("marker", "connect", "on").status, 0);
+  function refusal(...args: string[]) {
+    const result = run("marker", "session", ...args);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.doesNotMatch(result.stderr, /marker/);
+    return result.stderr;
+  }
+  const ambiguous = refusal("statement_history", "gr");
+  assert.match(ambiguous, /Call again with one of:/);
+  assert.match(ambiguous, /green \(said /);
+  assert.match(ambiguous, /grey \(said /);
+  assert.match(
+    refusal("statement_history", "green", "--cursor", "marker"),
+    /Start again: call what_holds/,
+  );
+  assert.match(refusal("statement_history", "green", "--page", "2"), /Copy .next. whole/);
+  assert.match(refusal("what_holds", "--show", "brief"), /Leave .show. out/);
 });

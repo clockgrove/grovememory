@@ -120,3 +120,16 @@ test("session 5 offline help describes each tool and its arguments", async () =>
     assert.ok("args" in (await sessionArguments(name, sample, "current")));
   }
 });
+
+test("mixed JSON never becomes positional text", async () => {
+  for (const [name, ...tokens] of [
+    ["past_find", "--project", "kiln", ' {"query":"blue gate"}'],
+    ["past_find", "--project", "kiln", "{broken"],
+    ["past_grep", "--", "{broken"],
+    ["add_note", "--basis", "inferred", '{"text":"blue gate"}'],
+  ] as const) {
+    const parsed = await sessionArguments(name, tokens, "current");
+    assert.ok("error" in parsed);
+    assert.match(parsed.error, /Invalid JSON/);
+  }
+});

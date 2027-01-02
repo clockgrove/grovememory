@@ -419,3 +419,20 @@ test("past 9 incomplete and stopped history reported by all tools", async (t) =>
     assert.match(text, /service is not running/);
   }
 });
+
+test("local history refusals identify bad inputs privately", async (t) => {
+  const { env, settings } = await setup(t);
+  await connect(settings, "marker", true);
+  function refusal(...args: string[]) {
+    const result = spawnSync(process.execPath, ["src/grovememory.ts", "session", ...args], {
+      env: { ...env, CLAUDE_CODE_SESSION_ID: "marker" },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.doesNotMatch(result.stderr, /marker/);
+    return result.stderr;
+  }
+  assert.match(refusal("past_grep", "marker("), /Invalid regular expression: Unterminated group/);
+  assert.match(refusal("past_find", "blue", "--from", "marker"), /Invalid date/);
+});

@@ -3,7 +3,7 @@ import { isSearchOnly, decisionsOff } from "./search-only.ts";
 import { localRecord, recordPathError, setting } from "./local-settings.ts";
 import { stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { RefusedArgument, SetupError } from "./failure.ts";
+import { SessionError, SetupError } from "./failure.ts";
 import { isPast } from "./past-tools.ts";
 import { past } from "./past.ts";
 import { outside, writable, writeFailure } from "./sandbox.ts";
@@ -58,9 +58,11 @@ export async function call(
       id,
       undefined,
       prepared,
+      (error) =>
+        error instanceof SessionError ? error.recovery : "Could not read session history.",
     );
     const text = result.content[0]!.text;
-    if (result.isError) return fail("Could not read session history.\n" + help());
+    if (result.isError) return fail(text + "\n" + help());
     console.log(text);
     return;
   }
@@ -146,15 +148,12 @@ export async function call(
       const [caller, server] = InMemoryTransport.createLinkedPair();
       const { serveLocal } = await import("./stdio.ts");
       closeLocal = await serveLocal(server, env, (error) => {
-        // History refusals can quote a supplied id or a withdrawn decision.
         recovery =
-          error instanceof SetupError ||
-          (error instanceof RefusedArgument && name !== "statement_history")
-            ? error.message
-            : writeFailure(error, target || folder);
-        if (name === "search_memory" && !index)
-          recovery =
-            "Search is not available: this server has no search index. Read every page of what_holds instead.";
+          error instanceof SessionError
+            ? error.recovery
+            : error instanceof SetupError
+              ? error.message
+              : writeFailure(error, target || folder);
         return recovery;
       });
       await client.connect(caller);
