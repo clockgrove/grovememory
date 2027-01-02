@@ -71,6 +71,8 @@ grovememory setup
 
 [OpenCode](docs/install.md#opencode) has search only. You can find OpenCode sessions from any supported agent and search across agents from OpenCode.
 
+[Pi](docs/install.md#pi) has **search only**, even when you enable decisions for other agents. Ask Pi to find a past session. From any agent, use the `pi` harness filter to search Pi sessions.
+
 Antigravity CLI (`agy`) uses [local MCP tools](docs/install.md#antigravity-cli) for search and decisions. Setup offers to let the four past session tools run without prompting. After reopening, ask Antigravity to use `past_find` with words you remember. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
 
 GroveMemory is free and open source, all of it. Setup asks whether you want search only, or search with decisions. Decisions are read by hosted models, which you pay for through your own key. You can add them later by running setup again.
@@ -88,7 +90,7 @@ Both modes offer [better ordering for session search](docs/search.md#better-orde
 
 `grovememory uninstall` removes it again.
 
-Quit and reopen Claude Code, Codex, GitHub Copilot CLI, Antigravity CLI or OpenCode after setup. In Codex, review and trust the GroveMemory hooks.
+Quit and reopen Claude Code, Codex, GitHub Copilot CLI, Antigravity CLI, OpenCode or Pi after setup. In Codex, review and trust the GroveMemory hooks.
 
 - **Search only** connects sessions automatically. Even in your own terminal, try `grovememory session past_find blue gate` with words you remember. Use `grovememory session past_read 42` with a result number for context.
 - **With decisions**, setup asks whether to connect new interactive sessions automatically (default yes). Connected sessions hear what you type in other sessions. Unattended runs stay disconnected unless you connect them yourself.

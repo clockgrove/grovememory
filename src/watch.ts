@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { isOpenCodeRoot, openCodeDatabase } from "./opencode.ts";
+import { searchRoots } from "./agents.ts";
 import { terminalChanges } from "./antigravity-entries.ts";
 import { logChild, type LogLevel, unavailableFolder } from "./logs.ts";
 
@@ -89,6 +90,7 @@ export function watchLogs(
     let folder = given;
     try {
       if (
+        level === "history-root" ||
         level === "root" ||
         level === "projects" ||
         level === "brain" ||
@@ -138,6 +140,7 @@ export function watchLogs(
       }
     }
   }
+  const extra = history ? searchRoots() : [];
   for (const given of folders) {
     if (isOpenCodeRoot(given)) {
       if (history && statSync(given, { throwIfNoEntry: false })?.isDirectory()) {
@@ -151,7 +154,8 @@ export function watchLogs(
       continue;
     }
     const level = basename(given);
-    if (level === "*") visit(dirname(given), "projects", false);
+    if (extra.includes(given)) visit(given, "history-root", false);
+    else if (level === "*") visit(dirname(given), "projects", false);
     else
       visit(
         given,

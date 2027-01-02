@@ -1,3 +1,4 @@
+import { searchAgents } from "./agents.ts";
 import { t3, type T3Thread } from "./t3.ts";
 /**
  * The store of past sessions: one SQLite file with a word index, filled from the session logs.
@@ -892,6 +893,7 @@ export class HistoryFill {
     named?: string[],
   ): Promise<Listing> {
     const { roots } = this.#scan;
+    const extra = new Map(searchAgents.map((agent) => [agent.root(), agent.harness]));
     const readers = new Map<string, "codex" | "copilot">();
     const databases = new Map(
       roots.filter(isOpenCodeRoot).map((root) => [openCodeDatabase(root), root]),
@@ -1007,22 +1009,27 @@ export class HistoryFill {
           one.stamp.split("/").slice(0, 2).join("/") ||
         one.size < Number(saved.stamp?.split("/")[2])
       ) {
-        const detected = await historyHeader(path, readers.get(path)).catch(() => undefined);
+        const detected = await historyHeader(
+          path,
+          extra.get(dirname(path)) ?? extra.get(dirname(dirname(path))) ?? readers.get(path),
+        ).catch(() => undefined);
         // Checkpoint only the stamp. A changed log must go through header discovery again.
         if (!detected) {
           found.push({ ...one, kind: "unreadable" });
           return;
         }
-        const session =
-          detected.harness === "claude-code"
-            ? detected.t3 && detected.session
-            : detected.harness === "codex" && detected.header.t3 && detected.header.session;
-        key = session ? hash(session) : undefined;
-        if (detected.harness !== "claude-code") {
+        if (detected.harness === "claude-code") {
+          key = detected.t3 && detected.session ? hash(detected.session) : undefined;
+        } else if (detected.harness === "codex" || detected.harness === "copilot") {
           const { harness, header } = detected;
+          key =
+            harness === "codex" && header.t3 && header.session ? hash(header.session) : undefined;
           readers.set(path, harness);
           if (header.session && header.parentSession)
             links.push(["s" + hash(header.session), "s" + hash(header.parentSession)]);
+        } else {
+          found.push({ ...one, kind: detected.harness });
+          return;
         }
       }
       const projection = key && projections.get(key);

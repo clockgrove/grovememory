@@ -18,7 +18,9 @@ Use `grovememory connect off` in a session to stop delivery and session commands
 
 For frequent searches through long histories, [better ordering](search.md#better-ordering-for-past_find) uses the graphics card. Setup downloads the model (300 MB on Linux, 600 MB on Apple silicon), NVIDIA files on Linux (713 MB) and GroveIndex if needed (allow 350 MB). These downloads contain no session data. At search time the question and visible passages go over a private Unix socket to the history service on this computer. It accepts at most 1 MiB per request, returns only scores and saves a duration. It has no network listener. Turn it off with `grovememory rerank off` or add `--remove` to delete its files.
 
-The background service keeps your past sessions searchable. It reads the logs of Claude Code, Codex, Copilot CLI and Antigravity CLI and the local OpenCode database. It copies what you typed, what agents said, the commands they ran and parts of the results into `record.sessions/history.sqlite` beside the record. OpenCode sessions are used for search only.
+The background service keeps your past sessions searchable. It reads the logs of Claude Code, Codex, Copilot CLI, Antigravity CLI and Pi and the local OpenCode database. It copies what you typed, what agents said, the commands they ran and parts of the results into `record.sessions/history.sqlite` beside the record. OpenCode sessions are used for search only.
+
+[Pi](logs.md#pi) has search only. Its messages stay out of the record used for decisions.
 
 Antigravity's app and IDE share the CLI's [MCP server settings](install.md#antigravity-cli). In search-only mode, clients without a conversation ID can search even if you switch off one session. The [global switch](hook.md) stops them too. With decisions enabled, unidentified Antigravity calls get nothing.
 

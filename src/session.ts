@@ -1,4 +1,5 @@
 /** One tool call from the shell. Never take the session id from an argument. */
+
 import { antigravity } from "./antigravity.ts";
 import { shellAgent, shellSession as inherited, currentSession } from "./agents.ts";
 import { isConnected, isOff, switches } from "./connect.ts";
@@ -60,6 +61,11 @@ export async function runSession(args: string[], home?: string) {
       console.log(parsed.usage);
       return;
     }
+    if (shellAgent?.searchOnly && name && !isPast(name)) {
+      console.error(shellAgent.name + " has search only.");
+      process.exitCode = 1;
+      return;
+    }
     const agy = shellAgent === antigravity;
     const allowed =
       settings &&
@@ -82,7 +88,12 @@ export async function runSession(args: string[], home?: string) {
     } else {
       if (!name || !parsed) {
         const { sessionHelp } = await import("./session-help.ts");
-        console.error(sessionHelp(settings, openCode || (await isSearchOnly(settings))));
+        console.error(
+          sessionHelp(
+            settings,
+            openCode || shellAgent?.searchOnly || (await isSearchOnly(settings)),
+          ),
+        );
         process.exitCode = 1;
         return;
       }

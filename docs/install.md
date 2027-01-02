@@ -4,7 +4,7 @@
 
 - **macOS or Linux**, with [Node.js](https://nodejs.org/) 26 or later and npm. GroveMemory runs in the background through launchd or a systemd user service. On Linux, setup turns on lingering for your user, so that the service goes on after you log out. If it isn't allowed to, it prints the `sudo` command to run. On minimal Debian or Ubuntu systems, install the library Node 26 needs with `sudo apt install libatomic1`.
 - **[Git](https://git-scm.com/downloads)**. For decisions, also install the **[GitHub CLI](https://cli.github.com/)**, signed in with `gh auth login`. GroveMemory uses it to see what was merged or closed.
-- **At least one agent:** [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli), Antigravity CLI (`agy`) or OpenCode (search only). Start it once, so that it has a session log.
+- **At least one agent:** [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli), Antigravity CLI (`agy`), [OpenCode](#opencode) (search only) or [Pi](#pi) (search only). Start it once, so that it has a session log.
 
 ## Additional requirements for decisions
 
@@ -30,9 +30,9 @@ To enable decisions now or later, run `grovememory setup` and type `decisions`. 
 2. **How far back to read.** Choose **now** to skip old messages. For older ones it shows the price first.
 3. **The most it may spend in a day.** Reading stops at that limit and goes on the next day.
 
-Then it downloads the search models (about 260 MB), adds its hooks to each agent's settings and starts the background service. For Codex, it also offers to [allow session tools outside the sandbox](hook.md) without asking each time. The default is no.
+Then it downloads the search models (about 260 MB), adds hooks to agents that support decisions and starts the background service. For Codex, it also offers to [allow session tools outside the sandbox](hook.md) without asking each time. The default is no.
 
-Quit and reopen every agent that was open during setup. It picks up the hooks when it starts, and until then its sessions hear nothing.
+Quit and reopen every agent that was open during setup. It picks up the hooks or extension when it starts, and until then its sessions hear nothing.
 
 In Antigravity CLI, ask it to use the MCP tool `past_find` with the query `blue gate`. In other agents try `grovememory session past_find blue gate` with words from an earlier message. Results appear as the service reads the logs.
 
@@ -43,6 +43,12 @@ In Antigravity CLI, ask it to use the MCP tool `past_find` with the query `blue 
 OpenCode has search only, even when decisions are on for other agents. Setup looks for the data or configuration folder or the `opencode` command. It adds a local Markdown file to `instructions` in `~/.config/opencode/`. Setup extends the list in `opencode.jsonc` or, if absent there, in `opencode.json`. If neither defines a list, setup uses an existing `opencode.jsonc` or defaults to `opencode.json`. It respects `XDG_CONFIG_HOME`. Opening a session reads the file locally, with no plugin, package installation or network call.
 
 Start a new session and try `grovememory session past_find blue gate --harness opencode`. Run `grovememory setup --check` to check the instructions and the [database](logs.md#opencode). Uninstall removes the managed reference and the unchanged guide. It preserves other settings, instructions and comments.
+
+## Pi
+
+Pi has **search only**. Setup looks for the `pi` command, agent directory or sessions folder. It installs `extensions/grovememory.ts` in Pi's agent directory (default `~/.pi/agent`). It leaves your settings alone. Start a new Pi session with extensions enabled so the model gets search instructions. Pi supplies `PI_SESSION_ID` to shell commands. If a decision agent also supplies its session variable, that agent takes precedence.
+
+With decisions enabled for other agents, use `! grovememory connect on` to connect a Pi session for search. Run `grovememory setup --check` to check the extension and report unsupported Pi session files. `grovememory uninstall` removes the extension if unchanged. Setup refreshes an unchanged extension when instructions or settings paths change. Setup and uninstall leave edited files at that path alone. See [Pi logs](logs.md#pi) for custom session folders and how unattended runs appear.
 
 ## T3 Code
 

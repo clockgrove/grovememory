@@ -9,6 +9,7 @@ import { t3 } from "./t3.ts";
  *
  * The hook asks this for every session there is, so nothing big is loaded here before it is needed.
  */
+
 import { feederSettings, searchOnlyMode, isSearchOnly } from "./search-only.ts";
 import {
   antigravity,
@@ -194,6 +195,8 @@ export async function connection(
 ): Promise<false | "manual" | "automatic" | "pending-origin"> {
   const log = async (session: string) => {
     if (agy) return antigravityTranscript(session);
+    if (shellAgent?.transcript && !transcript_path && !copilot)
+      return shellAgent.transcript(session);
     if (copilot) {
       const { liveLogs } = await import("./logs.ts");
       const roots = liveLogs(folders ?? []).roots;
@@ -326,7 +329,7 @@ export async function runConnect(args: string[]) {
             ? antigravityHelp(await isSearchOnly(settings))
             : (await import("./session-help.ts")).sessionHelp(
                 settings,
-                await isSearchOnly(settings),
+                shellAgent?.searchOnly || (await isSearchOnly(settings)),
               ),
         );
       if (shellAgent?.binary !== "claude")

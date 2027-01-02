@@ -10,6 +10,8 @@ For T3 Code with Claude Code, Codex or Antigravity CLI, check the T3 Code line i
 
 OpenCode has search only. Run `grovememory setup --check` to check its database and local instructions. OpenCode supplies no session id and needs no connection hook.
 
+Pi has search only. Check that setup found the extension and Pi loaded it in a new session.
+
 For Antigravity CLI, run setup checks in a terminal. Check the MCP server and optional search rules alongside the `SessionStart` and `PreInvocation` hooks. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 1. Run `grovememory setup --check`, in Codex outside the sandbox. If a line fails, repair that first.
