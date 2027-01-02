@@ -7,6 +7,7 @@ import { isSessionId } from "./ids.ts";
 export const antigravity: Agent = {
   name: "Antigravity CLI",
   shortName: "Antigravity",
+  harness: "antigravity",
   binary: "agy",
   get folder() {
     return join(homedir(), ".gemini", "antigravity-cli", "brain");
@@ -20,6 +21,7 @@ export const antigravity: Agent = {
   label: "Antigravity config/hooks.json",
   marker: "GROVEMEMORY_ANTIGRAVITY_MANAGED=1 ",
   session: "ANTIGRAVITY_CONVERSATION_ID",
+  rootSession: "ANTIGRAVITY_ROOT_CONVERSATION_ID",
   reader: () => undefined,
 };
 
@@ -59,6 +61,7 @@ export async function antigravityEvidence(session: string) {
 export function antigravityStart(input: {
   hookEventName: string;
   conversationId: string;
+  rootConversationId?: string;
   transcriptPath: string;
 }) {
   const { conversationId, transcriptPath, hookEventName } = input;
@@ -68,7 +71,11 @@ export function antigravityStart(input: {
     transcriptPath === join(logs, "transcript.jsonl") ||
     transcriptPath === join(logs, "transcript_full.jsonl")
   )
-    return conversationId;
+    return input.rootConversationId == null
+      ? conversationId
+      : isSessionId(input.rootConversationId)
+        ? input.rootConversationId
+        : undefined;
 }
 
 export const antigravityInstructions = (systemMessage: string) => ({

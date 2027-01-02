@@ -39,7 +39,7 @@ Messages typed while Copilot works can lack that ID. The reader keeps them when 
 
 Antigravity CLI (`agy`) has search only for now. Under `~/.gemini/antigravity-cli`, local history reads `brain/<conversation>/.system_generated/logs/transcript_full.jsonl` for messages, tool calls and results. It ignores the duplicate `transcript.jsonl`. After a rewind, repeated step numbers still represent separate steps.
 
-To count as typed, a `USER_EXPLICIT` / `USER_INPUT` request must match the conversation and displayed text in `history.jsonl`. The reader takes the words inside `<USER_REQUEST>`, leaving out surrounding metadata. Shell and slash commands in terminal history do not count. This keeps scripted prompts (`agy -p`), hook and system text and subagent instructions out of what you typed. A multiple-choice answer appears with its question.
+To count as typed, a `USER_EXPLICIT` / `USER_INPUT` request must match the conversation and displayed text in `history.jsonl`. The reader takes the words inside `<USER_REQUEST>`, leaving out surrounding metadata. Shell and slash commands in terminal history do not count. This keeps scripted prompts (`agy -p`), hook and system text and subagent instructions out of what you typed. A multiple-choice answer appears with its question when terminal history shows an interactive conversation, even if a slash command started the turn. After a rewind, the edited message shows the reply that preceded the restored step.
 
 The reader opens `conversation_summaries.db` for titles and folders and `conversations/<conversation>.db` for the original session of a fork. Both databases are read-only and optional.
 

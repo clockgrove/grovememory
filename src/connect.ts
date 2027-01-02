@@ -90,12 +90,16 @@ async function names(settings: string, folder: string) {
 }
 
 /** Only a full scan can tell a missing log from one that simply hasn't grown. */
-export async function pruneOrigins(settings: string, logs: string[]) {
+export async function pruneOrigins(
+  settings: string,
+  logs: string[],
+  conversations?: ReadonlySet<string>,
+) {
   const origins = await names(settings, "origins");
   const automatic = await names(settings, "automatic");
   if (!origins.length && !automatic.length) return;
   const { sessionOfLog } = await import("./logs.ts");
-  const live = new Set<string>();
+  const live = new Set(conversations);
   for (const path of logs) {
     const id = await sessionOfLog(path);
     if (id) live.add(id);

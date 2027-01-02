@@ -344,6 +344,7 @@ export async function scanLogs(
   const skipped = new Set<string>();
   let firstError: unknown;
   let watchingProjects = false;
+  const conversations = new Set<string>();
 
   const helpers = "*/subagents/{agent-*,workflows/*/agent-*}.jsonl";
   // Glob hides inaccessible directories and skips linked projects. Walk the same levels as watchLogs.
@@ -357,6 +358,9 @@ export async function scanLogs(
       }
     }
     for (const entry of await readdir(folder, { withFileTypes: true })) {
+      // Keep connections alive without sending search-only transcripts to the feeder.
+      if (level === "brain" && !includeHelpers && entry.isDirectory() && isSessionId(entry.name))
+        conversations.add(entry.name);
       const child =
         archives && (level === "day" || level === "root") && entry.name.endsWith(".jsonl.zst")
           ? "log"
@@ -397,7 +401,8 @@ export async function scanLogs(
       if (
         level === "sessions" ||
         level === "session-state" ||
-        (level === "brain" && !Array.isArray(source))
+        (level === "brain" &&
+          (!Array.isArray(source) || basename(dirname(folder)) === "antigravity-cli"))
       ) {
         await scan(cwd, level);
         watchingProjects = true;
@@ -435,7 +440,7 @@ export async function scanLogs(
     throw noLogs([...skipped].join(", "));
   }
   for (const folder of skipped) skippedRoot?.(folder);
-  return { files: [...files].sort(), complete };
+  return { files: [...files].sort(), complete, conversations };
 }
 
 /** The `owner/name` in the address of a repository on GitHub. */

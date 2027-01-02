@@ -749,7 +749,14 @@ if (import.meta.main) {
       if (
         settings &&
         session &&
-        (await connection(settings, { session_id: session, antigravity: true })) &&
+        // SessionStart is agy's only opportunity to explain search. The shell checks
+        // terminal evidence when it actually opens history.
+        (await connection(
+          settings,
+          { session_id: session, antigravity: true },
+          undefined,
+          (await connectionMode(settings)) === "manual" ? "manual" : "search",
+        )) &&
         !(await isOff(settings)) &&
         (await switches(settings)).allows(session)
       )

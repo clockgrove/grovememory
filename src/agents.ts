@@ -7,6 +7,7 @@ import { CopilotLog } from "./copilot-logs.ts";
 type FirstRow = { timestamp?: string; data?: unknown; type?: string; payload?: unknown } | null;
 
 export interface Agent {
+  harness: string;
   shortName: string;
   binary: string;
   folder: string;
@@ -16,6 +17,7 @@ export interface Agent {
   marker: string;
   name: string;
   session: string;
+  rootSession?: string;
   afterTools?: string;
   additionalContextLimit?: number;
   /** Return a translator for logs that need one. The original Claude rows pass through. */
@@ -27,6 +29,7 @@ const codexHome = () => process.env.CODEX_HOME || join(homedir(), ".codex");
 const claude: Agent = {
   name: "Claude Code",
   shortName: "Claude",
+  harness: "claude-code",
   binary: "claude",
   get folder() {
     return join(claudeHome(), "projects");
@@ -47,6 +50,7 @@ const claude: Agent = {
 export const codex = {
   name: "Codex",
   shortName: "Codex",
+  harness: "codex",
   binary: "codex",
   get folder() {
     return join(codexHome(), "sessions");
@@ -77,6 +81,7 @@ const copilotHome = () => process.env.COPILOT_HOME || join(homedir(), ".copilot"
 const copilot: Agent = {
   name: "GitHub Copilot CLI",
   shortName: "Copilot",
+  harness: "copilot",
   binary: "copilot",
   get folder() {
     return join(copilotHome(), "session-state");
@@ -103,5 +108,8 @@ export function readerFor(first: FirstRow) {
   }
 }
 export const afterTools = (event: string) => agents.some((agent) => agent.afterTools === event);
-export const shellAgent = agents.find((agent) => process.env[agent.session]);
-export const shellSession = shellAgent && process.env[shellAgent.session];
+export const shellAgent: Agent | undefined = agents.find((agent) => process.env[agent.session]);
+export const shellSession =
+  shellAgent &&
+  ((shellAgent.rootSession && process.env[shellAgent.rootSession]) ||
+    process.env[shellAgent.session]);

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { antigravity } from "./antigravity.ts";
 import { hash } from "./history-info.ts";
 import type { Sink } from "./history.ts";
 import { isSessionId } from "./ids.ts";
@@ -84,13 +85,14 @@ async function* terminal(brain: string) {
       const row = parse(line);
       if (
         isSessionId(row?.conversationId) &&
-        row.type == null &&
+        (row.type == null || row.type === "slash") &&
         typeof row.display === "string" &&
         row.display.trim()
       )
         yield {
           session: row.conversationId,
           display: row.display.trim(),
+          slash: row.type === "slash",
           workspace: row.workspace,
         };
     }
@@ -105,6 +107,7 @@ export async function antigravityInteractive(brain: string, session: string) {
 
 export interface Details {
   prompts: string[];
+  slash?: boolean;
   workspace?: string;
   title?: string;
   parent?: string;
@@ -117,9 +120,10 @@ async function details(brain: string) {
     if (!item) all.set(id, (item = { prompts: [] }));
     return item;
   }
-  for await (const { session, display, workspace } of terminal(brain)) {
+  for await (const { session, display, workspace, slash } of terminal(brain)) {
     const item = get(session);
-    item.prompts.push(hash(display));
+    if (slash) item.slash = true;
+    else item.prompts.push(hash(display));
     if (typeof workspace === "string") item.workspace = workspace;
   }
   try {
@@ -208,17 +212,24 @@ export async function visitAntigravity(
       : projectName(filters.projects[session]);
   const source = {
     session,
-    harness: "antigravity",
+    harness: antigravity.harness,
     ...(project && { project }),
     ...(info.parent && { helper: session }),
   };
   const prompts = new Map<string, number>();
   for (const digest of info.prompts) prompts.set(digest, (prompts.get(digest) ?? 0) + 1);
   let reply: { answering: string; answeringAt: string } | undefined;
-  let interactive = false;
+  // The dialog result has no terminal row of its own. Slash commands and
+  // expanded prompts still establish that a person is at this terminal.
+  const interactive = !info.parent && (info.slash || info.prompts.length > 0);
+  const context: { step: number; reply: typeof reply }[] = [];
   const pending: { id: string; at: string; question: string }[] = [];
   for await (const { line, end, size, whole } of lines(path, 0)) {
     const row = parse(line);
+    const step = row?.step_index;
+    if (Number.isSafeInteger(step)) {
+      while (context.length && context.at(-1)!.step >= step) reply = context.pop()!.reply;
+    }
     if (
       !row ||
       typeof row.created_at !== "string" ||
@@ -234,14 +245,13 @@ export async function visitAntigravity(
     const text = typeof row.content === "string" ? row.content : "";
     if (row.type === "USER_INPUT" && row.source === "USER_EXPLICIT") {
       pending.length = 0;
-      interactive = false;
+      if (Number.isSafeInteger(step)) context.push({ step, reply });
       const request = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(text)?.[1]?.trim();
       if (!request) continue;
       const digest = hash(request);
       const count = prompts.get(digest) ?? 0;
       if (count) prompts.set(digest, count - 1);
-      interactive = !!count && !info.parent && !filters.notMine(request);
-      if (interactive)
+      if (count && !info.parent && !filters.notMine(request))
         await sink.entry({ ...source, id, at, kind: "typed", text: request, ...reply });
       else
         await sink.entry({ ...source, id, at, kind: "message", text: request, unattended: true });
@@ -249,6 +259,7 @@ export async function visitAntigravity(
     } else if (row.type === "PLANNER_RESPONSE" && row.source === "MODEL") {
       if (text.trim()) {
         await sink.entry({ ...source, id, at, kind: "said", text });
+        if (Number.isSafeInteger(step)) context.push({ step, reply });
         reply =
           filters.allows(session, time) && filters.acceptsContext(session, project, at)
             ? { answering: text, answeringAt: at }

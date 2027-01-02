@@ -4,7 +4,8 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { switches } from "../src/connect.ts";
+import { scanLogs } from "../src/logs.ts";
+import { connected, pruneOrigins, switches } from "../src/connect.ts";
 import { scanHistory } from "../src/history-store.ts";
 import { home } from "./helpers/setup.ts";
 
@@ -48,11 +49,11 @@ test("Antigravity CLI start instructions and shell search follow the session con
   const [{ command }] = JSON.parse(await readFile(file, "utf8")).grovememory.SessionStart;
   const id = "orchard";
   const transcript = join(brain, id, ".system_generated/logs/transcript.jsonl");
-  const start = (transcriptPath = transcript) =>
+  const start = (transcriptPath = transcript, conversationId = id) =>
     execFileSync("/bin/sh", ["-c", command], {
       input: JSON.stringify({
         hookEventName: "SessionStart",
-        conversationId: id,
+        conversationId,
         rootConversationId: id,
         transcriptPath,
         cwd: h.root,
@@ -98,17 +99,25 @@ test("Antigravity CLI start instructions and shell search follow the session con
   });
   const find = (code = 0) => h.cli(["session", "past_find", "cobalt"], code);
   assert.match(find(), /Choose cobalt for the lantern/);
+  const child = () => start(transcript.replace("/orchard/", "/twig/"), "twig");
+  Object.assign(h.env, { ANTIGRAVITY_CONVERSATION_ID: "twig" });
+  assert.match(child(), /session past_find/);
   const pause = join(h.settings, "off");
   await writeFile(pause, "");
   assert.equal(start(), "");
+  assert.equal(child(), "");
   assert.match(find(1), /switched GroveMemory off/);
   await rm(pause);
   const control = await switches(h.settings);
   await control.apply([{ id, revision: "1", on: false }], 1);
   assert.equal(start(), "");
+  assert.equal(child(), "");
   assert.match(find(1), /switched GroveMemory off/);
   await control.apply([{ id, revision: "2", on: true }], 2);
+  Object.assign(h.env, { ANTIGRAVITY_CONVERSATION_ID: id });
   h.cli(["connect", "off"]);
+  Object.assign(h.env, { ANTIGRAVITY_CONVERSATION_ID: "twig" });
+  assert.equal(child(), "");
   assert.equal(start(), "");
   assert.match(find(1), /connect on in Antigravity CLI/);
   await writeFile(h.config, JSON.stringify({ autoConnect: false }));
@@ -116,7 +125,7 @@ test("Antigravity CLI start instructions and shell search follow the session con
   assert.equal(start(), "");
   assert.match(find(1), /connect on in Antigravity CLI/);
   await writeFile(h.config, JSON.stringify({ autoConnect: true }));
-  assert.equal(start(), "");
+  assert.match(start(), /session past_find/);
   assert.match(find(1), /connect on in Antigravity CLI/);
   await writeFile(
     join(dirname(brain), "history.jsonl"),
@@ -127,8 +136,10 @@ test("Antigravity CLI start instructions and shell search follow the session con
       workspace: h.root,
     }) + "\n",
   );
-  assert.match(start(), /session past_find/);
   assert.match(find(), /Choose cobalt for the lantern/);
+  assert.match(start(), /session past_find/);
+  assert.match(child(), /session past_find/);
+  Object.assign(h.env, { ANTIGRAVITY_CONVERSATION_ID: id });
   await writeFile(h.config, JSON.stringify({ autoConnect: false }));
   const databases = join(dirname(brain), "conversations");
   await mkdir(databases);
@@ -149,4 +160,33 @@ test("Antigravity CLI start instructions and shell search follow the session con
   assert.match(start(), /session past_find/);
   assert.match(find(), /Choose cobalt for the lantern/);
   assert.match(h.cli(["session", "what_holds"], 1), /supports search only/);
+});
+
+test("first decisions setup accepts an Antigravity brain beside other logs", async (t) => {
+  const h = await home(t);
+  await mkdir(join(h.root, ".gemini/antigravity-cli/brain"), { recursive: true });
+  assert.match(h.setup("made-up-value\neverything\n2\ny\n"), /Antigravity hook OK/);
+});
+
+test("full decision scans retain automatic Antigravity connections and fork origins", async (t) => {
+  const h = await home(t);
+  const brain = join(h.root, ".gemini/antigravity-cli/brain");
+  const logs = join(brain, "orchard", ".system_generated/logs");
+  await mkdir(logs, { recursive: true });
+  await writeFile(join(logs, "transcript_full.jsonl"), "");
+  for (const dir of ["automatic", "origins"])
+    await mkdir(join(h.settings, dir), { recursive: true });
+  await writeFile(h.config, JSON.stringify({ autoConnect: true }));
+  await writeFile(join(h.settings, "automatic", "orchard"), JSON.stringify({ interactive: true }));
+  await writeFile(join(h.settings, "origins", "orchard"), "original");
+  const scan = async () => {
+    const found = await scanLogs({ roots: [brain] });
+    assert.deepEqual(found.files, []);
+    await pruneOrigins(h.settings, found.files, found.conversations);
+  };
+  await scan();
+  assert.deepEqual(await connected(h.settings), [{ session: "orchard", copyOf: "original" }]);
+  await rm(join(brain, "orchard"), { recursive: true });
+  await scan();
+  assert.deepEqual(await connected(h.settings), []);
 });

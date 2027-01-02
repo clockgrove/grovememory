@@ -133,9 +133,9 @@ export function createSaver(run: FeedRun, { read, interrupt, requestRound }: OnS
       if (isAll) {
         isAll = false;
         try {
-          const { files: logs, complete } = await scanLogs(folders);
+          const { files: logs, complete, conversations } = await scanLogs(folders);
           for (const path of logs) grown.add(path);
-          if (complete) await pruneOrigins(settings, logs);
+          if (complete) await pruneOrigins(settings, logs, conversations);
         } catch (error) {
           failed = true;
           await fail("messages", error);
