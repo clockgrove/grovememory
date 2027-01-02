@@ -1133,7 +1133,9 @@ export class HistoryFill {
       const remaining = [...queue, ...[...running.values()].map((job) => job.candidate)].filter(
         (one) => !one.kind.includes("title"),
       );
-      const left = remaining.length;
+      // Later passes read what sessions write meanwhile. Calling a tool is such a line, so counting
+      // those would tell nearly every search that the history is incomplete.
+      const left = this.#passes === 1 ? remaining.length : 0;
       const oldest = remaining.reduce((max, one) => Math.max(max, one.modified), 0);
       writer.progress({
         left,
