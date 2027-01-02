@@ -84,7 +84,7 @@ Both modes offer [better ordering for session search](docs/search.md#better-orde
 
 Quit and reopen Claude Code, Codex or GitHub Copilot CLI after setup. In Codex, review and trust the GroveMemory hooks.
 
-- **Search only** connects sessions automatically. Even in your own terminal, try `grovememory session past_find '{"query":"blue gate"}'` with words you remember.
+- **Search only** connects sessions automatically. Even in your own terminal, try `grovememory session past_find blue gate` with words you remember. Use `grovememory session past_read 42` with a result number for context.
 - **With decisions**, setup asks whether to connect new interactive sessions automatically (default yes). Connected sessions hear what you type in other sessions. Unattended runs stay disconnected unless you connect them yourself.
 
 Run `grovememory connect` to see the default and the sessions you switched by hand. Use [`grovememory connect on` or `off`](docs/install.md#connect-sessions) to change one session.

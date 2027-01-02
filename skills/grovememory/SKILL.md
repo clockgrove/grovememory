@@ -10,7 +10,7 @@ With search only, sessions connect automatically and the four past session tools
 
 Use the current conversation and repository first. If they answer the question, skip past sessions. For a past decision, check what holds. For what happened, look across Claude Code, Codex and GitHub Copilot CLI on this computer.
 
-In any of the three shells run `grovememory session <tool> '<JSON arguments>'`. If the hook printed another command prefix, use that prefix.
+In any of the three shells run `grovememory session` with a tool, words and flags, such as `grovememory session past_find blue gate --project kiln`. Use `grovememory session past_find --help` for its arguments. For another page pass the complete printed JSON object in single quotes. If the hook printed another command prefix, use that prefix.
 
 | To | Tool |
 | --- | --- |

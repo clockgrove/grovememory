@@ -5,8 +5,17 @@ export class RequestRefused extends Error {
   override name = "RequestRefused";
 }
 
+/** Local recovery advice. Supply separate wording when the full error quotes private data. */
+export class SessionError extends Error {
+  readonly recovery: string;
+  constructor(message: string, recovery = message) {
+    super(message);
+    this.recovery = recovery;
+  }
+}
+
 /** A tool refused the request but remains available. */
-export class RefusedArgument extends Error {}
+export class RefusedArgument extends SessionError {}
 
 /**
  * Nothing can be saved until someone puts it right: a key is missing or refused, or a settings file

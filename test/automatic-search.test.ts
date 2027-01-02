@@ -65,6 +65,9 @@ for (const [agent, key] of [
 
 test("entry 2 all four past tools answer in a shell without a session id", async (t) => {
   const h = await searchOnly(t);
+  assert.ok(
+    h.cli(["session", "past_find", "lantern", "cobalt", "--session", "kiln"]).includes(content),
+  );
   for (const [name, args] of Object.entries({
     past_find: query,
     past_grep: { pattern: "cobalt" },

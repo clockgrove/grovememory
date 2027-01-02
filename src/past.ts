@@ -1,3 +1,4 @@
+import { SessionError } from "./failure.ts";
 import { existsSync } from "node:fs";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { momentOf, timeZoneOf } from "./days.ts";
@@ -44,7 +45,7 @@ async function historyContext(
   prepared?: PastScan,
 ) {
   const record = await new Ready(folderIn(env)).past(openRecord(env), prepared).catch(() => {
-    throw new Error("Could not check permissions in the local record.");
+    throw new SessionError("Could not check permissions in the local record.");
   });
   const line = audience(record.copies, session);
   const alias = db.prepare("SELECT current FROM aliases WHERE legacy=?");
@@ -162,11 +163,19 @@ export function clock(zone: string) {
 }
 
 function moment(time: string, zone: string) {
-  if (/^\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(time))
-    return new Date(
-      Temporal.PlainDateTime.from(time).toZonedDateTime(zone).epochMilliseconds,
-    ).toISOString();
-  return momentOf(time, zone);
+  try {
+    if (/^\d{4}-\d\d-\d\d[Tt ]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(time))
+      return new Date(
+        Temporal.PlainDateTime.from(time).toZonedDateTime(zone).epochMilliseconds,
+      ).toISOString();
+    return momentOf(time, zone);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    throw new SessionError(
+      error.message,
+      "Invalid date or time. Give a day such as 2031-04-01 or a timestamp.",
+    );
+  }
 }
 
 export function filters(
@@ -561,6 +570,7 @@ export async function past(
   session?: string,
   grepTimeoutMs?: number,
   prepared?: PastScan,
+  explainError?: (error: unknown) => string,
 ) {
   const record = folderIn(env);
   const file = historyFile(record);
@@ -616,9 +626,11 @@ export async function past(
         }
         isError = true;
         notes.push(
-          error instanceof Error
-            ? error.message.replace(/[\r\n\v\f\u0085\u2028\u2029]/g, " ")
-            : "Could not read session history.",
+          explainError
+            ? explainError(error)
+            : error instanceof Error
+              ? error.message.replace(/[\r\n\v\f\u0085\u2028\u2029]/g, " ")
+              : "Could not read session history.",
         );
         break;
       }

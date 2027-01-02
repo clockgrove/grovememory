@@ -26,7 +26,27 @@ grovememory connect on
 grovememory connect off
 ```
 
-Give the tool name and optionally one JSON object with its arguments. For another page pass the complete `next` object. For a local brief this includes `briefId`. A new process reads the kept lines without asking a model. If they no longer give the same brief, start again at page one. Local calls allow up to an hour for work such as the first search. Tool refusals go to standard error and the command exits with failure. The command fills in the current session for a note. The record tools each use the MCP server once. The four history commands always run locally. When a connected session's [switch](page.md#settings) is off on the computer or the global `off` file exists, calls fail and say so. Disconnect cannot withdraw text already read. This separates sessions of one trusted owner. Anyone with the same account can still run `grovememory connect on` or access the owner's files.
+Give the tool name, words and flags. The shell passes each quoted phrase as one argument. GroveMemory joins the words with spaces, so quotes around a question are optional. Use double quotes around a question with an apostrophe. Put `--` before a pattern or other text that starts with `--`.
+
+```sh
+grovememory session past_find "why doesn't the blue gate open" --project kiln --from 2031-04-01
+grovememory session past_grep --kind run -- --finish
+grovememory session past_read 42 --before 0 --after 0
+grovememory session past_typed --session kiln
+grovememory session past_find --help
+```
+
+With decisions enabled, use the same form. Replace the decision id and cursor with values from an earlier answer.
+
+```sh
+grovememory session what_holds --project kiln
+grovememory session statement_history decision-id
+grovememory session what_changed --since cursor
+grovememory session search_memory blue gate --once
+grovememory session add_note The latch may stick --basis inferred
+```
+
+Each tool's `--help` works offline and lists its flags. Give one value after each flag. A bare `--once` means true. Every tool also accepts one quoted JSON object, such as `grovememory session past_find '{"query":"blue gate"}'`. A leading `{` requires valid JSON. For another page pass the complete `next` object. For a local brief this includes `briefId`. A new process reads the kept lines without asking a model. If they no longer give the same brief, start again at page one. Local calls allow up to an hour for work such as the first search. Tool refusals go to standard error and the command exits with failure. The command fills in the current session for a note. The record tools each use the MCP server once. The four history commands always run locally. When a connected session's [switch](page.md#settings) is off on the computer or the global `off` file exists, calls fail and say so. Disconnect cannot withdraw text already read. This separates sessions of one trusted owner. Anyone with the same account can still run `grovememory connect on` or access the owner's files.
 
 ## Past sessions
 
@@ -40,10 +60,10 @@ These four tools search the [history of past sessions](privacy.md#local-session-
 
 |Tool|Example arguments|What it gives|
 |---|---|---|
-|`past_find`|`{"query":"how do we release the glaze"}`|Start here. Any significant word or a form of it can match. A question made entirely of common words uses them all as search terms. Results show the matching passages.|
-|`past_grep`|`{"pattern":"gate.*blue"}`|Search text, tool names and results with a JavaScript regular expression. Case is ignored by default. Supplying `flags` replaces that default. Use any combination of `i`, `m`, `s` and `u`, or `""` for case-sensitive search. If it takes over ten seconds, narrow the range or simplify the pattern.|
-|`past_read`|`{"entry":42}`|Read around the number after `#` in one session. Give `{"at":"2031-04-01T09:00","session":"kiln"}` to read around the last activity by that moment. Set `before` and `after` from 0 to 100 each (defaults 5 and 12). Long entries are shortened. Set both to 0 to get one entry in full.|
-|`past_typed`|`{"from":"2031-04-01","to":"2031-05-01"}`|What the person typed, in order. Short messages include the end of what they answered.|
+|`past_find`|`how do we release the glaze`|Start here. Any significant word or a form of it can match. A question made entirely of common words uses them all as search terms. Results show the matching passages.|
+|`past_grep`|`'gate.*blue'`|Search text, tool names and results with a JavaScript regular expression. Case is ignored by default. Supplying `flags` replaces that default. Use any combination of `i`, `m`, `s` and `u`, or `""` for case-sensitive search. If it takes over ten seconds, narrow the range or simplify the pattern.|
+|`past_read`|`42`|Read around the number after `#` in one session. Give `--at 2031-04-01T09:00 --session kiln` to read around the last activity by that moment. Set `before` and `after` from 0 to 100 each (defaults 5 and 12). Long entries are shortened. Set both to 0 to get one entry in full.|
+|`past_typed`|`--from 2031-04-01 --to 2031-05-01`|What the person typed, in order. Short messages include the end of what they answered.|
 
 All four accept `session` (part of a title in any case or the start of a session id, including all matches), `project`, `harness` (`claude-code`, `codex` or `copilot`), `from` inclusive and `to` exclusive. For `from`, `to` and `at` use a local day, a local date and time or an ISO instant with offset. Times use `GROVEMEMORY_TIME_ZONE` or the computer's zone.
 

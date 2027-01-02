@@ -17,7 +17,7 @@ A search or the hook's short list can miss a decision that is there. The repair 
 
 ## Wrong
 
-Run `grovememory session statement_history '{"id":"decision-id"}'` for that one id. Tell apart a replaced decision, a decision of another project and a session's note. The person corrects it by saying what holds now, or in the web app.
+Run `grovememory session statement_history decision-id` for that one id. Tell apart a replaced decision, a decision of another project and a session's note. The person corrects it by saying what holds now, or in the web app.
 
 ## Silent
 
