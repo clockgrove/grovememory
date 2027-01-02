@@ -28,11 +28,21 @@ test("Pi Roam data alone enables search and setup preserves the owner's instruct
   const text = await readFile(file, "utf8");
   assert.ok(text.startsWith(original));
   for (const name of ["past_find", "past_read", "past_typed", "past_grep"])
-    assert.ok(text.includes("grovememory session " + name));
+    assert.ok(text.includes("GROVEMEMORY_PI_ROAM=1 grovememory session " + name));
   assert.equal((await stat(file)).mode & 0o022, 0);
   setup();
   assert.equal(await readFile(file, "utf8"), text);
   assert.match(h.cli(["setup", "--check"]), /Pi Roam search block OK/);
+  const previous = text
+    .replaceAll("GROVEMEMORY_PI_ROAM=1 ", "")
+    .replace(
+      "Pi Roam has search only, even when decisions are on. Search local sessions from the shell.",
+      "In GroveMemory search-only mode, search local sessions from the shell.",
+    );
+  await writeFile(file, previous);
+  assert.match(h.cli(["setup", "--check"], 1), /Pi Roam search block is missing or invalid/);
+  setup();
+  assert.equal(await readFile(file, "utf8"), text);
   await writeFile(file, original);
   assert.match(h.cli(["setup", "--check"], 1), /Pi Roam search block is missing or invalid/);
   assert.equal(await readFile(file, "utf8"), original);

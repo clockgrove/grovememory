@@ -881,9 +881,17 @@ export class HistoryFill {
     signal?: AbortSignal,
     named?: string[],
   ): Promise<Listing> {
-    const { roots } = this.#scan;
+    const { roots, piRoot } = this.#scan;
     const readers = new Map<string, "codex" | "copilot">();
-    const files = named ?? (await scanLogs({ roots }, undefined, true, true, readers)).files;
+    // In a Pi-only home every default file log root can be absent.
+    const files =
+      named ??
+      (await scanLogs({ roots }, undefined, true, true, readers)
+        .then(({ files }) => files)
+        .catch((error) => {
+          if (error.code === "ENOENT" && piRoot && existsSync(piRoot)) return [];
+          throw error;
+        }));
     const found: Candidate[] = [];
     const brains = new Map<string, Promise<Map<string, Details>>>();
     const links: [string, string][] = [];
@@ -985,8 +993,8 @@ export class HistoryFill {
       });
       if (info) found.push({ ...one, key: hash(one.path), ...stamped(info) });
     });
-    if (!named && this.#scan.piRoot) {
-      for (const one of await this.#pi.scan(this.#scan.piRoot, this.#unavailable)) {
+    if (!named && piRoot) {
+      for (const one of await this.#pi.scan(piRoot, this.#unavailable)) {
         const previous = writer?.logs.get(one.key)?.stamp;
         const refresh = !!previous && previous.split("/").at(-1) !== one.stamp.split("/").at(-1);
         found.push({ ...one, refresh });

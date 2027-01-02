@@ -140,7 +140,7 @@ export class PiIndex {
       return [];
     });
     for (const pi of pis) {
-      if (!pi.isDirectory()) continue;
+      if (!pi.isDirectory() || /^\..+\.secrets-key-.+$/.test(pi.name)) continue;
       const home = join(root, pi.name);
       const server = join(home, "server/store.sqlite");
       try {

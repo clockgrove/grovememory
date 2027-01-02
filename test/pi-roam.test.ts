@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { HistoryFill, historyFile } from "../src/history-store.ts";
 import { past } from "../src/past.ts";
 import { pastInputs, type PastName } from "../src/past-tools.ts";
 import { piRoot } from "../src/pi-roam.ts";
+import { home } from "./helpers/setup.ts";
 
 const owner = "pi.things.store:pi.things.owner";
 const workspaces = "pi.things.store:pi.things.workspaces";
@@ -16,10 +20,10 @@ const conversations = "pi.sessions.store:pi.sessions.conversations";
 const entries = "pi.harness.durable:entries";
 const start = Date.UTC(2031, 3, 1);
 
-async function stores(t: TestContext) {
+async function stores(t: TestContext, pis?: string) {
   const settings = await mkdtemp(join(tmpdir(), "roam-"));
   const record = join(settings, "record");
-  const root = join(settings, "pis");
+  const root = pis ?? join(settings, "pis");
   const env = {
     GROVEMEMORY_CONFIG_DIR: settings,
     GROVEMEMORY_DIR: record,
@@ -219,6 +223,9 @@ test("Pi Roam reports missing, busy and unsupported stores without creating or c
   const { pi, root, fill, warnings, call } = await stores(t);
   const { worker, server, send, dir } = await pi("east");
   send("eventual search");
+  await mkdir(join(root, ".east.secrets-key-a123"));
+  await fill.pass();
+  assert.equal(warnings(), 0);
   const empty = join(root, "absent");
   await mkdir(empty);
   await fill.pass();
@@ -248,4 +255,49 @@ test("Pi Roam reports missing, busy and unsupported stores without creating or c
   await fill.pass();
   assert.match(await call("past_typed"), /after repair/);
   assert.equal(warnings(), 4);
+});
+
+test("Pi Roam alone fills service history and searches it with decisions on", async (t) => {
+  const h = await home(t, false);
+  Object.assign(h.env, { TMPDIR: tmpdir() });
+  const root = join(
+    h.root,
+    process.platform === "darwin" ? "Library/Application Support/Pi/pis" : ".local/share/pi/pis",
+  );
+  const { pi } = await stores(t, root);
+  (await pi("default")).send("cobalt bowl");
+  h.cli(["setup", "--search-only", "--no-rerank"]);
+  const child = spawn(process.execPath, ["src/grovememory.ts", "feed", "--search-only"], {
+    env: h.env,
+    timeout: 20000,
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  const exit = once(child, "exit");
+  try {
+    const lines = createInterface({ input: child.stderr });
+    const [line] = await Promise.race([once(lines, "line"), exit]);
+    assert.equal(line, "First session history scan complete.");
+    assert.match(
+      h.cli(["session", "past_find", "cobalt"]),
+      /pi-roam "Blue glaze".*typed\n> cobalt bowl/,
+    );
+  } finally {
+    child.kill();
+    await exit;
+  }
+  await writeFile(h.config, JSON.stringify({ since: "all" }));
+  assert.match(h.cli(["session", "past_find", "cobalt"], 1), /not connected/);
+  const instructions = await readFile(join(h.root, ".config/pi/AGENTS.md"), "utf8");
+  const command = instructions.match(
+    /`GROVEMEMORY_PI_ROAM=1 grovememory (session past_find words)`/,
+  );
+  assert.ok(command);
+  Object.assign(h.env, { GROVEMEMORY_PI_ROAM: "1" });
+  assert.match(
+    h.cli(command[1]!.replace("words", "cobalt").split(" ")),
+    /pi-roam "Blue glaze".*typed\n> cobalt bowl/,
+  );
+  assert.match(h.cli(["session", "what_holds"], 1), /Pi Roam has search only/);
+  await writeFile(join(h.settings, "off"), "");
+  assert.match(h.cli(["session", "past_find", "cobalt"], 1), /switched GroveMemory off/);
 });

@@ -41,6 +41,13 @@ function prepare(record: string | undefined): (PastScan & { close(): void }) | u
 export async function runSession(args: string[], home?: string) {
   try {
     const [name, ...tokens] = args;
+    const piRoam = process.env.GROVEMEMORY_PI_ROAM === "1";
+    const history = isPast(name ?? "");
+    if (piRoam && !history) {
+      console.error("Pi Roam has search only. Use past_find, past_grep, past_read or past_typed.");
+      process.exitCode = 1;
+      return;
+    }
     const parsed =
       name && isTool(name) ? await sessionArguments(name, tokens, session, settings) : undefined;
     if (name && !parsed) {
@@ -57,7 +64,7 @@ export async function runSession(args: string[], home?: string) {
       settings &&
       (shellSession
         ? await isConnected(settings, { session_id: shellSession, antigravity: agy })
-        : (await isSearchOnly(settings)) && isPast(name ?? ""));
+        : history && (piRoam || (await isSearchOnly(settings))));
     if (!settings || !allowed) {
       const { toolCommand } = await import("./session-help.ts");
       const command = settings ? toolCommand("connect", settings) : "grovememory connect";
@@ -83,9 +90,7 @@ export async function runSession(args: string[], home?: string) {
         process.exitCode = 1;
         return;
       }
-      const { record } = name.startsWith("past_")
-        ? await localRecord(settings, home)
-        : { record: undefined };
+      const { record } = history ? await localRecord(settings, home) : { record: undefined };
       const pending = prepare(record);
       try {
         const { call } = await import("./session-call.ts");
