@@ -7,6 +7,8 @@ compatibility: Node.js 26 or later, on macOS or Linux
 
 # Set up GroveMemory
 
+Pi Roam has search only. Setup adds instructions to `~/.config/pi/AGENTS.md` without hooks. Start a new Pi Roam session to read them.
+
 Run setup from a terminal. Setup installs the local `grovememory` MCP server and offers four optional rules for past session searches without prompts (default no). It installs `SessionStart` and `PreInvocation` hooks for Antigravity CLI (`agy`). Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 | To | Run |

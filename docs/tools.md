@@ -16,6 +16,8 @@ An explicit grant to everyone or an owner tap can share a standing permission. R
 
 When the call lacks root metadata, GroveMemory checks the server's `ANTIGRAVITY_ROOT_CONVERSATION_ID` or, failing that, `ANTIGRAVITY_CONVERSATION_ID`. Only in this fallback can `ANTIGRAVITY_CONVERSATION_ID` supply the caller for private permissions and attribution. Without an ID, decisions mode denies every call. Search-only mode allows the four history tools just as it does in an unidentified shell. A single session's switch cannot stop those anonymous searches. Use the global `off` file to stop all calls.
 
+**[Pi Roam](install.md#pi-roam)** has search only. Try `grovememory session past_find blue gate --harness pi-roam` in its shell with search only. With decisions on, the command requires a connected session in another agent.
+
 **Other agents** use the [hook](hook.md). Claude Code, Codex and GitHub Copilot CLI supply the session id. Put `grovememory` on the session shell's PATH. With the default folders the shell needs no GroveMemory variables. When moving settings, set the same `GROVEMEMORY_CONFIG_DIR` for the hook and connect. The printed commands carry that setting. Both the hook and `grovememory connect on` print commands such as `grovememory session what_holds`.
 
 - **Server** - [`grovememory deploy`](deploy.md) writes the HTTPS origin to `server` in the settings folder. HTTP works on loopback for development. The command reads `session-key` there, with owner-only permissions (`chmod 600` on Unix). Keep the feeder's write key out of the session.
@@ -73,7 +75,7 @@ These four tools search the [history of past sessions](privacy.md#local-session-
 |`past_read`|`42`|Read around the number after `#` in one session. Give `--at 2031-04-01T09:00 --session kiln` to read around the last activity by that moment. Set `before` and `after` from 0 to 100 each (defaults 5 and 12). Long entries are shortened. Set both to 0 to get one entry in full.|
 |`past_typed`|`--from 2031-04-01 --to 2031-05-01`|What the person typed, in order. Short messages include the end of what they answered.|
 
-All four accept `session` (part of a title in any case or the start of a session id, including all matches), `project`, `harness` (`antigravity`, `claude-code`, `codex` or `copilot`), `from` inclusive and `to` exclusive. For `from`, `to` and `at` use a local day, a local date and time or an ISO instant with offset. Times use `GROVEMEMORY_TIME_ZONE` or the computer's zone.
+All four accept `session` (part of a title in any case or the start of a session id, including all matches), `project`, `harness` (`antigravity`, `claude-code`, `codex`, `copilot` or `pi-roam`), `from` inclusive and `to` exclusive. For `from`, `to` and `at` use a local day, a local date and time or an ISO instant with offset. Times use `GROVEMEMORY_TIME_ZONE` or the computer's zone.
 
 By default, `past_find` gives one list, taking the best typed message, agent statement and run in turn, then the second of each, and so on. A typed message can match by what it answered. Naming a session by its full title brings up to 12 of the newest typed messages across named sessions first, with up to 6,000 characters for their exchanges. Identical passages with the same marks share one result per kind, keeping the newest copy. To narrow either search, give `kind` (`typed`, `said` or `run`). Only `typed` keeps title matches when you give a kind.
 

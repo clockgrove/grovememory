@@ -8,7 +8,7 @@ license: MIT
 
 With search only, sessions connect automatically and the four past session tools also work without a session id. With decisions on, automatic connection requires a yes in setup and a log showing an interactive session. Unattended runs need a manual connection. Try the tool directly. `grovememory connect` lists only manual switches alongside the default.
 
-Use the current conversation and repository first. If they answer the question, skip past sessions. For a past decision, check what holds. For what happened, look across Claude Code, Codex, GitHub Copilot CLI and Antigravity CLI on this computer. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
+Use the current conversation and repository first. If they answer the question, skip past sessions. For a past decision, check what holds. For what happened, look across Claude Code, Codex, GitHub Copilot CLI, Antigravity CLI and Pi Roam on this computer. Pi Roam has search only. Only messages from the Pi owner count as typed. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 In Antigravity CLI use the `grovememory` MCP tools directly, including decision tools. Start a history search with `past_find` and a `query`. The sandbox may hide shell commands. With decisions on, an unidentified MCP session cannot call the tools.
 
