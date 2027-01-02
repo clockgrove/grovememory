@@ -1,3 +1,4 @@
+import { piSessions } from "./pi.ts";
 /**
  * The store of past sessions: one SQLite file with a word index, filled from the session logs.
  *
@@ -874,6 +875,7 @@ export class HistoryFill {
     named?: string[],
   ): Promise<Listing> {
     const { roots } = this.#scan;
+    const piRoot = piSessions();
     const readers = new Map<string, "codex" | "copilot">();
     const files = named ?? (await scanLogs({ roots }, undefined, true, true, readers)).files;
     const found: Candidate[] = [];
@@ -939,10 +941,17 @@ export class HistoryFill {
           one.stamp.split("/").slice(0, 2).join("/") ||
         one.size < Number(saved.stamp?.split("/")[2])
       ) {
-        const detected = await historyHeader(path, readers.get(path)).catch(() => undefined);
+        const detected = await historyHeader(
+          path,
+          dirname(dirname(path)) === piRoot ? "pi" : readers.get(path),
+        ).catch(() => undefined);
         // Checkpoint only the stamp. A changed log must go through header discovery again.
         if (!detected) {
           found.push({ ...one, kind: "unreadable" });
+          return;
+        }
+        if (detected.harness === "pi") {
+          found.push({ ...one, kind: "pi" });
           return;
         }
         if (detected.harness !== "claude-code") {

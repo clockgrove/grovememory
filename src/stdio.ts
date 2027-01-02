@@ -5,10 +5,11 @@
  * GROVEMEMORY_PROJECT is the project whose view a call gets when it names none. With
  * GROVEMEMORY_USAGE_DIR set, what was given is counted, for the session the agent names.
  */
+import { pi } from "./pi.ts";
 import { isSearchOnly, decisionsOff } from "./search-only.ts";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { isSessionId } from "./ids.ts";
-import { shellSession, currentSession } from "./agents.ts";
+import { shellAgent, shellSession, currentSession } from "./agents.ts";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { timeZoneOf } from "./days.ts";
 import { isConnected, isOff, switches } from "./connect.ts";
@@ -61,7 +62,7 @@ export async function serveLocal(
     if ((session && !isSessionId(session)) || (root && !isSessionId(root))) return;
     return { session, root };
   };
-  const searchOnly = settings && (await isSearchOnly(settings));
+  const searchOnly = shellAgent === pi || (settings && (await isSearchOnly(settings)));
   const isOn = async (meta?: Meta, history = false) => {
     if (!settings) return !agy;
     const caller = identity(meta);
@@ -87,7 +88,7 @@ export async function serveLocal(
     session: (meta) => identity(meta)?.session,
     isOn,
     unavailable: async () =>
-      settings && (await isSearchOnly(settings)) ? decisionsOff : undefined,
+      shellAgent === pi || (settings && (await isSearchOnly(settings))) ? decisionsOff : undefined,
     saveWords: passWords,
     savedProject: await openProjects(env),
   });

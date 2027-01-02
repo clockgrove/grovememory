@@ -1,3 +1,4 @@
+import { piSessions } from "./pi.ts";
 import { fork } from "node:child_process";
 import { watchLogs } from "./watch.ts";
 import { constants, setPriority } from "node:os";
@@ -19,6 +20,7 @@ export function collectHistory(scan: Scan, say: (line: string) => void) {
   );
   child.on("error", () => say("Could not start session history."));
   child.on("message", (status) => {
+    if (typeof status === "object" && status && "warning" in status) say(String(status.warning));
     if (status === "scoring-failed") say(scoringFailure);
     if (status === "failed") say("Could not update session history. Will try again.");
   });
@@ -55,6 +57,7 @@ export async function watchHistory(
   setPriority(0, constants.priority.PRIORITY_LOW);
   let wake: (() => void) | undefined;
   signal.addEventListener("abort", () => wake?.(), { once: true });
+  scan = { ...scan, roots: [...new Set([...scan.roots, piSessions()])] };
   const fill = new HistoryFill({ ...scan, service: true });
   const stopScoring = rerankPool()
     ? await serveScores().catch(() => report("scoring-failed"))

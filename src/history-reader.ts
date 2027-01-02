@@ -12,6 +12,7 @@ import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type MessagePort, parentPort } from "node:worker_threads";
 import { conversation, visitAntigravity, type Details } from "./antigravity-entries.ts";
+import { visitPi } from "./pi-entries.ts";
 import { visitClaude } from "./claude-entries.ts";
 import { codexPart, codexTitles } from "./codex-entries.ts";
 import { switches } from "./connect.ts";
@@ -64,6 +65,7 @@ export interface Job {
     | "claude-code"
     | "codex"
     | "copilot"
+    | "pi"
     | "codex-titles"
     | "copilot-title"
     | "unreadable";
@@ -596,7 +598,9 @@ export function serve(port: MessagePort) {
       lastAt,
       titles: titleCount,
     });
-    if (job.kind === "antigravity") {
+    if (job.kind === "pi") {
+      await visitPi(job.path, sink, filters);
+    } else if (job.kind === "antigravity") {
       await visitAntigravity(job.path, job.details!, sink, filters);
     } else if (job.kind === "claude-code") {
       await visitClaude([job.path], filters, sink, {
@@ -633,7 +637,7 @@ export function serve(port: MessagePort) {
       raw.push({
         t: "title",
         s: keyOf("s", session),
-        harness: "claude-code",
+        harness: job.kind,
         title: await clean(value),
         ord,
       });

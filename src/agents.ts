@@ -1,3 +1,4 @@
+import { pi } from "./pi.ts";
 import { antigravity } from "./antigravity.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -108,8 +109,11 @@ export function readerFor(first: FirstRow) {
   }
 }
 export const afterTools = (event: string) => agents.some((agent) => agent.afterTools === event);
-export const shellAgent: Agent | undefined = agents.find((agent) => process.env[agent.session]);
+export const shellAgents = [pi, ...agents];
+export const shellAgent = shellAgents.find((agent) => process.env[agent.session]);
 // Connection controls follow the root. Permission checks use the caller itself.
 export const currentSession = shellAgent && process.env[shellAgent.session];
 export const shellSession =
-  shellAgent && ((shellAgent.rootSession && process.env[shellAgent.rootSession]) || currentSession);
+  shellAgent &&
+  (("rootSession" in shellAgent && shellAgent.rootSession && process.env[shellAgent.rootSession]) ||
+    currentSession);

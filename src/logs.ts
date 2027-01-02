@@ -10,6 +10,7 @@ import { isSessionId } from "./ids.ts";
 import { CopilotLog, unattendedPrompt } from "./copilot-logs.ts";
 import { CodexLog } from "./codex-logs.ts";
 import { antigravityChild } from "./antigravity.ts";
+import { piCopy, piHeader, piSessions } from "./pi.ts";
 import { agents, readerFor } from "./agents.ts";
 import { inOrder } from "./order.ts";
 import { git } from "./git.ts";
@@ -285,6 +286,8 @@ export type LogLevel =
   | "project"
   | "session"
   | "remote"
+  | "pi"
+  | "pi-project"
   | "sessions"
   | "year"
   | "month"
@@ -311,7 +314,10 @@ export function logChild(level: LogLevel, name: string, history = false) {
   }
   if (level === "session-state") return "copilot";
   if (level === "copilot") return name === "events.jsonl" ? "log" : undefined;
-  if (level === "sessions") return /^\d{4}$/.test(name) ? "year" : undefined;
+  if (level === "pi") return "pi-project";
+  if (level === "pi-project") return name.endsWith(".jsonl") ? "log" : undefined;
+  if (level === "sessions")
+    return /^\d{4}$/.test(name) ? "year" : history ? "pi-project" : undefined;
   if (level === "year") return /^\d{2}$/.test(name) ? "month" : undefined;
   if (level === "month") return /^\d{2}$/.test(name) ? "day" : undefined;
   if (level === "day") return name.endsWith(".jsonl") ? "log" : undefined;
@@ -369,7 +375,11 @@ export async function scanLogs(
       const child =
         archives && (level === "day" || level === "root") && entry.name.endsWith(".jsonl.zst")
           ? "log"
-          : logChild(level, entry.name, level === "brain" && includeHelpers);
+          : logChild(
+              level,
+              entry.name,
+              (level === "brain" && includeHelpers) || (level === "sessions" && archives),
+            );
       if (!child) continue;
       const path = join(folder, entry.name);
       try {
@@ -392,6 +402,7 @@ export async function scanLogs(
     return any;
   };
 
+  const piRoot = archives ? piSessions() : undefined;
   for (const folder of Array.isArray(source) ? source : source.roots) {
     if (!isAbsolute(folder)) throw new Error("Name each folder of logs by its full path.");
     try {
@@ -402,8 +413,9 @@ export async function scanLogs(
         continue;
       }
       const cwd = await realpath(folder);
-      const level = basename(folder);
+      const level = folder === piRoot ? "pi" : basename(folder);
       if (
+        level === "pi" ||
         level === "sessions" ||
         level === "session-state" ||
         (level === "brain" &&
@@ -885,13 +897,20 @@ function invalidHeader(row: Row) {
 }
 
 /** Read only enough of a changed log to link helpers before importing any entries. */
-export async function historyHeader(path: string, harness?: "codex" | "copilot") {
+export async function historyHeader(path: string, harness?: "codex" | "copilot" | "pi") {
   for await (const { line } of storeLines(path, 0, 8192)) {
     let row: Row;
     try {
       row = JSON.parse(line);
     } catch {
-      continue;
+      if (harness !== "pi") continue;
+    }
+    if (harness === "pi" || (!harness && row?.type === "session")) {
+      if (piHeader(row)) return { harness: "pi" as const };
+      const warning = "Skipping unknown Pi session format: " + path;
+      if (process.send && process.connected) process.send({ warning });
+      else console.error(warning);
+      return;
     }
     if (typeof row?.type !== "string" || invalidHeader(row)) continue;
     if ((!harness || harness === "codex") && row?.type === "session_meta")
@@ -2033,6 +2052,7 @@ export async function copiedInto(
     } catch {
       continue;
     }
+    if (row?.type === "session") return { copy: piCopy(row), own: true };
     if (row?.type === "session_meta") {
       const meta = row.payload;
       const session = meta?.id;
