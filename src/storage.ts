@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isMainThread } from "node:worker_threads";
 /** Where the record's files are kept. */
 import { draftOf } from "./whole-file.ts";
@@ -78,7 +79,7 @@ export class LocalFolder implements Storage {
   }
 
   async replace(path: string, text: string) {
-    await (await this.#draft(path, text)).replace();
+    await this.#change(path, async () => (await this.#draft(path, text)).replace());
   }
 
   async append(path: string, text: string) {
@@ -88,7 +89,31 @@ export class LocalFolder implements Storage {
   }
 
   remove(path: string) {
-    return rm(join(this.#root, path), { force: true });
+    return this.#change(path, () => rm(join(this.#root, path), { force: true }));
+  }
+
+  // Only replacement and removal can invalidate files in a snapshot. Keep an
+  // empty notice across the operation, including when several writers overlap.
+  async #change(path: string, write: () => Promise<void>) {
+    if (!path.startsWith("items/")) return write();
+    const dir = join(this.#root, "changing");
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    const notice = join(dir, randomUUID());
+    await appendFile(notice, "", { flag: "wx", mode: 0o600 });
+    try {
+      await write();
+    } finally {
+      await rm(notice, { force: true });
+    }
+  }
+
+  // A notice left by a stopped writer disables only the busy snapshot shortcut.
+  changes() {
+    const dir = join(this.#root, "changing");
+    const stat = lstatSync(dir, { bigint: true, throwIfNoEntry: false });
+    if (!stat) return "";
+    if (readdirSync(dir).length) return;
+    return stat.dev + ":" + stat.ino + ":" + stat.ctimeNs;
   }
 
   async #draft(path: string, text: string) {

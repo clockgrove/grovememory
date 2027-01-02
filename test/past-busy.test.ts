@@ -108,3 +108,52 @@ test("a replacement or erasure during additions invalidates the prepared item", 
     assert.deepEqual(result.sessions, erase ? ["new"] : ["new", "changed"]);
   }
 });
+
+test("continuous publication cannot keep a past search waiting", async (t) => {
+  const { folder, writer, ready } = await setup(t);
+  const reader = new MemoryRecord(folder, testRedactor());
+  const additions = reader.additions.bind(reader);
+  let published = 0;
+  const publish = () => writer.add(message("burst-" + published++));
+  await publish();
+  reader.additions = async (paths) => {
+    const added = await additions(paths);
+    if (published < 12) await publish();
+    return added;
+  };
+  const reads = t.mock.method(folder, "read");
+  const result = await ready.past(reader);
+  assert.ok(published < 12);
+  assert.deepEqual(result.sessions, ["burst-0", "burst-1", "burst-2", "burst-3", "original"]);
+  assert.equal(
+    reads.mock.calls.filter(
+      ({ arguments: [path] }) => path.startsWith("items/") && path.endsWith("/original.md"),
+    ).length,
+    0,
+  );
+});
+
+test("a destructive change on the last busy pass invalidates the snapshot", async (t) => {
+  for (const erase of [false, true]) {
+    const { folder, writer, ready } = await setup(t);
+    const reader = new MemoryRecord(folder, testRedactor());
+    await writer.add(message("burst-0"));
+    let pass = 0;
+    const additions = reader.additions.bind(reader);
+    reader.additions = async (paths) => {
+      const added = await additions(paths);
+      if (++pass < 4) await writer.add(message("burst-" + pass));
+      else if (erase) await writer.erase("original");
+      else await writer.put({ ...message("original"), session: "changed" });
+      return added;
+    };
+    const result = await ready.past(reader);
+    assert.deepEqual(result.sessions, [
+      "burst-0",
+      "burst-1",
+      "burst-2",
+      "burst-3",
+      ...(erase ? [] : ["changed"]),
+    ]);
+  }
+});

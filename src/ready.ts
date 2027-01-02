@@ -198,7 +198,12 @@ export class Ready {
     let items: (Item | null)[];
     // A publication can sort before any file already seen. Rebuild the order from
     // metadata, requiring every previous stamp (including additions) to survive.
-    for (;;) {
+    for (let pass = 1; ; pass++) {
+      // Under a sustained backfill take the fourth listing as our snapshot.
+      // Later additions belong to the next search. Replacements and removals
+      // must still invalidate this one even if they race the last file read.
+      const lastPass = pass === 4;
+      const changes = lastPass ? folder.changes() : undefined;
       const paths: string[] = [];
       const positions: number[] = [];
       items = [];
@@ -232,6 +237,10 @@ export class Ready {
       }
       const after = folder.directories();
       if (after === directories) break;
+      if (lastPass) {
+        if (changes === undefined || folder.changes() !== changes) return;
+        break;
+      }
       directories = after;
     }
     const copy = snapshot(record, added);
