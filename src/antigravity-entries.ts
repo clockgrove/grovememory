@@ -23,6 +23,21 @@ function parse(line: string): Row {
   }
 }
 
+const timestamp = String.raw`[ \t]*(?:\d{4}-\d\d-\d\d[T ])?\d{1,2}:\d\d:\d\d(?:\.\d+)?(?:Z| ?[+-]\d\d:?\d\d| UTC)?[ \t]*`;
+const created = new RegExp(`^Created At:${timestamp}\\r?\\n`);
+const completed = new RegExp(
+  `^Completed At:${timestamp}(?:\\r?\\n|$)|\\r?\\nCompleted At:${timestamp}(?:\\r?\\n)?$`,
+);
+
+function resultText(text: string) {
+  const start = created.exec(text);
+  if (!start) return text;
+  const body = text.slice(start[0].length);
+  const end = completed.exec(body);
+  if (!end) return text;
+  return end.index === 0 ? body.slice(end[0].length) : body.slice(0, end.index);
+}
+
 export function conversation(path: string) {
   if (basename(path) !== "transcript_full.jsonl") return;
   const folder = dirname(dirname(dirname(path)));
@@ -384,7 +399,7 @@ export async function visitAntigravity(
     const key = `antigravity-${session}-${end - size - Number(whole)}`;
     // Reserve room for ids derived from this one (readings and decisions).
     const id = itemIdPattern.test(key) && key.length <= 96 ? key : "antigravity-" + hash(key);
-    const text = typeof row.content === "string" ? row.content : "";
+    let text = typeof row.content === "string" ? row.content : "";
     if (row.type === "USER_INPUT" && row.source === "USER_EXPLICIT") {
       pending.length = 0;
       if (!filters.decisions && Number.isSafeInteger(step)) context.push({ step, reply });
@@ -445,6 +460,7 @@ export async function visitAntigravity(
     ) {
       const call = pending.shift();
       if (!call) continue;
+      text = resultText(text);
       const failed =
         row.status === "ERROR" ||
         row.status === "FAILED" ||

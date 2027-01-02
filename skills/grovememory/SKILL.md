@@ -10,7 +10,9 @@ With search only, sessions connect automatically and the four past session tools
 
 Use the current conversation and repository first. If they answer the question, skip past sessions. For a past decision, check what holds. For what happened, look across Claude Code, Codex, GitHub Copilot CLI and Antigravity CLI on this computer. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
-In any connected shell run `grovememory session` with a tool, words and flags, such as `grovememory session past_find blue gate --project kiln`. Use `grovememory session past_find --help` for its arguments. For another page pass the complete printed JSON object in single quotes. If the hook printed another command prefix, use that prefix.
+In Antigravity CLI use the `grovememory` MCP tools directly, including decision tools. Start a history search with `past_find` and a `query`. The sandbox may hide shell commands. With decisions on, an unidentified MCP session cannot call the tools.
+
+In other agents' connected shells run `grovememory session` with a tool, words and flags, such as `grovememory session past_find blue gate --project kiln`. Use `grovememory session past_find --help` for its arguments. For another page pass the complete printed JSON object in single quotes. If the hook printed another command prefix, use that prefix.
 
 | To | Tool |
 | --- | --- |
@@ -20,7 +22,7 @@ In any connected shell run `grovememory session` with a tool, words and flags, s
 | Search decisions by subject, including older ones | `search_memory` |
 | Leave a finding for other sessions | `add_note` |
 
-With search only, the five tools above answer that decisions are off. Use these four. Search across harnesses unless you know which one to narrow to.
+With search only, MCP lists only the four history tools and shell calls to the five above say decisions are off. Use these four. Search across harnesses unless you know which one to narrow to.
 
 | To | Tool and next step |
 | --- | --- |

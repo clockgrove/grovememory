@@ -1,6 +1,8 @@
 # Tool calls
 
-Run these in the connected session's shell in Antigravity CLI, Claude Code, Codex or GitHub Copilot CLI. Replace the sample ids, cursors and subjects.
+In Antigravity CLI call the named MCP tools directly. For example, give `past_find` the input `{"query":"blue gate"}`. Use MCP for decisions too.
+
+Run these in the connected session's shell in Claude Code, Codex or GitHub Copilot CLI. Replace the sample ids, cursors and subjects.
 
 ## what_holds
 

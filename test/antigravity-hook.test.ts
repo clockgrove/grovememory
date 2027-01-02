@@ -70,7 +70,9 @@ test("Antigravity CLI start instructions and shell search follow the session con
       systemMessage: { systemMessage: message },
     },
   ] = JSON.parse(start()).injectSteps;
-  assert.match(message, /grovememory session past_find/);
+  assert.match(message, /MCP tools: past_find.*past_grep.*past_read.*past_typed/);
+  assert.ok(message.length <= 300);
+  assert.doesNotMatch(message, /grovememory session/);
   assert.doesNotMatch(message, /what_holds|add_note/);
   Object.assign(h.env, {
     ANTIGRAVITY_CONVERSATION_ID: id,
@@ -102,7 +104,7 @@ test("Antigravity CLI start instructions and shell search follow the session con
   assert.match(h.cli(["session", "what_holds"]), /Decisions are off/);
   const child = () => start(transcript.replace("/orchard/", "/twig/"), "twig");
   Object.assign(h.env, { ANTIGRAVITY_CONVERSATION_ID: "twig" });
-  assert.match(child(), /session past_find/);
+  assert.match(child(), /MCP tools: past_find/);
   const pause = join(h.settings, "off");
   await writeFile(pause, "");
   assert.equal(start(), "");
@@ -127,7 +129,7 @@ test("Antigravity CLI start instructions and shell search follow the session con
   assert.match(find(1), /connect on in Antigravity CLI/);
   await writeFile(h.config, JSON.stringify({ autoConnect: true }));
   const early = start();
-  assert.match(early, /session past_find/);
+  assert.match(early, /MCP tools: past_find/);
   assert.doesNotMatch(early, /Decisions are off|what_holds/);
   assert.match(find(1), /connect on in Antigravity CLI/);
   await writeFile(
@@ -140,7 +142,9 @@ test("Antigravity CLI start instructions and shell search follow the session con
     }) + "\n",
   );
   assert.match(find(), /Choose cobalt for the lantern/);
-  assert.match(start(), /session past_find/);
+  const full = start();
+  assert.match(full, /MCP tools: past_find.*what_holds.*search_memory.*add_note/);
+  assert.doesNotMatch(full, /grovememory session/);
   assert.equal(child(), "");
   Object.assign(h.env, { ANTIGRAVITY_CONVERSATION_ID: id });
   await writeFile(h.config, JSON.stringify({ autoConnect: false }));
@@ -153,14 +157,14 @@ test("Antigravity CLI start instructions and shell search follow the session con
     );
   }
   h.cli(["connect", "on", "original"]);
-  assert.match(start(), /session past_find/);
+  assert.match(start(), /MCP tools: past_find/);
   assert.equal(await readFile(join(h.settings, "origins", id), "utf8"), "original");
   assert.match(find(), /Choose cobalt for the lantern/);
   h.cli(["connect", "off", "original"]);
   assert.equal(start(), "");
   assert.match(find(1), /connect on in Antigravity CLI/);
-  assert.match(h.cli(["connect", "on"]), /session past_find/);
-  assert.match(start(), /session past_find/);
+  assert.match(h.cli(["connect", "on"]), /MCP tools: past_find/);
+  assert.match(start(), /MCP tools: past_find/);
   assert.match(find(), /Choose cobalt for the lantern/);
   assert.doesNotMatch(h.cli(["session", "what_holds"]), /Decisions are off/);
 });

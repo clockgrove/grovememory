@@ -1,3 +1,4 @@
+import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
 import { bytes } from "./folder-size.ts";
 import { modelsDir } from "./rerank-config.ts";
 import { offer, sharePackages } from "./rerank.ts";
@@ -462,8 +463,37 @@ async function install(
   if (installLocal && searchOnly && !wasSearchOnly)
     await save(config, JSON.stringify({ searchOnly: true }) + "\n");
   let codexTrusts = true;
-  let changed = false;
+  let changed = searchOnly !== wasSearchOnly;
   for (const agent of installed) {
+    if (agent.binary === "agy") {
+      const fix = "Check ~/.gemini/config/mcp_config.json.";
+      try {
+        if (installLocal && !(await antigravityServer("install"))) changed = true;
+        report("Antigravity MCP", await antigravityServer("check"));
+      } catch (error) {
+        if (installLocal) {
+          console.error("Skipping Antigravity.", (error as Error).message, fix);
+          continue;
+        }
+        report("Antigravity MCP", false);
+        console.error(fix);
+      }
+      if (installLocal || check) {
+        try {
+          if (
+            await antigravityRules(
+              check ? "check" : "install",
+              input ? (prompt) => input.ask(prompt, false, "n") : undefined,
+            )
+          )
+            changed = true;
+        } catch (error) {
+          if (check) report("Antigravity optional search rules", false);
+          else console.error("Skipping optional Antigravity search rules.");
+          console.error((error as Error).message);
+        }
+      }
+    }
     let hooksReady = false;
     const hookFix = "Check the JSON and permissions of " + agent.label;
     try {
@@ -534,15 +564,15 @@ async function install(
   return ok;
 }
 if (import.meta.main) {
-  const { values } = parseArgs({
-    options: {
-      "no-rerank": { type: "boolean" },
-      check: { type: "boolean" },
-      "search-only": { type: "boolean" },
-      "turn-off-decisions": { type: "boolean" },
-    },
-  });
   try {
+    const { values } = parseArgs({
+      options: {
+        "no-rerank": { type: "boolean" },
+        check: { type: "boolean" },
+        "search-only": { type: "boolean" },
+        "turn-off-decisions": { type: "boolean" },
+      },
+    });
     if (values["turn-off-decisions"] && !values["search-only"])
       throw new Error("Use --turn-off-decisions with --search-only.");
     if (values.check && values["search-only"])
@@ -558,7 +588,12 @@ if (import.meta.main) {
     )
       process.exitCode = 1;
   } catch (error) {
-    console.error((error as Error).message);
+    if ((error as NodeJS.ErrnoException).code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
+      console.error((error as Error).message.split("\n")[0]);
+      console.error(
+        "Usage: grovememory setup [--check | --search-only [--turn-off-decisions]] [--no-rerank]",
+      );
+    } else console.error((error as Error).message);
     process.exitCode = 1;
   }
 }

@@ -9,7 +9,12 @@
  * The hook asks this for every session there is, so nothing big is loaded here before it is needed.
  */
 import { feederSettings, searchOnlyMode, isSearchOnly } from "./search-only.ts";
-import { antigravityEvidence, antigravityTranscript } from "./antigravity.ts";
+import {
+  antigravity,
+  antigravityHelp,
+  antigravityEvidence,
+  antigravityTranscript,
+} from "./antigravity.ts";
 import { shellAgent, shellSession as here } from "./agents.ts";
 import { isSessionId } from "./ids.ts";
 import { writeFailure } from "./sandbox.ts";
@@ -312,7 +317,12 @@ export async function runConnect(args: string[]) {
     if (what === "on" && here && sessions.includes(here)) {
       if (!(await isOff(settings)) && (await switches(settings)).allows(here))
         console.log(
-          (await import("./session-help.ts")).sessionHelp(settings, await isSearchOnly(settings)),
+          shellAgent === antigravity
+            ? antigravityHelp(await isSearchOnly(settings))
+            : (await import("./session-help.ts")).sessionHelp(
+                settings,
+                await isSearchOnly(settings),
+              ),
         );
       if (shellAgent?.binary !== "claude")
         console.log(

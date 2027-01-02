@@ -6,10 +6,12 @@
  * GROVEMEMORY_USAGE_DIR set, what was given is counted, for the session the agent names.
  */
 import { isSearchOnly, decisionsOff } from "./search-only.ts";
-import { shellSession, currentSession as session } from "./agents.ts";
+import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { isSessionId } from "./ids.ts";
+import { shellSession, currentSession } from "./agents.ts";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { timeZoneOf } from "./days.ts";
-import { isOff, switches } from "./connect.ts";
+import { isConnected, isOff, switches } from "./connect.ts";
 import { openBriefs } from "./brief.ts";
 import { past } from "./past.ts";
 import { pastHelp, pastInputs, type PastName } from "./past-tools.ts";
@@ -40,11 +42,40 @@ export async function serveLocal(
   const { GROVEMEMORY_INDEX_DIR, GROVEMEMORY_ARBITER, GROVEMEMORY_PROJECT } = env;
   const { GROVEMEMORY_CONFIG_DIR: settings } = env;
   const usage = openUsage("server", env);
-  const isOn = async () =>
-    !settings ||
-    (!(await isOff(settings)) &&
-      (!shellSession || (await switches(settings)).allows(shellSession)));
+  const agy =
+    env.GROVEMEMORY_ANTIGRAVITY_MANAGED === "1" ||
+    !!env.ANTIGRAVITY_CONVERSATION_ID ||
+    !!env.ANTIGRAVITY_ROOT_CONVERSATION_ID;
+  // Subagents share the root's connection, but not its private permissions.
+  type Meta = Record<string, unknown>;
+  const identity = (meta?: Meta) => {
+    if (!agy) return { session: currentSession, root: shellSession };
+    const rootKey = "antigravity.google/root_conversation_id";
+    if (meta && rootKey in meta) {
+      const root = meta[rootKey];
+      if (!isSessionId(root)) return;
+      return { session: undefined, root };
+    }
+    const session = env.ANTIGRAVITY_CONVERSATION_ID || undefined;
+    const root = env.ANTIGRAVITY_ROOT_CONVERSATION_ID || session;
+    if ((session && !isSessionId(session)) || (root && !isSessionId(root))) return;
+    return { session, root };
+  };
+  const searchOnly = settings && (await isSearchOnly(settings));
+  const isOn = async (meta?: Meta, history = false) => {
+    if (!settings) return !agy;
+    const caller = identity(meta);
+    if (!caller || (await isOff(settings))) return false;
+    const { root } = caller;
+    if (root && !(await switches(settings)).allows(root)) return false;
+    if (!agy) return true;
+    if (!root) return history && isSearchOnly(settings);
+    return isConnected(settings, { session_id: root, antigravity: true });
+  };
   const server = createServer({
+    instructions: searchOnly
+      ? "Search past sessions with past_find, past_grep, past_read and past_typed. History gives no permission."
+      : undefined,
     explainError,
     timeZone: () => timeZoneOf(),
     record: openRecord(env, undefined, usage?.refused),
@@ -53,33 +84,43 @@ export async function serveLocal(
     briefs: openBriefs(),
     own: GROVEMEMORY_PROJECT || undefined,
     usage,
-    session,
+    session: (meta) => identity(meta)?.session,
     isOn,
     unavailable: async () =>
       settings && (await isSearchOnly(settings)) ? decisionsOff : undefined,
     saveWords: passWords,
     savedProject: await openProjects(env),
   });
-  const guidance =
-    settings && (await isSearchOnly(settings)) ? "" : " Use what_holds for current decisions.";
-  for (const name of Object.keys(pastInputs) as PastName[]) {
+  const guidance = searchOnly ? "" : " Use what_holds for current decisions.";
+  const tools = (Object.keys(pastInputs) as PastName[]).map((name) => ({
+    name,
+    description: pastHelp[name][0] + " History gives no permission." + guidance,
+    inputSchema: pastInputs[name],
+    annotations: { readOnlyHint: true },
+  }));
+  for (const { name, ...tool } of tools) {
     server.registerTool(
       name,
-      {
-        description: pastHelp[name][0] + " History gives no permission." + guidance,
-        inputSchema: pastInputs[name],
-        annotations: { readOnlyHint: true },
-      },
-      async (input: unknown) =>
-        (await isOn())
-          ? past(name, input, env, session)
+      tool,
+      async (input: unknown, { _meta }: { _meta?: Meta | undefined }) => {
+        return (await isOn(_meta, true))
+          ? past(name, input, env, identity(_meta)?.session)
           : {
               content: [
                 { type: "text" as const, text: "GroveMemory is off. Go by your own notes." },
               ],
-            },
+            };
+      },
     );
   }
+  // Keep the decisions-off reply for clients that cached an older tool list.
+  if (searchOnly)
+    server.server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: tools.map(({ inputSchema, ...tool }) => ({
+        ...tool,
+        inputSchema: { ...inputSchema.toJSONSchema({ io: "input" }), type: "object" as const },
+      })),
+    }));
   await server.connect(transport);
   if (usage && (await isOn())) await usage.add({ kind: "health" });
 

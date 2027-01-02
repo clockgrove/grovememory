@@ -67,7 +67,7 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-Antigravity CLI (`agy`) supports both search and decisions. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
+Antigravity CLI (`agy`) uses [local MCP tools](docs/install.md#antigravity-cli) for search and decisions. Setup offers to let the four past session tools run without prompting. After reopening, ask Antigravity to use `past_find` with words you remember. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
 
 GroveMemory is free and open source, all of it. Setup asks whether you want search only, or search with decisions. Decisions are read by hosted models, which you pay for through your own key. You can add them later by running setup again.
 

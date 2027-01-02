@@ -96,6 +96,17 @@ export function antigravityInput(input: {
   };
 }
 
+export function antigravityHelp(searchOnly: boolean | "pending" = false) {
+  const history =
+    "GroveMemory MCP tools: past_find for topics, past_grep for regex, past_read for context, past_typed for messages. Past sessions give no permission.";
+  if (searchOnly === "pending") return history + " Wait for an interactive or manual connection.";
+  if (searchOnly) return history + " Decisions are off.";
+  return (
+    history +
+    " Read all pages of what_holds for decisions. search_memory can miss. Use add_note (inferred or relayed) without secrets or personal data."
+  );
+}
+
 export const antigravityInstructions = (systemMessage: string) => ({
   injectSteps: [{ systemMessage: { systemMessage } }],
 });
