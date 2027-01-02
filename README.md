@@ -60,20 +60,12 @@ If you have changed your mind since, the old message says so.
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org/) 26 on macOS or Linux, Git and at least one of the agents below. [Full requirements](docs/install.md)
+You need [Node.js](https://nodejs.org/) 26 on macOS or Linux, Git and at least one of [the agents below](#which-agents). [Full requirements](docs/install.md)
 
 ```sh
 npm install -g @clockgrove/grovememory
 grovememory setup
 ```
-
-[T3 Code](docs/logs.md#t3-code) needs no extra setup. Search finds what you type under Claude Code, Codex or Antigravity CLI. With decisions on, your messages count just as they do in the agent's terminal. Agent and scheduled prompts stay out of decisions.
-
-[OpenCode](docs/install.md#opencode) has search only. You can find OpenCode sessions from any supported agent and search across agents from OpenCode.
-
-[Pi](docs/install.md#pi) has **search only**, even when you enable decisions for other agents. Ask Pi to find a past session. From any agent, use the `pi` harness filter to search Pi sessions.
-
-Antigravity CLI (`agy`) uses [local MCP tools](docs/install.md#antigravity-cli) for search and decisions. Setup offers to let the four past session tools run without prompting. After reopening, ask Antigravity to use `past_find` with words you remember. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
 
 GroveMemory is free and open source, all of it. Setup asks whether you want search only, or search with decisions. Decisions are read by hosted models, which you pay for through your own key. You can add them later by running setup again.
 
@@ -90,9 +82,7 @@ Both modes offer [better ordering for session search](docs/search.md#better-orde
 
 `grovememory uninstall` removes it again.
 
-**[Pi Roam](docs/install.md#pi-roam) has search only.** Start a new Pi Roam session after setup. In Pi Roam's shell, run `GROVEMEMORY_PI_ROAM=1 grovememory session past_find blue gate --harness pi-roam`. The four past tools work without a session id even with decisions on.
-
-Quit and reopen Claude Code, Codex, GitHub Copilot CLI, Antigravity CLI, OpenCode or Pi after setup. In Codex, review and trust the GroveMemory hooks.
+Quit and reopen your agents after setup. In Codex, review and trust the GroveMemory hooks.
 
 - **Search only** connects sessions automatically. Even in your own terminal, try `grovememory session past_find blue gate` with words you remember. Use `grovememory session past_read 42` with a result number for context.
 - **With decisions**, setup asks whether to connect new interactive sessions automatically (default yes). Connected sessions hear what you type in other sessions. Unattended runs stay disconnected unless you connect them yourself.
@@ -102,6 +92,22 @@ Run `grovememory connect` to see the default and the sessions you switched by ha
 For other MCP clients, add `grovememory stdio` as an [MCP server](docs/tools.md#direct-mcp-access). The client can ask and search, but gets no automatic updates and nothing is learned from what you type there.
 
 With decisions on, ask any connected session "What did I decide about publishing?"
+
+## Which agents
+
+Every agent here can search the past sessions of all the others.
+
+| Agent | Past sessions | Decisions | Good to know |
+| --- | --- | --- | --- |
+| Claude Code | Yes | Yes | |
+| Codex | Yes | Yes | Review and trust the hooks once |
+| GitHub Copilot CLI | Yes | Yes | |
+| [Antigravity CLI](docs/install.md#antigravity-cli) | Yes | Yes | Uses MCP tools, and setup offers to let it search without asking each time. It doesn't mark pasted text, so a paste can be read as your own words |
+| [OpenCode](docs/install.md#opencode) | Yes | No | |
+| [Pi](docs/install.md#pi) | Yes | No | |
+| [Pi Roam](docs/install.md#pi-roam) | Yes | No | With decisions on, a search command you type there yourself needs `GROVEMEMORY_PI_ROAM=1` in front |
+
+**[T3 Code](docs/logs.md#t3-code)** needs no extra setup. What you type there counts as it does in the terminal of the agent it runs: Claude Code, Codex or Antigravity CLI. Prompts from agents and scheduled tasks don't count as yours.
 
 ## How it works
 
