@@ -73,10 +73,10 @@ Run `grovememory past-page` and have the person open the printed address on this
 
 ### Erase for good
 
-**Ask the person first.** Confirm the exact target and whether they mean the record or just local history. Neither operation deletes the agent's original logs or backups.
+**Ask the person first.** Confirm the exact target and whether they mean the record or just local history. Both are free. The agent's original logs and backups stay.
 
 - `grovememory erase m1` takes one message or note id. A decision id means its whole source message. This removes the item, readings and decisions derived from it, its local history entry and current session title. It clears related search and brief data and **all** saved search words. The feeder passes the erasure to the configured server. Unsynced copies can still contain it.
-- `grovememory erase --history session orchard` removes that session and its helpers from local history only. In place of `session orchard`, use `project kiln` for a project's history so far, `exclude kiln` to keep future history out too, or `before 2031-04-02` for history before that local day in the configured time zone. These also remove copied replies and prevent reimport. Decisions stay.
+- `grovememory erase --history session orchard` removes that session and its helpers from local history only. In place of `session orchard`, use `project kiln` for a project's history so far, `exclude kiln` to keep future history out too, or `before 2031-04-02` for history before that local day in the configured time zone. These also remove copied replies and prevent reimport. Nothing is sent. Decisions stay.
 
 ### Take decisions elsewhere
 
@@ -84,11 +84,15 @@ Run `grovememory past-page` and have the person open the printed address on this
 
 ### Read messages again
 
-`grovememory reread m1` previews the cost locally for an already read message. Give more ids separated by spaces. **Ask the person before adding `--apply`**. It pays models to read the messages again and check decisions against earlier ones. The new readings take effect from the original dates. Old readings remain in the record and owner wording stands.
+`grovememory reread m1` previews the cost locally for an already read message. Give more ids separated by spaces. **Ask the person before adding `--apply`**. For ordinary messages this sends the text and relevant decisions to paid models for a new reading and comparison. The new readings take effect from the original dates. Old readings remain in the record and owner wording stands. For messages identified as scripts by the `not-mine` setting, applying permanently excludes their words and decisions from tools without a model call.
 
-### Compare usage and check search
+### Measure usage before memory
 
-- `grovememory before --help` shows how to measure repeated decisions and corrections before sessions first heard from memory. **Ask the person before running the measurement, even the first sample.** Pass one or more log folders after `before`. It reads connected sessions or those named with `--session`, adds messages to the record and pays models to read messages and compare earlier decisions. The first run samples and estimates the rest. Ask again before continuing with `--go-on`.
-- For either paid reading command, `--max-usd 1` stops new calls once spending reaches one dollar. The last call can take it over.
+**Ask the person first, even for the sample.** To measure repeated decisions and corrections before sessions first heard from memory, pass one or more log folders to the `before` command. See `grovememory before --help` for the syntax. It reads connected sessions or those named with `--session`, adds messages to the record and sends messages, context and earlier decisions to paid models. The first run samples and estimates the rest. Ask again before continuing with `--go-on`.
+
+For `before` and `reread`, `--max-usd 1` stops new calls once spending reaches one dollar. The last call can take it over.
+
+### Check usage and search locally
+
 - `grovememory daily 2031-04-02` rebuilds, saves and prints one day's local usage summary. Omit the date for today. The feeder can sync summaries to the configured server.
 - `grovememory status` shows local search ordering, the provider and candidate count when enabled, and last scoring time. Neither daily summaries nor status call a paid model.
