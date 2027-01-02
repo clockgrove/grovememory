@@ -55,14 +55,14 @@ function questions() {
   });
   input.on("SIGINT", () => input.close());
   const lines = input[Symbol.asyncIterator]();
-  const ask = async (prompt: string, secret = false, optional = false) => {
+  const ask = async (prompt: string, secret = false, onClose?: string) => {
     hidden = secret;
     process.stdout.write(prompt + " ");
     const line = await lines.next();
     if (secret) console.log();
-    if (line.done && optional) return "n";
+    if (line.done && onClose !== undefined) return onClose;
     const answer = line.done ? "" : line.value.trim();
-    if (!optional && !answer) throw new Error("No answer. Run " + repair + " again.");
+    if (onClose === undefined && !answer) throw new Error("No answer. Run " + repair + " again.");
     return answer;
   };
   return { ask, close: () => input.close() };
@@ -171,7 +171,13 @@ async function history(ask: Ask, roots: string[]) {
 
 type Mode = "search" | "decisions";
 
-export async function setup(check: boolean, models = searchModels, mode?: Mode, noRerank = false) {
+export async function setup(
+  check: boolean,
+  models = searchModels,
+  mode?: Mode,
+  noRerank = false,
+  turnOffDecisions = false,
+) {
   const input = !check && process.stdin.isTTY ? questions() : undefined;
   try {
     if (input && !mode) {
@@ -189,13 +195,7 @@ export async function setup(check: boolean, models = searchModels, mode?: Mode, 
       );
       console.log("Better ordering (" + size + "): " + modelsDir);
     }
-    const ready = await install(check, models, mode, input);
-    if (ready && !check && !noRerank) {
-      await offer(input ? (prompt) => input.ask(prompt, false, true) : undefined, true).catch(
-        (error) => console.error("Optional better ordering failed.", error.message),
-      );
-    }
-    return ready;
+    return await install(check, models, noRerank, turnOffDecisions, mode, input);
   } finally {
     input?.close();
   }
@@ -204,6 +204,8 @@ export async function setup(check: boolean, models = searchModels, mode?: Mode, 
 async function install(
   check: boolean,
   models: typeof searchModels,
+  noRerank: boolean,
+  turnOffDecisions: boolean,
   mode?: Mode,
   input?: ReturnType<typeof questions>,
 ) {
@@ -222,6 +224,29 @@ async function install(
   let since = choice.pick({ since: true }).safeParse(prior).data?.since;
   let limit = choice.pick({ limit: true }).safeParse(prior).data?.limit;
   const searchOnly = check ? wasSearchOnly : mode === "search";
+  if (
+    !check &&
+    searchOnly &&
+    !wasSearchOnly &&
+    !turnOffDecisions &&
+    (await read(config)) !== undefined
+  ) {
+    if (!input)
+      throw new Error(
+        "To turn off decisions, run grovememory setup --search-only --turn-off-decisions.",
+      );
+    const answer = await input.ask(
+      "Turn off decisions and switch to search only? [y/N]",
+      false,
+      "n",
+    );
+    if (!/^(y|yes)$/i.test(answer)) {
+      console.log("Decisions left on. Nothing changed.");
+      return false;
+    }
+  }
+  const previousAnswer = z.object({ autoConnect: z.boolean() }).safeParse(prior).data?.autoConnect;
+  let autoConnect = previousAnswer;
   let ok = true;
   let needsSetup = false;
   function report(name: string, works: boolean, fix = repair, problem = "is missing or invalid") {
@@ -330,17 +355,34 @@ async function install(
       if (keyStatus === "ok" && (!since || !limit)) {
         if (!since) {
           since = await history(input.ask, roots);
-          if (!wasSearchOnly) await save(config, JSON.stringify({ since, limit }) + "\n");
+          if (!wasSearchOnly)
+            await save(config, JSON.stringify({ since, limit, autoConnect }) + "\n");
         }
         while (!limit) {
           const answer = await input.ask("Most to spend in total per UTC day (USD)?");
           limit = choice.shape.limit.safeParse(Number(answer)).data;
           if (!limit) console.log("Enter a positive dollar amount.");
-          else if (!wasSearchOnly) await save(config, JSON.stringify({ since, limit }) + "\n");
+          else if (!wasSearchOnly)
+            await save(config, JSON.stringify({ since, limit, autoConnect }) + "\n");
         }
       }
       if (keyStatus === "ok" && installed.includes(codex))
-        allowSession = await offerRule((prompt) => input.ask(prompt, false, true));
+        allowSession = await offerRule((prompt) => input.ask(prompt, false, "n"));
+      if (keyStatus === "ok") {
+        console.log("Connected sessions hear what you type in other sessions.");
+        while (true) {
+          const answer = await input.ask(
+            "Connect new sessions automatically? [Y/n]",
+            false,
+            "closed",
+          );
+          if (answer === "closed") break;
+          if (/^(y|yes|n|no)?$/i.test(answer)) {
+            autoConnect = !/^n/i.test(answer);
+            break;
+          }
+        }
+      }
     } else keyStatus = await key();
     if (keyStatus.endsWith("refused") && !check) {
       console.log("Models key (0600) " + keyStatus + ".");
@@ -472,8 +514,13 @@ async function install(
     );
 
   if (ok && !check) {
-    if (!searchOnly && wasSearchOnly) await save(config, JSON.stringify({ since, limit }) + "\n");
+    if (!searchOnly && (wasSearchOnly || autoConnect !== previousAnswer))
+      await save(config, JSON.stringify({ since, limit, autoConnect }) + "\n");
     for (const flag of uninstallFlags()) await rm(flag, { force: true });
+    if (!noRerank)
+      await offer(input ? (prompt) => input.ask(prompt, false, "n") : undefined, true).catch(
+        (error) => console.error("Optional better ordering failed.", error.message),
+      );
   }
   if (ok)
     console.log(
@@ -481,7 +528,7 @@ async function install(
         (changed
           ? " Quit and reopen every agent that is open now. It hears nothing until then."
           : "") +
-        " Run grovememory connect on in your agent session.",
+        (searchOnly || autoConnect ? "" : " Run grovememory connect on in your agent session."),
     );
   return ok;
 }
@@ -491,9 +538,12 @@ if (import.meta.main) {
       "no-rerank": { type: "boolean" },
       check: { type: "boolean" },
       "search-only": { type: "boolean" },
+      "turn-off-decisions": { type: "boolean" },
     },
   });
   try {
+    if (values["turn-off-decisions"] && !values["search-only"])
+      throw new Error("Use --turn-off-decisions with --search-only.");
     if (values.check && values["search-only"])
       throw new Error("Choose either --check or --search-only.");
     if (
@@ -502,6 +552,7 @@ if (import.meta.main) {
         searchModels,
         values["search-only"] ? "search" : undefined,
         values["no-rerank"],
+        values["turn-off-decisions"],
       ))
     )
       process.exitCode = 1;
