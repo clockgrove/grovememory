@@ -4,7 +4,7 @@
 
 - **macOS or Linux**, with [Node.js](https://nodejs.org/) 26 or later and npm. GroveMemory runs in the background through launchd or a systemd user service. On Linux, setup turns on lingering for your user, so that the service goes on after you log out. If it isn't allowed to, it prints the `sudo` command to run. On minimal Debian or Ubuntu systems, install the library Node 26 needs with `sudo apt install libatomic1`.
 - **[Git](https://git-scm.com/downloads)**. For decisions, also install the **[GitHub CLI](https://cli.github.com/)**, signed in with `gh auth login`. GroveMemory uses it to see what was merged or closed.
-- **At least one agent:** [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or Antigravity CLI (`agy`). Start it once, so that it has a session log.
+- **At least one agent:** [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli), Antigravity CLI (`agy`) or OpenCode (search only). Start it once, so that it has a session log.
 
 ## Additional requirements for decisions
 
@@ -37,6 +37,12 @@ Quit and reopen every agent that was open during setup. It picks up the hooks wh
 In Antigravity CLI, ask it to use the MCP tool `past_find` with the query `blue gate`. In other agents try `grovememory session past_find blue gate` with words from an earlier message. Results appear as the service reads the logs.
 
 `grovememory setup --check` checks the mode you installed. If Codex runs it, let it run outside the sandbox. Run `grovememory setup` again to repair it, or after you add an agent.
+
+## OpenCode
+
+OpenCode has search only, even when decisions are on for other agents. Setup looks for the data or configuration folder or the `opencode` command. It adds a local Markdown file to `instructions` in `~/.config/opencode/opencode.jsonc` if present, otherwise `opencode.json`. It respects `XDG_CONFIG_HOME`. Opening a session reads the file locally, with no plugin, package installation or network call.
+
+Start a new session and try `grovememory session past_find blue gate --harness opencode`. Run `grovememory setup --check` to check the instructions and the [database](logs.md#opencode). Uninstall removes the managed reference and the unchanged guide. It preserves other settings, instructions and comments.
 
 ## Antigravity CLI
 
