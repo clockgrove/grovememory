@@ -85,6 +85,8 @@ async function historyContext(
       LEFT JOIN audience a ON a.key=s.key
       CROSS JOIN items i ON i.s=s.n
       WHERE i.kind='typed' AND i.helper='' AND NOT i.automated
+      -- Search-only sessions never receive a decision reading.
+      AND s.harness <> 'opencode'
       -- One prompt of a script marks a whole Copilot session, also what is typed there.
       AND NOT (s.harness='claude-code' AND coalesce(f.marked,0) AND NOT coalesce(f.human,0))
       AND i.at >= max((SELECT since FROM scope),coalesce(a.through,''))
@@ -110,6 +112,8 @@ async function historyContext(
   const parents = new Map(
     record.copies.map((copy) => ["s" + hash(copy.session), "s" + hash(copy.of)]),
   );
+  for (const row of db.prepare("SELECT name,value FROM meta WHERE name GLOB 'copy/*'").iterate())
+    parents.set(String(row.name).slice(5), String(row.value));
   const titles = new Map<string, boolean>();
   const privateTitles = {
     has(key: string): boolean {

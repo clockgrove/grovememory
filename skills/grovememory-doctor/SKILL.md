@@ -6,6 +6,8 @@ license: MIT
 
 # Diagnose GroveMemory
 
+OpenCode has search only. Run `grovememory setup --check` to check its database and local instructions. OpenCode supplies no session id and needs no connection hook.
+
 For Antigravity CLI, run setup checks in a terminal. Check the MCP server and optional search rules alongside the `SessionStart` and `PreInvocation` hooks. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 1. Run `grovememory setup --check`, in Codex outside the sandbox. If a line fails, repair that first.
