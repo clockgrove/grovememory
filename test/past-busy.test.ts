@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { connect } from "../src/connect.ts";
+import { scanHistory } from "../src/history-store.ts";
+import { extendPast } from "../src/past-copy.ts";
+import { past } from "../src/past.ts";
+import { Ready } from "../src/ready.ts";
+import { MemoryRecord } from "../src/record.ts";
+import { LocalFolder } from "../src/storage.ts";
+import { day } from "./helpers/items.ts";
+import { testRedactor } from "./helpers/redactor.ts";
+
+const message = (id: string) => ({
+  kind: "message" as const,
+  id,
+  session: id,
+  saidAt: day(1),
+  text: "blue glaze",
+});
+async function setup(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), "past-race-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const record = join(root, "record");
+  const folder = new LocalFolder(record);
+  const writer = new MemoryRecord(folder, testRedactor());
+  const ready = new Ready(record);
+  await writer.add(message("original"));
+  await ready.make(writer);
+  return { root, record, folder, writer, ready };
+}
+
+test("past tools open only additions across successive publications", async (t) => {
+  const { root, record, folder, writer } = await setup(t);
+  const settings = join(root, "settings"),
+    logs = join(root, "logs");
+  await mkdir(join(logs, "pots"), { recursive: true });
+  await connect(settings, "kiln", true);
+  await writeFile(
+    join(logs, "pots/kiln.jsonl"),
+    JSON.stringify({
+      uuid: "u1",
+      timestamp: day(1),
+      sessionId: "kiln",
+      origin: { kind: "human" },
+      type: "user",
+      message: { content: "blue glaze" },
+    }) + "\n",
+  );
+  await scanHistory({ roots: [logs], settings, record, projects: { kiln: "pots" } });
+  const env = { GROVEMEMORY_DIR: record, GROVEMEMORY_CONFIG_DIR: settings };
+  const reads = t.mock.method(LocalFolder.prototype, "read");
+  const additions = MemoryRecord.prototype.additions;
+  let pending: string[] = [];
+  t.mock.method(
+    MemoryRecord.prototype,
+    "additions",
+    async function (this: MemoryRecord, paths: string[]) {
+      const added = await additions.call(this, paths);
+      const next = pending.shift();
+      if (next) await writer.add(message(next));
+      return added;
+    },
+  );
+  for (const [name, args] of [
+    ["past_find", { query: "blue" }],
+    ["past_grep", { pattern: "blue" }],
+    ["past_read", { session: "kiln", at: day(1) }],
+  ] as const) {
+    const ids = ["z", "b", "a"].map((letter) => letter + name);
+    const scan = folder.pastStamps()!;
+    await writer.add(message(ids[0]!));
+    // Reproduce a publication immediately after the initial directory check.
+    t.mock.method(LocalFolder.prototype, "directories", () => scan.directories, { times: 1 });
+    pending = ids.slice(1);
+    reads.mock.resetCalls();
+    const result = await past(name, args, env, "kiln", undefined, {
+      record,
+      result: Promise.resolve(scan),
+      save: (batch) => extendPast(join(record, "holding.db"), batch),
+    });
+    assert.match(result.content[0]!.text, /blue glaze/);
+    const opened = reads.mock.calls.flatMap(({ arguments: [path] }) =>
+      path.startsWith("items/") ? [path.split("/").at(-1)] : [],
+    );
+    assert.deepEqual(
+      opened,
+      ids.map((id) => id + ".md"),
+    );
+  }
+});
+
+test("a replacement or erasure during additions invalidates the prepared item", async (t) => {
+  for (const erase of [false, true]) {
+    const { folder, writer, ready } = await setup(t);
+    await writer.add(message("new"));
+    const reader = new MemoryRecord(folder, testRedactor());
+    const additions = reader.additions.bind(reader);
+    reader.additions = async (paths) => {
+      const added = await additions(paths);
+      if (erase) await writer.erase("original");
+      else await writer.put({ ...message("original"), session: "changed" });
+      return added;
+    };
+    const result = await ready.past(reader);
+    assert.deepEqual(result.sessions, erase ? ["new"] : ["new", "changed"]);
+  }
+});
