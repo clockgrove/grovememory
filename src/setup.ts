@@ -1,3 +1,5 @@
+import { hasOpenCode, openCodeInstructions } from "./opencode-setup.ts";
+import { openCodeRoot, openCodeProblem } from "./opencode.ts";
 import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
 import { bytes } from "./folder-size.ts";
 import { modelsDir } from "./rerank-config.ts";
@@ -282,7 +284,10 @@ async function install(
       );
   }
   const roots = installed.map((agent) => agent.root);
-  const detected = installed.length > 0;
+  const root = openCodeRoot();
+  const openCode = (await hasOpenCode(root)) || works("opencode", "--version");
+  if (openCode) roots.push(root);
+  const detected = roots.length > 0;
   const prerequisites: [string, boolean, string][] = [
     ["Node 26+", Number(process.versions.node.split(".")[0]) >= 26, "npm install --global node@26"],
     ["git", git, git ? "" : installHint("git", works)],
@@ -290,7 +295,7 @@ async function install(
   if (!searchOnly) prerequisites.push(["gh", gh, gh ? "" : installHint("gh", works)]);
   if (gh) prerequisites.push(["gh sign-in", works("gh", "auth", "status"), "gh auth login"]);
   const missingLogs =
-    "Start Antigravity CLI, Claude Code, Codex or GitHub Copilot CLI once to create session logs.";
+    "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI or OpenCode once to create session logs.";
   if (!check) {
     const blocked = prerequisites.filter(([, ready]) => !ready);
     for (const [name, , fix] of blocked) {
@@ -512,6 +517,25 @@ async function install(
         if (!codexTrusts)
           console.log("Review and trust the GroveMemory hooks in Codex when prompted.");
       }
+    }
+  }
+  if (openCode) {
+    const issue = openCodeProblem(root);
+    if (issue) {
+      console.log(issue);
+      if (check) ok = false;
+    } else report("OpenCode logs", true);
+    try {
+      if (installLocal && !(await openCodeInstructions("install"))) changed = true;
+      report(
+        "OpenCode instructions",
+        !!(await openCodeInstructions("check")),
+        repair,
+        "are missing or invalid",
+      );
+    } catch (error) {
+      console.error((error as Error).message);
+      report("OpenCode instructions", false, repair, "are missing or invalid");
     }
   }
   let serviceReady = false;
