@@ -52,7 +52,7 @@ test("search-only setup replaces the previous release even at the same CLI path"
 test("decisions setup asks once and a failed optional download leaves setup ready", async (t) => {
   const h = await home(t);
   h.env.NODE_OPTIONS += " " + fakeCard("cuda", true);
-  const out = h.setup("made-up\neverything\n2\n\n");
+  const out = h.setup("made-up\neverything\n2\n\n\n");
   assert.equal(out.match(/Enable better ordering/g)?.length, 1);
   assert.match(out, /Ready\./);
   assert.match(out, /download failed/);

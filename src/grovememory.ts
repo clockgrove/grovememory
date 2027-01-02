@@ -31,7 +31,8 @@ const commands = {
   rerank: "on [--yes] | off [--remove]   Order past_find results on the graphics card",
   service: "status|stop|start|remove   Manage the feeder service",
   session: "<tool> [words] [--flag value] | <tool> <JSON>   Call a tool from a connected session",
-  setup: "[--check | --search-only] [--no-rerank]   Install or check the local memory",
+  setup:
+    "[--check | --search-only [--turn-off-decisions]] [--no-rerank]   Install or check the local memory",
   status: "  Show local search ordering and timing",
   stdio: "  Serve MCP tools over standard input and output",
   "take-down": "  Remove the Cloudflare server",

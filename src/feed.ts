@@ -84,7 +84,7 @@ export async function feed(options: Options, signal: AbortSignal): Promise<void>
   const unwatch = watchLogs(folders.roots, saver.changed, ended.reject);
   const watcher = watch(settings, async (_, name) => {
     if (name === "not-mine") saver.ask();
-    if (name === "sessions" || name === "origins") requestRound();
+    if (name === "sessions" || name === "origins" || name === "automatic") requestRound();
     if (name === "off" || name === null) {
       requestRound();
       if (await isOff(settings)) reader.interrupt();

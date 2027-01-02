@@ -321,10 +321,10 @@ test("the command connects the session it is run in, and lists it", async () => 
       env: { ...process.env, GROVEMEMORY_CONFIG_DIR: settings, CLAUDE_CODE_SESSION_ID: "gate" },
     });
   assert.equal(command("on").status, 0);
-  assert.match(command().stdout.toString(), /^gate$/m);
+  assert.match(command().stdout.toString(), /^gate on$/m);
   assert.deepEqual([command("on", "the gate").status, command("of").status], [1, 1]);
   command("off");
-  assert.doesNotMatch(command().stdout.toString(), /gate/);
+  assert.match(command().stdout.toString(), /^gate off$/m);
 });
 
 test("at its start and after a compaction it gets what holds for its projects, and not in between", async () => {

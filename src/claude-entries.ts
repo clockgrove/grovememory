@@ -1,5 +1,5 @@
 import { type Entry } from "./entries.ts";
-import { find, type LogOptions, scanLogs } from "./logs.ts";
+import { unattendedClaude, find, type LogOptions, scanLogs } from "./logs.ts";
 import { finish, visit, type Sink, type Result, type Options } from "./history.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: Claude's private JSONL rows, as in logs.ts.
@@ -88,12 +88,7 @@ export async function visitClaude(
         return;
       }
       // What a person types from their phone or the desktop app has the source "sdk" too.
-      if (
-        !helper &&
-        row.origin?.kind !== "human" &&
-        (row.promptSource === "sdk" || row.isNonInteractiveSession || row.isNonInteractive)
-      )
-        await sink.mark(session);
+      if (!helper && unattendedClaude(row)) await sink.mark(session);
       const queued = row.type === "attachment" && row.attachment?.type === "queued_command";
       const marks = queued ? row.attachment : row;
       const content = queued ? marks.prompt : row.message?.content;

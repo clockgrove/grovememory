@@ -82,16 +82,16 @@ Both modes offer [better ordering for session search](docs/search.md#better-orde
 
 `grovememory uninstall` removes it again.
 
-Quit and reopen any agent that was open during setup. Then connect the sessions that should share the memory:
+Quit and reopen Claude Code, Codex or GitHub Copilot CLI after setup. In Codex, review and trust the GroveMemory hooks.
 
-| Agent | Connect a session |
-| --- | --- |
-| Claude Code | Type `! grovememory connect on` |
-| Codex | Trust the GroveMemory hooks when Codex asks, then ask it to run `grovememory connect on` |
-| GitHub Copilot CLI | Ask it to run `grovememory connect on` |
-| Any other MCP client | Add `grovememory stdio` as an [MCP server](docs/tools.md#direct-mcp-access). The client can ask and search, but isn't told about new decisions by itself, and nothing is learned from what you type there |
+- **Search only** connects sessions automatically. Even in your own terminal, try `grovememory session past_find blue gate` with words you remember. Use `grovememory session past_read 42` with a result number for context.
+- **With decisions**, setup asks whether to connect new interactive sessions automatically (default yes). Connected sessions hear what you type in other sessions. Unattended runs stay disconnected unless you connect them yourself.
 
-For search only, try `grovememory session past_find blue gate` with words from an earlier conversation. Use `grovememory session past_read 42` with a result number for context. With decisions on, ask any connected session: "What did I decide about publishing?"
+Run `grovememory connect` to see the default and the sessions you switched by hand. Use [`grovememory connect on` or `off`](docs/install.md#connect-sessions) to change one session.
+
+For other MCP clients, add `grovememory stdio` as an [MCP server](docs/tools.md#direct-mcp-access). The client can ask and search, but gets no automatic updates and nothing is learned from what you type there.
+
+With decisions on, ask any connected session "What did I decide about publishing?"
 
 ## How it works
 

@@ -21,7 +21,7 @@ Run `grovememory session statement_history decision-id` for that one id. Tell ap
 
 ## Silent
 
-1. `grovememory connect` lists the connected sessions. If this one is missing, offer `grovememory connect on`.
+1. Check the default and manual switches with `grovememory connect`. If the session needs a manual connection, offer `grovememory connect on`.
 2. `grovememory service status`. If it is stopped, offer `grovememory service start`.
 3. The agent must have started after `grovememory setup`. If it was open then, have the person quit and resume it. In Codex, the hooks must also be trusted.
 4. The session's shell must have its id: `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `COPILOT_AGENT_SESSION_ID`.

@@ -6,6 +6,14 @@ With [search only](install.md#install), the service makes no network requests. I
 
 **What stays here.** The memory, its search index and the search itself. Before anything is sent, GroveMemory takes out known secrets, random strings and the words on [your own list](redaction.md).
 
+## Who can search and hear updates
+
+With search only, sessions connect automatically. Any shell running as you can use the four past session tools, even without a session id. The hook gives search instructions and never sends past passages on its own.
+
+With decisions, setup asks whether new sessions should connect automatically (default yes). **Connected sessions hear what you type in other sessions.** Automatic connection waits for evidence of an interactive run in the log. Unattended runs need a manual connection. If you decline or have never answered, only sessions connected by hand and their copies hear updates. Connecting never transfers permission.
+
+Use `grovememory connect off` in a session to stop delivery and session commands. Copies inherit that choice until switched separately. The [page switch and global pause](hook.md) also apply to automatic connections. Disconnecting leaves the history on disk.
+
 ## Local session history
 
 For frequent searches through long histories, [better ordering](search.md#better-ordering-for-past_find) uses the graphics card. Setup downloads the model (300 MB on Linux, 600 MB on Apple silicon), NVIDIA files on Linux (713 MB) and GroveIndex if needed (allow 350 MB). These downloads contain no session data. At search time the question and visible passages go over a private Unix socket to the history service on this computer. It accepts at most 1 MiB per request, returns only scores and saves a duration. It has no network listener. Turn it off with `grovememory rerank off` or add `--remove` to delete its files.

@@ -1,8 +1,10 @@
 # Telling a running session
 
-With **search only**, the hook tells a connected session how to run [`past_find`](tools.md). Claude Code and Codex receive the instructions on `SessionStart`. If GroveMemory is paused globally or for that session at startup, the next `UserPromptSubmit` after it resumes delivers them once. Copilot CLI receives them once on the next prompt or tool result after `sessionStart` or `preCompact`. The hook sends no decisions or news. Setup skips the Codex sandbox question.
+With **search only**, sessions connect automatically, even for unattended runs. The hook tells a connected session how to run [`past_find`](tools.md). Claude Code and Codex receive the instructions on `SessionStart`. If GroveMemory is paused globally or for that session at startup, the next `UserPromptSubmit` after it resumes delivers them once. Copilot CLI receives them once on the next prompt or tool result after `sessionStart` or `preCompact`. The hook sends no decisions or news. Setup skips the Codex sandbox question.
 
-With **decisions on**, `src/hook.ts` tells a connected session four things:
+With **decisions on**, setup asks whether to connect new sessions automatically (default yes). It saves the answer as `autoConnect` in `feeder.json`. If false or absent, sessions need a manual connection. If true, the hook waits until the log shows an interactive session. When that is unknown at startup, it says nothing and checks again on later calls. Unattended runs (`claude -p`, `codex exec`, `copilot -p`) can still connect with `grovememory connect on`.
+
+With decisions on, `src/hook.ts` tells a connected session four things:
 
 - **On its first look, at startup and after compaction,** how to call the [memory tools](tools.md) from its shell.
 - **At its start and after a compaction, what holds** for the projects it works on and everywhere: a short list, the newest first.
@@ -27,7 +29,7 @@ The rule applies to every command starting with `grovememory session`, including
 
 For each event the plugin steps aside for an existing GroveMemory command in Claude's user, project or project-local settings. The managed hook also steps aside for a manual command like the one below. This keeps the manual command's log folders and switches. Each new start and compaction still gets its own context.
 
-`grovememory setup` manages these three handlers in `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`). It leaves other handlers alone. `grovememory uninstall` removes the handlers marked `GROVEMEMORY_MANAGED=1`. The `uninstalled` file in settings silences the plugin, including its setup hint, until setup succeeds again. Uninstall the plugin before deleting settings. Sessions still need to connect.
+`grovememory setup` manages these three handlers in `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`). It leaves other handlers alone. `grovememory uninstall` removes the handlers marked `GROVEMEMORY_MANAGED=1`. The `uninstalled` file in settings silences the plugin, including its setup hint, until setup succeeds again. Uninstall the plugin before deleting settings.
 
 **To install it manually,** put this under `hooks` in Claude Code's settings, once each for `SessionStart`, `UserPromptSubmit` and `PostToolBatch`. That one entry serves every session, and does nothing until one is connected:
 
@@ -57,7 +59,7 @@ The hook shares the [Codex log reader](logs.md#codex) with the feeder. Tests cov
 | --- | --- |
 | `grovememory connect on [<id>...]` | Connects sessions, or without an id the one it is run in. `/status` shows a session's id |
 | `grovememory connect off [<id>...]` | Disconnects them |
-| `grovememory connect` | Lists the connected ones |
+| `grovememory connect` | Shows the default and lists sessions switched on or off by hand |
 | `touch <settings' folder>/off` | Quiets it for all. Remove the file, and each is told what came in the meantime |
 
 Run `grovememory connect on` inside the session for immediate instructions. While globally off, the hook stays quiet and gives the instructions on its first look after the memory is back on. The installed [tool commands](tools.md) need `grovememory` on the session shell's PATH. They include `GROVEMEMORY_CONFIG_DIR` when settings have moved. Direct checkout commands include both the settings folder and the full script path. Neither requires GroveMemory variables when starting any agent. Copilot supplies `COPILOT_AGENT_SESSION_ID`, Codex supplies `CODEX_THREAD_ID` and Claude Code supplies `CLAUDE_CODE_SESSION_ID`. Nothing is installed in the working folder. Each call checks the connection again, so `off` stops even a command the session remembers.
@@ -66,8 +68,8 @@ Run `grovememory connect on` inside the session for immediate instructions. Whil
 
 While the computer is offline it follows the last settings it received. A tool call through `src/session.ts` to the server also follows the switch there, even before the feeder catches up. This is separate from the global pause, which still lets messages be saved.
 
-- A copy of a session, which a fork or a move makes, counts as its original does until `on` or `off` is said for the copy itself. The start of its log says of which it is a copy. Only copies have an entry in `origins/`. The feeder removes entries for missing logs only after it can scan every log folder. It first links surviving copies to the nearest ancestor that still has a log or an explicit setting. What `/clear` begins is a new session and no copy: connect it again.
-- With no explicit setting or saved parent, the hook loads `logs.ts` and reads the start of the session's log at each start, prompt and tool batch to check for a copy. If disconnected, it exits silently before looking for news. For an ordinary disconnected session with a one-line log, a prompt took 0.17 s including 0.05 s for Node to start (medians of 15 runs on one machine with Node 26.15.0).
+- A copy of a session, which a fork or a move makes, counts as its original does until `on` or `off` is said for the copy itself. The start of its log says of which it is a copy. Only copies have an entry in `origins/`. The feeder removes entries for missing logs only after it can scan every log folder. It first links surviving copies to the nearest ancestor that still has a log or an explicit setting. `/clear` begins a new session that follows the default.
+- An explicit switch takes precedence over the default. A disconnected session exits silently before looking for news.
 - What is new comes from the logs and not the record, so nothing waits for `dream`. Reading this news needs no model. Formats and the owner's `remove.txt` are taken out on this machine, from every field that the hook prints, project names too. Names are not, because finding them takes a model.
 - What holds comes from the record, so it has only what `dream` has read. The projects are that of the session's folder and those it worked on last. It is [ready before it is asked for](record.md): a start took about 0.5 s with 500 invented items and with 50,000 alike, on a busy machine. Only when it has to be made first is the whole record read, which took 20 s and 1.2 GB for 50,000. A session waits 5 s for that and then starts without, and the next one has it.
 - Timed decisions in the list show when they end in `GROVEMEMORY_TIME_ZONE` or the computer's zone. Other waits name their event.
