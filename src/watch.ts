@@ -10,6 +10,7 @@ import {
   watch,
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
+import { isOpenCodeRoot, openCodeDatabase } from "./opencode.ts";
 import { terminalChanges } from "./antigravity-entries.ts";
 import { logChild, type LogLevel, unavailableFolder } from "./logs.ts";
 
@@ -138,6 +139,17 @@ export function watchLogs(
     }
   }
   for (const given of folders) {
+    if (isOpenCodeRoot(given)) {
+      if (history && statSync(given, { throwIfNoEntry: false })?.isDirectory()) {
+        const watcher = watch(given, (_, name) => {
+          if (!name || name === "opencode.db" || name === "opencode.db-wal")
+            changed(openCodeDatabase(given));
+        });
+        watcher.on("error", failed);
+        watchers.set(given, watcher);
+      }
+      continue;
+    }
     const level = basename(given);
     if (level === "*") visit(dirname(given), "projects", false);
     else

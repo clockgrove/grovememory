@@ -110,6 +110,8 @@ async function historyContext(
   const parents = new Map(
     record.copies.map((copy) => ["s" + hash(copy.session), "s" + hash(copy.of)]),
   );
+  for (const row of db.prepare("SELECT name,value FROM meta WHERE name GLOB 'copy/*'").iterate())
+    parents.set(String(row.name).slice(5), String(row.value));
   const titles = new Map<string, boolean>();
   const privateTitles = {
     has(key: string): boolean {
