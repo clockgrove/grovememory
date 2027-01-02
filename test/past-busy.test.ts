@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import fs, { mkdir, readdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { connect } from "../src/connect.ts";
 import { scanHistory } from "../src/history-store.ts";
@@ -111,19 +113,60 @@ test("a replacement or erasure during additions invalidates the prepared item", 
   }
 });
 
+test("a search cannot clear an erasing writer invisible in its PID namespace", async (t) => {
+  const { record, folder, writer } = await setup(t);
+  const dir = join(record, "changing");
+  const remove = fs.rm;
+  let checked = false;
+  t.mock.method(process, "kill", () => {
+    throw Object.assign(new Error("No such process"), { code: "ESRCH" });
+  });
+  t.mock.method(fs, "rm", async (...args: Parameters<typeof remove>) => {
+    if (String(args[0]).endsWith("/original.md")) {
+      const notices = await readdir(dir);
+      assert.equal(notices.length, 1);
+      assert.equal(folder.changes(), undefined);
+      assert.deepEqual(await readdir(dir), notices);
+      checked = true;
+    }
+    return remove(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    await writer.erase("original");
+    assert.ok(checked);
+    assert.deepEqual(await readdir(dir), []);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
+
 test("an interrupted writer does not disable the busy snapshot", async (t) => {
   const { record, folder, writer, ready } = await setup(t);
-  const stopped = spawnSync(process.execPath, ["-e", ""]);
-  assert.equal(stopped.status, 0);
   const dir = join(record, "changing");
-  await mkdir(dir);
-  await writeFile(join(dir, stopped.pid + "-" + randomUUID()), "");
+  const stopped = spawnSync(process.execPath, [
+    "--input-type=module",
+    "-e",
+    `
+      import fs from "node:fs/promises";
+      import { syncBuiltinESMExports } from "node:module";
+      import { LocalFolder } from "./src/storage.ts";
+      fs.rm = () => process.exit(42);
+      syncBuiltinESMExports();
+      await new LocalFolder(process.argv[1]).remove("items/absent.md");
+    `,
+    record,
+  ]);
+  assert.equal(stopped.status, 42);
+  assert.equal((await readdir(dir)).length, 1);
 
   await checkBusySnapshot(t, folder, writer, ready);
   assert.deepEqual(await readdir(dir), []);
 
-  const live = process.pid + "-" + randomUUID();
-  await writeFile(join(dir, live), "");
+  const live = randomUUID();
+  using lock = new DatabaseSync(join(dir, live));
+  lock.exec("PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE");
   assert.equal(folder.changes(), undefined);
   assert.deepEqual(await readdir(dir), [live]);
 });

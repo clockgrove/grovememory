@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { isMainThread } from "node:worker_threads";
 /** Where the record's files are kept. */
@@ -106,17 +107,24 @@ export class LocalFolder implements Storage {
     if (!path.startsWith("items/")) return write();
     const dir = join(this.#root, "changing");
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    const notice = join(dir, process.pid + "-" + randomUUID());
-    await appendFile(notice, "", { flag: "wx", mode: 0o600 });
-    try {
-      await write();
-    } finally {
-      await rm(notice, { force: true });
+    for (;;) {
+      const notice = join(dir, randomUUID());
+      using lock = new DatabaseSync(notice, { timeout: 1000 });
+      // No data to recover and no journal to leave behind on a crash.
+      lock.exec("PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE");
+      // A search can reclaim the empty file between open and lock. It holds
+      // its read lock through unlink, so once we own the lock we can tell.
+      if (!lstatSync(notice, { throwIfNoEntry: false })) continue;
+      try {
+        return await write();
+      } finally {
+        await rm(notice, { force: true });
+      }
     }
   }
 
-  // Redaction can run outside the feeder lock. Only a missing process proves
-  // its notice abandoned. Recheck after cleanup in case another writer started.
+  // A writer can be invisible in this PID namespace. Only reclaim a notice
+  // while holding a lock incompatible with the writer's exclusive lock.
   changes() {
     const dir = join(this.#root, "changing");
     let stat = lstatSync(dir, { bigint: true, throwIfNoEntry: false });
@@ -125,18 +133,14 @@ export class LocalFolder implements Storage {
     const notices = readdirSync(dir);
     if (notices.length) {
       for (const name of notices) {
-        const pid = /^([1-9]\d*)-[0-9a-f-]{36}$/.exec(name)?.[1];
-        if (!pid) return;
+        if (!/^[0-9a-f-]{36}$/.test(name)) return;
+        const notice = join(dir, name);
         try {
-          process.kill(Number(pid), 0);
+          using lock = new DatabaseSync(notice, { readOnly: true });
+          lock.exec("BEGIN; SELECT count(*) FROM sqlite_schema");
+          unlinkSync(notice);
+        } catch {
           return;
-        } catch (error) {
-          if (code(error) !== "ESRCH") return;
-        }
-        try {
-          unlinkSync(join(dir, name));
-        } catch (error) {
-          if (code(error) !== "ENOENT") return;
         }
       }
       stat = lstatSync(dir, { bigint: true });
