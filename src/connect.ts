@@ -1,3 +1,4 @@
+import { t3 } from "./t3.ts";
 /**
  * Which sessions the hook tells. With GROVEMEMORY_CONFIG_DIR set, `node src/connect.ts on|off
  * [<session>...]` connects or disconnects them, or without an id the session it is run in, and
@@ -255,12 +256,16 @@ export async function connection(
   if (!agy && !copilot && !transcript_path) return saved;
   const file = await locate(session_id);
   if (!file) return false;
-  const { interactiveRun } = await import("./logs.ts");
-  const result = agy
-    ? await antigravityEvidence(session_id)
-    : await interactiveRun(file, session_id, evidence).catch((error) => {
-        if (!missing(error)) throw error;
-      });
+  const { interactiveRun, t3Evidence } = await import("./logs.ts");
+  const sessions = agy ? t3().sessions : undefined;
+  const result = await (sessions?.has(session_id)
+    ? t3Evidence(file, session_id, sessions)
+    : agy
+      ? antigravityEvidence(session_id)
+      : interactiveRun(file, session_id, evidence)
+  ).catch((error) => {
+    if (!missing(error)) throw error;
+  });
   if (!result) return false;
   const next = JSON.stringify(result);
   if (next !== known) {

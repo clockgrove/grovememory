@@ -7,6 +7,8 @@ compatibility: Node.js 26 or later, on macOS or Linux
 
 # Set up GroveMemory
 
+T3 Code needs no extra setup for Claude Code, Codex or Antigravity CLI. With decisions and automatic connections on, the first confirmed prompt from the person connects that agent's session.
+
 OpenCode has search only. Setup adds a local instructions file. Start a fresh session after setup. Skip connection and decision steps for OpenCode.
 
 Pi has search only. Setup adds a Pi extension that teaches new sessions to search. Reopen Pi after setup.

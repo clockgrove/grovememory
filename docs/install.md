@@ -50,6 +50,10 @@ Pi has **search only**. Setup looks for the `pi` command, agent directory or ses
 
 With decisions enabled for other agents, use `! grovememory connect on` to connect a Pi session for search. Run `grovememory setup --check` to check the extension and report unsupported Pi session files. `grovememory uninstall` removes the extension if unchanged. Setup refreshes an unchanged extension when instructions or settings paths change. Setup and uninstall leave edited files at that path alone. See [Pi logs](logs.md#pi) for custom session folders and how unattended runs appear.
 
+## T3 Code
+
+Use the usual setup for Claude Code, Codex or Antigravity CLI. GroveMemory looks for `~/.t3/userdata/statev2.sqlite` on this computer. If set, `T3CODE_HOME` replaces `~/.t3`. Run `grovememory setup --check` to see whether the database is missing, locked, damaged or in an unfamiliar format. A missing database is normal if you don't use T3 Code. [How messages are identified](logs.md#t3-code)
+
 ## Antigravity CLI
 
 Run setup in your terminal. Antigravity's sandbox can hide both the command and the history. Setup adds the local `grovememory` stdio server to [Antigravity's global MCP settings](https://antigravity.google/docs/mcp/) in `~/.gemini/config/mcp_config.json`. The app and IDE can see the same server and hooks. Only CLI transcripts get hook messages.

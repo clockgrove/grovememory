@@ -67,6 +67,8 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
+[T3 Code](docs/logs.md#t3-code) needs no extra setup. Search finds what you type under Claude Code, Codex or Antigravity CLI. With decisions on, your messages count just as they do in the agent's terminal. Agent and scheduled prompts stay out of decisions.
+
 [OpenCode](docs/install.md#opencode) has search only. You can find OpenCode sessions from any supported agent and search across agents from OpenCode.
 
 [Pi](docs/install.md#pi) has **search only**, even when you enable decisions for other agents. Ask Pi to find a past session. From any agent, use the `pi` harness filter to search Pi sessions.
