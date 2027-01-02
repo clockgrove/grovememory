@@ -18,13 +18,13 @@ import { draftOf } from "./whole-file.ts";
 import "./network.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
-import { readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { connectionMode, isConnected, isOff, switches } from "./connect.ts";
+import { connectionMode, connection, isOff, switches } from "./connect.ts";
 import { isSessionId } from "./ids.ts";
 import { kindOf, SetupError } from "./failure.ts";
 import type { Holding, List } from "./holding.ts";
@@ -186,6 +186,7 @@ const sizesOf = async (files: string[]): Promise<Places> =>
 type LookOptions = Pick<LogOptions, "withoutTerminal"> & {
   compare?: () => Promise<Usage | undefined>;
   instructions?: string;
+  automatic?: boolean;
   /** What holds, or undefined when there is no record to read. */
   openHolding?: () => Promise<Holding | undefined>;
   /** The ids of what was erased. The logs still have it. */
@@ -284,6 +285,7 @@ async function prepare(
     erased = async () => [],
     compare,
     instructions = "",
+    automatic,
     judge,
     did = [],
     failed = () => {},
@@ -308,7 +310,7 @@ async function prepare(
   let last = await lookOf(folder, session);
   const deferStart =
     copilot && (hook_event_name === "SessionStart" || hook_event_name === "PreCompact");
-  if (copilot && afterTools(hook_event_name) && !last) return undefined;
+  if (copilot && afterTools(hook_event_name) && !last && !automatic) return undefined;
   if (last?.startPending && !deferStart) source = "startup";
   if (!allows(session)) {
     skipped();
@@ -678,9 +680,18 @@ async function searchHelpDue(settings: string, input: HookInput, folders: string
   const folder = join(settings, "looks");
   const pending = join(folder, session_id + ".search-help");
   const start = event === "SessionStart" || (copilot && event === "PreCompact");
-  if (!start && !copilot && event !== "UserPromptSubmit") return false;
-  if (!start && !existsSync(pending)) return false;
-  if (!(await isConnected(settings, input, folders, "search"))) return false;
+  const origin = join(folder, session_id + ".search-origin");
+  const waiting = existsSync(origin);
+  const help = start || ((copilot || event === "UserPromptSubmit") && existsSync(pending));
+  if (!help && !waiting) return false;
+  const state = await connection(settings, input, folders, "search");
+  if (state === "pending-origin") {
+    if (!waiting) {
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      await writeFile(origin, "", { mode: 0o600 });
+    }
+  } else if (waiting) await rm(origin, { force: true });
+  if (!help || !state) return false;
   if (
     (start && copilot) ||
     (await isOff(settings)) ||
@@ -759,7 +770,8 @@ if (import.meta.main) {
       }
       process.exit();
     }
-    if (!(await isConnected(settings, input, positionals, mode))) process.exit();
+    const state = await connection(settings, input, positionals, mode);
+    if (!state) process.exit();
     /** Without what holds, a session still gets what is new. */
     const openHolding = async () => {
       if (!record) return undefined;
@@ -792,6 +804,7 @@ if (import.meta.main) {
       localRedactor,
       {
         instructions,
+        automatic: state === "automatic",
         compare: async () => (await import("./open-usage.ts")).openUsage("hook"),
         ...{
           withoutTerminal: values["without-terminal"] ?? false,

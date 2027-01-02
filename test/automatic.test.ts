@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { connected, isConnected, switches } from "../src/connect.ts";
@@ -136,4 +136,88 @@ test("entry 8 connect shows the default and both kinds of manual switch", async 
   assert.match(h.cli(["connect"]), /^New interactive sessions connect automatically/);
   await writeFile(h.config, "{}");
   assert.match(h.cli(["connect"]), /^New sessions do not connect automatically/);
+});
+
+test("entry 3 search discovers a late fork before the next session call", async (t) => {
+  for (const event of ["UserPromptSubmit", "PostToolBatch"]) {
+    const h = await installed(t, { searchOnly: true });
+    h.cli(["connect", "off", "kiln"]);
+    assert.match(h.hook(), /past_find/);
+    await writeFile(h.path, "");
+    assert.equal(h.hook(event), "");
+    await appendFile(h.path, row({ ...prompt("clay"), forkedFrom: { sessionId: "kiln" } }));
+    assert.equal(h.hook(event), "");
+    assert.match(h.cli(h.search, 1), /not connected/);
+  }
+});
+
+const pilotStart = row({
+  type: "session.start",
+  data: { sessionId: "pilot" },
+  timestamp: "2031-04-01T09:00:00Z",
+});
+const pilotInput = (human: boolean) =>
+  row({
+    type: "user.message",
+    id: human ? "first" : "second",
+    data: { delivery: "idle", content: "Shape a bowl.", ...(human && { clientTurnId: "abc" }) },
+  });
+
+test("entry 5 resumed sessions follow Claude and Copilot reader precedence", async (t) => {
+  const h = await installed(t, { autoConnect: true });
+  const sdk = row({ ...prompt("clay"), promptSource: "sdk" });
+  const human = row({ ...prompt("clay"), uuid: "two", origin: { kind: "human" } });
+  for (const [session_id, first, next, expected] of [
+    ["clay", sdk, human, true],
+    ["pilot", pilotStart + pilotInput(true), pilotInput(false), false],
+  ] as const) {
+    for (const cached of [false, true]) {
+      const home = cached ? h : await installed(t, { autoConnect: true });
+      const transcript_path = join(home.logs, session_id + ".jsonl");
+      const check = () => isConnected(home.settings, { session_id, transcript_path });
+      await writeFile(transcript_path, first);
+      if (cached) assert.equal(await check(), !expected);
+      await appendFile(transcript_path, next);
+      assert.equal(await check(), expected);
+      assert.equal(await isConnected(home.settings, { session_id }), expected);
+    }
+  }
+});
+
+test("entry 5 Claude commands without origin count only for interactive input", async (t) => {
+  const h = await installed(t, { autoConnect: true });
+  for (const [session_id, content] of [
+    ["shell", "<bash-input>echo clay</bash-input>"],
+    ["build", "<command-name>/build</command-name><command-args>the gate please</command-args>"],
+  ] as const) {
+    const transcript_path = join(h.logs, session_id + ".jsonl");
+    const command = { sessionId: session_id, type: "user", uuid: "one", message: { content } };
+    const fresh = await installed(t, { autoConnect: true });
+    await writeFile(fresh.path, row({ ...command, sessionId: "clay" }));
+    assert.match(fresh.hook("PostToolBatch"), /past_find/);
+    const check = () => isConnected(h.settings, { session_id, transcript_path });
+    await writeFile(transcript_path, row({ ...command, promptSource: "sdk" }));
+    assert.equal(await check(), false);
+    await appendFile(transcript_path, row({ ...command, uuid: "two" }));
+    assert.equal(await check(), true);
+  }
+});
+
+test("entry 5 Copilot delivers instructions on the first classified tool result", async (t) => {
+  const h = await installed(t, { autoConnect: true });
+  const root = join(h.root, "session-state");
+  await mkdir(join(root, "pilot"), { recursive: true });
+  const path = join(root, "pilot", "events.jsonl");
+  const run = (event: string) =>
+    execFileSync(process.execPath, ["src/grovememory.ts", "hook", h.logs, root], {
+      env: { ...h.env, GROVEMEMORY_COPILOT_EVENT: event },
+      input: JSON.stringify({ sessionId: "pilot", cwd: h.root }),
+      encoding: "utf8",
+    });
+  await writeFile(path, pilotStart);
+  assert.equal(run("sessionStart"), "");
+  assert.equal(run("userPromptSubmitted"), "");
+  await appendFile(path, pilotInput(true));
+  assert.match(run("postToolUse"), /past_find/);
+  assert.equal(run("postToolUse"), "");
 });

@@ -16,6 +16,7 @@ import { writeWhole } from "./whole-file.ts";
 import { access, mkdir, readdir, readFile, rm, utimes } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import type { RunEvidence } from "./logs.ts";
 import type { HookInput } from "./hook.ts";
 
 /** Whether the owner turned the memory off: a file `off` is in the settings' folder. */
@@ -126,7 +127,7 @@ export async function pruneOrigins(settings: string, logs: string[]) {
   }
 }
 
-/** The original session, when this one is a copy. */
+/** Parent id for a copy, undefined for no known parent, null when the log is not ready. */
 async function originOf(
   settings: string,
   session: string,
@@ -136,12 +137,14 @@ async function originOf(
   const kept = await textOf(join(folder, session));
   if (kept || !log) return kept;
   const path = await log();
-  if (!path) return;
-  const { copyIn } = await import("./logs.ts");
-  const copy = await copyIn(path).catch((error) => {
+  if (!path) return null;
+  const { copiedInto } = await import("./logs.ts");
+  const result = await copiedInto(path).catch((error) => {
     if (missing(error)) return undefined; // Claude Code has not written it yet
     throw error;
   });
+  if (!result?.own && !result?.copy) return null;
+  const copy = result.copy;
   const origin = copy?.session === session && copy.of;
   if (!origin || !isSessionId(origin)) return undefined;
   await put(folder, session, origin);
@@ -163,7 +166,11 @@ export async function connectionMode(settings: string) {
 /**
  * Whether the hook tells this session. Explicit switches take precedence over inherited ones.
  */
-export async function isConnected(
+export async function isConnected(...args: Parameters<typeof connection>): Promise<boolean> {
+  return !!(await connection(...args));
+}
+
+export async function connection(
   settings: string,
   {
     session_id,
@@ -172,7 +179,7 @@ export async function isConnected(
   }: Pick<HookInput, "session_id" | "transcript_path" | "copilot">,
   folders?: string[],
   mode?: Awaited<ReturnType<typeof connectionMode>>,
-): Promise<boolean> {
+): Promise<false | "manual" | "automatic" | "pending-origin"> {
   const log = async (session: string) => {
     if (copilot) {
       const { liveLogs } = await import("./logs.ts");
@@ -198,10 +205,11 @@ export async function isConnected(
     textOf(join(settings, "sessions", session_id)),
     mode ?? connectionMode(settings),
   ]);
-  if (own !== undefined) return own === "on";
+  if (own !== undefined) return own === "on" && "manual";
   const folder = join(settings, "automatic");
   // Classification follows origin discovery. Later hooks need only the saved links.
   const known = policy === "interactive" ? await textOf(join(folder, session_id)) : undefined;
+  const evidence: RunEvidence | undefined = known?.startsWith("{") ? JSON.parse(known) : undefined;
   const seen = new Set<string>();
   let path: string | undefined;
   const locate = async (id: string) => {
@@ -213,28 +221,36 @@ export async function isConnected(
     if (!isSessionId(session)) return false;
     if (session !== session_id) {
       const inherited = await textOf(join(settings, "sessions", session));
-      if (inherited !== undefined) return inherited === "on";
+      if (inherited !== undefined) return inherited === "on" && "manual";
     }
     const current = session;
-    session =
-      (await originOf(
-        settings,
-        session,
-        known !== undefined && current === session_id ? undefined : () => locate(current),
-      )) ?? "";
+    const parent = await originOf(
+      settings,
+      session,
+      evidence?.interactive !== undefined && current === session_id
+        ? undefined
+        : () => locate(current),
+    );
+    if (parent === null && policy === "search") return "pending-origin";
+    session = parent ?? "";
   }
-  if (policy !== "interactive") return policy === "search";
-  if (known !== undefined) return known === "interactive";
+  if (policy !== "interactive") return policy === "search" && "automatic";
+  const saved = evidence?.interactive === true && "automatic";
+  if (evidence?.offset === undefined && evidence?.interactive !== undefined) return saved;
+  if (!copilot && !transcript_path) return saved;
   const file = await locate(session_id);
   if (!file) return false;
   const { interactiveRun } = await import("./logs.ts");
-  const interactive = await interactiveRun(file, session_id).catch((error) => {
+  const result = await interactiveRun(file, session_id, evidence).catch((error) => {
     if (!missing(error)) throw error;
   });
-  if (interactive === undefined) return false;
-  await put(folder, session_id, interactive ? "interactive" : "unattended");
-  await utimes(folder, new Date(), new Date());
-  return interactive;
+  if (!result) return false;
+  const next = JSON.stringify(result);
+  if (next !== known) {
+    await put(folder, session_id, next);
+    if (result.interactive !== evidence?.interactive) await utimes(folder, new Date(), new Date());
+  }
+  return result.interactive === true && "automatic";
 }
 
 /** The connected sessions, with the one that each is a copy of. */

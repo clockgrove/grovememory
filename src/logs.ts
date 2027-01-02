@@ -1774,12 +1774,9 @@ export async function* find(
 
       // A command and a `!` have a form of their own and often no origin. A program's has the source.
       if (typeof content === "string" && (origin === "human" || row.promptSource !== "sdk")) {
-        const name =
-          /^\s*(?:<command-message>.*?<\/command-message>\s*)?<command-name>(.*?)<\/command-name>/s;
-        const command = name.exec(content)?.[1];
-        const shell = /^\s*<bash-input>(.*?)<\/bash-input>\s*$/s.exec(content)?.[1];
-        if (command !== undefined || shell !== undefined) {
-          const words = shell ?? /<command-args>(.*)<\/command-args>/s.exec(content)?.[1] ?? "";
+        const input = claudeCommand(content);
+        if (input) {
+          const { command, shell, words } = input;
           if (!words.trim()) {
             count("commands with no words");
             continue;
@@ -1830,10 +1827,31 @@ export function unattendedClaude(row: Row): boolean {
   );
 }
 
-/** Wait for the session's own input. A fork can begin with its parent's entire conversation. */
-export async function interactiveRun(path: string, session: string): Promise<boolean | undefined> {
-  let pilot: CopilotLog | undefined;
-  for await (const { line, end } of lines(path, 0, false, 16384)) {
+function claudeCommand(content: string) {
+  const name =
+    /^\s*(?:<command-message>.*?<\/command-message>\s*)?<command-name>(.*?)<\/command-name>/s;
+  const command = name.exec(content)?.[1];
+  const shell = /^\s*<bash-input>(.*?)<\/bash-input>\s*$/s.exec(content)?.[1];
+  if (command === undefined && shell === undefined) return;
+  const words = shell ?? /<command-args>(.*)<\/command-args>/s.exec(content)?.[1] ?? "";
+  return { command, shell, words };
+}
+
+/** Only provisional answers need a cursor. A human settles Claude, a script settles Copilot. */
+export type RunEvidence = { interactive?: boolean; offset?: number; pilotStart?: string };
+
+export async function interactiveRun(
+  path: string,
+  session: string,
+  previous?: RunEvidence,
+): Promise<RunEvidence> {
+  const size = (await stat(path)).size;
+  if (previous?.offset !== undefined && size < previous.offset) previous = undefined;
+  let { interactive, offset = 0, pilotStart } = previous ?? {};
+  if (previous && offset === size) return previous;
+  let pilot = pilotStart ? new CopilotLog({ sessionId: session }, pilotStart) : undefined;
+  for await (const { line, end, whole } of lines(path, offset, false, 16384)) {
+    if (whole) offset = end;
     let row: Row;
     try {
       row = JSON.parse(line);
@@ -1843,42 +1861,54 @@ export async function interactiveRun(path: string, session: string): Promise<boo
     if (!row) continue;
     if (row.type === "session_meta") {
       const meta = row.payload;
-      if (meta?.id !== session) return;
+      if (meta?.id !== session) return {};
       const reader = new CodexLog(meta, true);
-      if (reader.unattended || reader.helper) return false;
-      return reader.session === session ? true : undefined;
+      return { interactive: !reader.unattended && !reader.helper && reader.session === session };
     }
     if (row.type === "session.start") {
       pilot = new CopilotLog(row.data, row.timestamp);
-      if (pilot.session !== session) return;
+      if (pilot.session !== session || !Number.isFinite(pilot.started)) return {};
+      pilotStart = new Date(pilot.started).toISOString();
       continue;
     }
     if (pilot) {
       if (row.type !== "user.message" || !(Date.parse(row.timestamp) > pilot.started)) continue;
-      if (pilot.row(row, end)?.type === "user") return true;
+      if (pilot.row(row, end)?.type === "user") interactive = true;
       const data = row.data;
       if (
         unattendedPrompt(data) &&
         !row.agentId &&
+        !row.checkpoint &&
+        row.id &&
+        typeof data.content === "string" &&
+        data.content.trim() &&
         !data.agentAuthored &&
         !data.isAutopilotContinuation &&
         data.hasSubmittedTask !== false &&
         (data.source === undefined || data.source === "user")
       )
-        return false;
+        return { interactive: false };
       continue;
     }
     if (row.sessionId !== session || row.forkedFrom?.sessionId || row.isSidechain) continue;
-    if (unattendedClaude(row)) return false;
+    if (unattendedClaude(row)) {
+      interactive = false;
+      continue;
+    }
+    if (row.type !== "user" || row.isMeta || row.isCompactSummary) continue;
+    const content = row.message?.content;
     if (
-      row.type === "user" &&
-      (row.origin?.kind === "human" ||
-        row.promptSource === "typed" ||
-        row.isNonInteractiveSession === false ||
-        row.isNonInteractive === false)
+      row.origin?.kind === "human" ||
+      row.promptSource === "typed" ||
+      row.isNonInteractiveSession === false ||
+      row.isNonInteractive === false ||
+      (row.origin?.kind === undefined &&
+        typeof content === "string" &&
+        claudeCommand(content)?.words.trim())
     )
-      return true;
+      return { interactive: true };
   }
+  return { interactive, offset, pilotStart };
 }
 
 /** Of which session a session is a copy, and until when it is the same. */
