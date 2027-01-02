@@ -11,6 +11,7 @@
  *
  * It runs for every event of every session, so all that is big is loaded only once it is needed.
  */
+import { antigravityStart, antigravityInstructions } from "./antigravity.ts";
 import { afterTools, copilotEvents } from "./agents.ts";
 import { notMine } from "./not-mine.ts";
 import { bySaidAt } from "./order.ts";
@@ -45,6 +46,7 @@ export interface HookInput {
   session_id: string;
   hook_event_name: string;
   copilot?: boolean;
+  antigravity?: boolean;
   prompt?: string;
   /** Only in a subagent. */
   agent_id?: string;
@@ -741,6 +743,26 @@ if (import.meta.main) {
     did.push({ kind: "failure", where: "hook", why: kindOf(error), ...(session && { session }) });
   try {
     const raw = JSON.parse(await text(process.stdin));
+    if (process.env.GROVEMEMORY_ANTIGRAVITY_MANAGED === "1") {
+      const settings = process.env.GROVEMEMORY_CONFIG_DIR;
+      session = antigravityStart(raw);
+      if (
+        settings &&
+        session &&
+        // SessionStart is agy's only opportunity to explain search. The shell checks
+        // terminal evidence when it actually opens history.
+        (await connection(
+          settings,
+          { session_id: session, antigravity: true },
+          undefined,
+          (await connectionMode(settings)) === "manual" ? "manual" : "search",
+        )) &&
+        !(await isOff(settings)) &&
+        (await switches(settings)).allows(session)
+      )
+        console.log(JSON.stringify(antigravityInstructions(sessionHelp(settings, "antigravity"))));
+      process.exit();
+    }
     const event = process.env.GROVEMEMORY_COPILOT_EVENT;
     const input: HookInput = event ? copilotInput(raw, event) : raw;
     if (process.env.GROVEMEMORY_MANAGED === "1") {

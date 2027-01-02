@@ -288,7 +288,8 @@ async function install(
   ];
   if (!searchOnly) prerequisites.push(["gh", gh, gh ? "" : installHint("gh", works)]);
   if (gh) prerequisites.push(["gh sign-in", works("gh", "auth", "status"), "gh auth login"]);
-  const missingLogs = "Start Claude Code, Codex or GitHub Copilot CLI once to create session logs.";
+  const missingLogs =
+    "Start Antigravity CLI, Claude Code, Codex or GitHub Copilot CLI once to create session logs.";
   if (!check) {
     const blocked = prerequisites.filter(([, ready]) => !ready);
     for (const [name, , fix] of blocked) {

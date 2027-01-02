@@ -4,7 +4,9 @@ With **search only**, sessions connect automatically, even for unattended runs. 
 
 With **decisions on**, setup asks whether to connect new sessions automatically (default yes). It saves the answer as `autoConnect` in `feeder.json`. If false or absent, sessions need a manual connection. If true, the hook waits until the log shows an interactive session. When that is unknown at startup, it says nothing and checks again on later calls. Unattended runs (`claude -p`, `codex exec`, `copilot -p`) can still connect with `grovememory connect on`.
 
-With decisions on, `src/hook.ts` tells a connected session four things:
+**Antigravity CLI** has search only for now. Setup adds a `SessionStart` command to `~/.gemini/config/hooks.json`, shared with the Antigravity app and IDE. Uninstall removes just that command. With automatic connections on, the CLI gets search instructions through `injectSteps` with a `systemMessage` even before the first prompt. With decisions enabled, the shell still needs evidence of an interactive session in terminal history or a manual connection to search. With manual connections only, use `grovememory connect on` to connect and see the instructions. Subagents share the root conversation’s connection and pause settings through `rootConversationId` and `ANTIGRAVITY_ROOT_CONVERSATION_ID`, falling back to the current conversation ID when no root is supplied.
+
+With decisions on, `src/hook.ts` tells a connected Claude Code, Codex or Copilot session four things:
 
 - **On its first look, at startup and after compaction,** how to call the [memory tools](tools.md) from its shell.
 - **At its start and after a compaction, what holds** for the projects it works on and everywhere: a short list, the newest first.

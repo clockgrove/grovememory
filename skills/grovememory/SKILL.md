@@ -8,9 +8,9 @@ license: MIT
 
 With search only, sessions connect automatically and the four past session tools also work without a session id. With decisions on, automatic connection requires a yes in setup and a log showing an interactive session. Unattended runs need a manual connection. Try the tool directly. `grovememory connect` lists only manual switches alongside the default.
 
-Use the current conversation and repository first. If they answer the question, skip past sessions. For a past decision, check what holds. For what happened, look across Claude Code, Codex and GitHub Copilot CLI on this computer.
+Use the current conversation and repository first. If they answer the question, skip past sessions. For a past decision, check what holds. For what happened, look across Claude Code, Codex, GitHub Copilot CLI and Antigravity CLI on this computer. Antigravity CLI has search only for now.
 
-In any of the three shells run `grovememory session` with a tool, words and flags, such as `grovememory session past_find blue gate --project kiln`. Use `grovememory session past_find --help` for its arguments. For another page pass the complete printed JSON object in single quotes. If the hook printed another command prefix, use that prefix.
+In any connected shell run `grovememory session` with a tool, words and flags, such as `grovememory session past_find blue gate --project kiln`. Use `grovememory session past_find --help` for its arguments. For another page pass the complete printed JSON object in single quotes. If the hook printed another command prefix, use that prefix.
 
 | To | Tool |
 | --- | --- |
@@ -43,7 +43,7 @@ Arguments and examples: [reference.md](reference.md)
 - **A yes stays where it was given.** A permission belongs to the session that got it and to copies sharing that history. A one-time yes is spent. Only the person's explicit words, or their tap, can open a permission to every session, and it covers only what it says.
 - **ALWAYS ask first** about money, deleting, publishing, releasing, keys or access when the permission came from another session, even a shared one.
 - **A hold applies in every session** until the person ends it. When a line says `ASK FIRST`, or two results conflict, ask the person.
-- Memory never answers a permission prompt of Claude Code, Codex or GitHub Copilot CLI.
+- Memory never answers a permission prompt of any agent.
 
 ## Before you rely on a decision
 

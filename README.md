@@ -67,6 +67,8 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
+Antigravity CLI (`agy`) has **search only** for now. You can search its sessions from any supported agent and search the others from `agy`. GroveMemory leaves Antigravity conversations out of decisions.
+
 GroveMemory is free and open source, all of it. Setup asks whether you want search only, or search with decisions. Decisions are read by hosted models, which you pay for through your own key. You can add them later by running setup again.
 
 | | Search only | Search with decisions |
@@ -82,7 +84,7 @@ Both modes offer [better ordering for session search](docs/search.md#better-orde
 
 `grovememory uninstall` removes it again.
 
-Quit and reopen Claude Code, Codex or GitHub Copilot CLI after setup. In Codex, review and trust the GroveMemory hooks.
+Quit and reopen Claude Code, Codex, GitHub Copilot CLI or Antigravity CLI after setup. In Codex, review and trust the GroveMemory hooks.
 
 - **Search only** connects sessions automatically. Even in your own terminal, try `grovememory session past_find blue gate` with words you remember. Use `grovememory session past_read 42` with a result number for context.
 - **With decisions**, setup asks whether to connect new interactive sessions automatically (default yes). Connected sessions hear what you type in other sessions. Unattended runs stay disconnected unless you connect them yourself.

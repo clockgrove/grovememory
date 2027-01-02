@@ -19,10 +19,19 @@ export function memoryCall(name: string, input: Row, harness: string) {
   if (harness === "claude-code" && name !== "Bash") return false;
   if (memoryTools.has(name) || /^grove[-_]?memory[._-]/i.test(name)) return true;
   if (
-    !["Bash", "bash", "powershell", "shell", "exec_command", "shell_command", "exec"].includes(name)
+    ![
+      "run_command",
+      "Bash",
+      "bash",
+      "powershell",
+      "shell",
+      "exec_command",
+      "shell_command",
+      "exec",
+    ].includes(name)
   )
     return false;
-  const value = input?.command ?? input?.cmd ?? input;
+  const value = input?.CommandLine ?? input?.command ?? input?.cmd ?? input;
   const command = Array.isArray(value) ? value.join(" ") : value;
   if (typeof command !== "string") return false;
   // Both forms printed by sessionHelp, including quoted paths and settings prefixes.

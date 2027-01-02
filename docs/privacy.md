@@ -2,7 +2,7 @@
 
 With [search only](install.md#install), the service makes no network requests. It keeps [local session history](#local-session-history). If you enable decisions later, setup shows the cost of reading the original logs still on disk.
 
-**What GroveMemory reads.** The session logs of Claude Code, Codex and Copilot CLI, for all projects on this computer, whether or not a session is connected: what you type, and the reply that it answers. It never changes those logs. [Which messages count](logs.md)
+**What GroveMemory reads for decisions.** The session logs of Claude Code, Codex and Copilot CLI, for all projects on this computer, whether or not a session is connected: what you type, and the reply that it answers. It never changes those logs. [Which messages count](logs.md)
 
 **What stays here.** The memory, its search index and the search itself. Before anything is sent, GroveMemory takes out known secrets, random strings and the words on [your own list](redaction.md).
 
@@ -18,7 +18,9 @@ Use `grovememory connect off` in a session to stop delivery and session commands
 
 For frequent searches through long histories, [better ordering](search.md#better-ordering-for-past_find) uses the graphics card. Setup downloads the model (300 MB on Linux, 600 MB on Apple silicon), NVIDIA files on Linux (713 MB) and GroveIndex if needed (allow 350 MB). These downloads contain no session data. At search time the question and visible passages go over a private Unix socket to the history service on this computer. It accepts at most 1 MiB per request, returns only scores and saves a duration. It has no network listener. Turn it off with `grovememory rerank off` or add `--remove` to delete its files.
 
-The background service keeps your past sessions searchable. It copies what you typed, what agents said, the commands they ran and parts of the results from the logs of Claude Code, Codex and Copilot CLI into one database, `record.sessions/history.sqlite` beside the record.
+The background service keeps your past sessions searchable. It copies what you typed, what agents said, the commands they ran and parts of the results from the logs of Claude Code, Codex, Copilot CLI and Antigravity CLI into one database, `record.sessions/history.sqlite` beside the record.
+
+Antigravity CLI has search only for now. GroveMemory reads [full transcripts, terminal history and session metadata](logs.md#antigravity-cli) locally. It leaves these conversations out of the decision record even when you enable decisions for other agents.
 
 - **It stays on this computer.** None of it goes to a hosted model, the record, usage reporting or the web app. When an agent [searches it](tools.md#past-sessions), its harness can send what it found to its own model, like everything else in that session.
 - **Known secrets are removed first**, by the same local checks as for decisions: known formats, random strings and the words in `remove.txt`. Names of people can remain. After you add a word, `grovememory redact-again` applies it to what is already there.

@@ -1,11 +1,13 @@
 ---
 name: grovememory-setup
-description: Installs, updates or removes GroveMemory, and connects or disconnects a Claude Code, Codex or GitHub Copilot CLI session from the shared memory. Use for first-time setup, when a session should start or stop hearing decisions from other sessions, and for upgrades or removal. When something is broken, use grovememory-doctor. Not for project notes files or database setup.
+description: Installs, updates or removes GroveMemory, and connects or disconnects a Claude Code, Codex, GitHub Copilot CLI or Antigravity CLI session from the shared memory. Use for first-time setup, when a session should start or stop hearing decisions from other sessions, and for upgrades or removal. When something is broken, use grovememory-doctor. Not for project notes files or database setup.
 license: MIT
 compatibility: Node.js 26 or later, on macOS or Linux
 ---
 
 # Set up GroveMemory
+
+Antigravity CLI (`agy`) has search only for now. Setup installs its start hook.
 
 | To | Run |
 | --- | --- |

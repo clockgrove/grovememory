@@ -9,6 +9,7 @@
  * The hook asks this for every session there is, so nothing big is loaded here before it is needed.
  */
 import { feederSettings, searchOnlyMode, isSearchOnly } from "./search-only.ts";
+import { antigravity, antigravityEvidence, antigravityTranscript } from "./antigravity.ts";
 import { shellAgent, shellSession as here } from "./agents.ts";
 import { isSessionId } from "./ids.ts";
 import { writeFailure } from "./sandbox.ts";
@@ -89,12 +90,16 @@ async function names(settings: string, folder: string) {
 }
 
 /** Only a full scan can tell a missing log from one that simply hasn't grown. */
-export async function pruneOrigins(settings: string, logs: string[]) {
+export async function pruneOrigins(
+  settings: string,
+  logs: string[],
+  conversations?: ReadonlySet<string>,
+) {
   const origins = await names(settings, "origins");
   const automatic = await names(settings, "automatic");
   if (!origins.length && !automatic.length) return;
   const { sessionOfLog } = await import("./logs.ts");
-  const live = new Set<string>();
+  const live = new Set(conversations);
   for (const path of logs) {
     const id = await sessionOfLog(path);
     if (id) live.add(id);
@@ -176,11 +181,13 @@ export async function connection(
     session_id,
     transcript_path,
     copilot,
-  }: Pick<HookInput, "session_id" | "transcript_path" | "copilot">,
+    antigravity: agy,
+  }: Pick<HookInput, "session_id" | "transcript_path" | "copilot" | "antigravity">,
   folders?: string[],
   mode?: Awaited<ReturnType<typeof connectionMode>>,
 ): Promise<false | "manual" | "automatic" | "pending-origin"> {
   const log = async (session: string) => {
+    if (agy) return antigravityTranscript(session);
     if (copilot) {
       const { liveLogs } = await import("./logs.ts");
       const roots = liveLogs(folders ?? []).roots;
@@ -227,7 +234,7 @@ export async function connection(
     const parent = await originOf(
       settings,
       session,
-      evidence?.interactive !== undefined && current === session_id
+      !agy && evidence?.interactive !== undefined && current === session_id
         ? undefined
         : () => locate(current),
     );
@@ -237,13 +244,15 @@ export async function connection(
   if (policy !== "interactive") return policy === "search" && "automatic";
   const saved = evidence?.interactive === true && "automatic";
   if (evidence?.offset === undefined && evidence?.interactive !== undefined) return saved;
-  if (!copilot && !transcript_path) return saved;
+  if (!agy && !copilot && !transcript_path) return saved;
   const file = await locate(session_id);
   if (!file) return false;
   const { interactiveRun } = await import("./logs.ts");
-  const result = await interactiveRun(file, session_id, evidence).catch((error) => {
-    if (!missing(error)) throw error;
-  });
+  const result = agy
+    ? await antigravityEvidence(session_id)
+    : await interactiveRun(file, session_id, evidence).catch((error) => {
+        if (!missing(error)) throw error;
+      });
   if (!result) return false;
   const next = JSON.stringify(result);
   if (next !== known) {
@@ -303,7 +312,10 @@ export async function runConnect(args: string[]) {
     if (what === "on" && here && sessions.includes(here)) {
       if (!(await isOff(settings)) && (await switches(settings)).allows(here))
         console.log(
-          (await import("./session-help.ts")).sessionHelp(settings, await isSearchOnly(settings)),
+          (await import("./session-help.ts")).sessionHelp(
+            settings,
+            shellAgent === antigravity ? "antigravity" : await isSearchOnly(settings),
+          ),
         );
       if (shellAgent?.binary !== "claude")
         console.log(

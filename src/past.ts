@@ -84,7 +84,7 @@ async function historyContext(
       LEFT JOIN flags f ON f.key=s.key AND f.harness=s.harness
       LEFT JOIN audience a ON a.key=s.key
       CROSS JOIN items i ON i.s=s.n
-      WHERE i.kind='typed' AND i.helper='' AND NOT i.automated
+      WHERE s.harness!='antigravity' AND i.kind='typed' AND i.helper='' AND NOT i.automated
       -- One prompt of a script marks a whole Copilot session, also what is typed there.
       AND NOT (s.harness='claude-code' AND coalesce(f.marked,0) AND NOT coalesce(f.human,0))
       AND i.at >= max((SELECT since FROM scope),coalesce(a.through,''))

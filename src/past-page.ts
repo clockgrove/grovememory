@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type IncomingMessage } from "node:http";
+import { harnesses } from "./past-tools.ts";
 import { timeZoneOf } from "./days.ts";
 import { readPageFile } from "./page-files.ts";
 import { ownerHistory, type OwnerEntry, type OwnerHistory } from "./past-owner.ts";
@@ -42,7 +43,7 @@ function search(form: URLSearchParams, zone: string) {
     <div class="filters">
     <label>Project<input name="project" value="${value("project")}" placeholder="Any project"></label>
     <label>Harness<select name="harness"><option value="">Any harness</option>
-    ${["claude-code", "codex", "copilot"].map((name) => `<option${value("harness") === name ? " selected" : ""}>${name}</option>`).join("")}</select></label>
+    ${harnesses.map((name) => `<option${value("harness") === name ? " selected" : ""}>${name}</option>`).join("")}</select></label>
     <label>From<input type="datetime-local" name="from" value="${value("from")}"></label>
     <label>Before<input type="datetime-local" name="to" value="${value("to")}"></label>
     </div><small>Times in ${escape(zone)} · Entries open in a new tab</small></form>`;

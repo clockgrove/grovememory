@@ -1,3 +1,4 @@
+import { antigravityHooks } from "./antigravity.ts";
 import { writeWhole } from "./whole-file.ts";
 import { lstat, mkdir, readFile, realpath, rmdir, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -95,26 +96,33 @@ export async function hook(
   const config = JSON.parse(original ?? "{}");
   if (!config || typeof config !== "object" || Array.isArray(config))
     throw new Error("Expected an object in " + path);
-  const hooks = (config.hooks ??= {});
-  if (typeof hooks !== "object" || Array.isArray(hooks))
-    throw new Error("Invalid hooks in " + path);
   const vars = Object.entries(environment)
     .map(([k, v]) => k + "=" + quote(v))
     .join(" ");
   const run = [vars, quote(process.execPath), quote(cli), "hook", ...roots.map(quote)].join(" ");
   let changed;
-  if (binary === "copilot") {
-    if (config.version !== undefined && config.version !== 1 && mode !== "remove")
-      throw new Error("Unsupported hook version in " + path);
-    changed = copilotHooks(hooks, mode, marker, run);
-    if (mode !== "remove" && config.version === undefined) {
-      config.version = 1;
-      changed = true;
-    }
-  } else
-    changed = groupedHooks(hooks, mode, marker, marker + run, afterTools, additionalContextLimit);
+  if (binary === "agy") changed = antigravityHooks(config, mode, run);
+  else {
+    const hooks = (config.hooks ??= {});
+    if (typeof hooks !== "object" || Array.isArray(hooks))
+      throw new Error("Invalid hooks in " + path);
+    if (binary === "copilot") {
+      if (config.version !== undefined && config.version !== 1 && mode !== "remove")
+        throw new Error("Unsupported hook version in " + path);
+      changed = copilotHooks(hooks, mode, marker, run);
+      if (mode !== "remove" && config.version === undefined) {
+        config.version = 1;
+        changed = true;
+      }
+    } else if (afterTools)
+      changed = groupedHooks(hooks, mode, marker, marker + run, afterTools, additionalContextLimit);
+    else throw new Error("Missing hook event");
+  }
   const { hooks: left, version: _, ...other } = config;
-  const empty = !Object.keys(left).length && !Object.keys(other).length;
+  const empty =
+    binary === "agy"
+      ? !Object.keys(config).length
+      : !Object.keys(left).length && !Object.keys(other).length;
   // Codex and Copilot have a file for hooks alone. Claude Code's settings stay, and so does a link.
   if (changed && mode === "remove" && empty && binary !== "claude" && path === file) {
     await unlink(path);

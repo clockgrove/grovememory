@@ -35,6 +35,7 @@ import { availableParallelism } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
+import { AntigravityIndex, conversation, type Details } from "./antigravity-entries.ts";
 import { scriptFailed } from "./history.ts";
 import {
   SETTINGS,
@@ -535,7 +536,7 @@ class Writer {
   }
 
   /** What of an entry or a result has to be redacted and sent: 1 the entry's text, 2 the result's. */
-  wants(ask: Ask, log: { key: string }): number {
+  wants(ask: Ask, log: Candidate): number {
     if (this.#gone(ask.id)) return 0;
     let item = this.#item(ask.id);
     if (ask.k === "r") {
@@ -552,8 +553,9 @@ class Writer {
     if (item?.kind === "message" && ask.kind === "typed") item = undefined;
     if (!item) return ask.result ? 3 : 1;
     if (item.kind === "typed" && ask.kind !== "typed") return 0;
+    const refresh = log.refresh && log.key === this.keyOf.get(item.log);
     return (
-      (this.#lower(log, item.log) ? 1 : 0) |
+      (refresh || this.#lower(log, item.log) ? 1 : 0) |
       (ask.result && item.kind === "run" && (item.open || this.#lower(log, item.rlog)) ? 2 : 0)
     );
   }
@@ -607,7 +609,15 @@ class Writer {
     };
   }
   #result(id: string, item: Item, result: NonNullable<EntryOp["result"]>, log: LogRef) {
-    if (item.kind !== "run" || !(item.open || this.#lower(log, item.rlog))) return;
+    if (
+      item.kind !== "run" ||
+      !(
+        item.open ||
+        this.#lower(log, item.rlog) ||
+        (log.n === item.rlog && item.completion === "dialog" && result.answered)
+      )
+    )
+      return;
     const done = this.#finished(item.completion, item.at, result);
     if (!done) {
       this.#drop(id);
@@ -730,7 +740,10 @@ class Writer {
       );
       return;
     }
-    if (this.#lower(log, item.log)) {
+    if (
+      this.#lower(log, item.log) ||
+      (log.n === item.log && text && op.harness === "antigravity")
+    ) {
       if (!text) throw new Changed();
       const s = this.#session(op.harness, op.s, text.session);
       q.move!.run(
@@ -774,6 +787,8 @@ const checkpointReader = (kind: Job["kind"]) =>
   kind === "codex" || kind === "copilot" ? kind : null;
 
 interface Candidate {
+  refresh?: boolean;
+  details?: Details;
   path: string;
   key: string;
   stamp: string;
@@ -822,6 +837,7 @@ function settingsStampSync(settings: string) {
 export class HistoryFill {
   readonly #scan: Scan;
   #writer: Writer | undefined;
+  readonly #antigravity = new AntigravityIndex();
   #pool: Slot[] = [];
   #version = 0;
   #rules: Rules | undefined;
@@ -861,6 +877,7 @@ export class HistoryFill {
     const readers = new Map<string, "codex" | "copilot">();
     const files = named ?? (await scanLogs({ roots }, undefined, true, true, readers)).files;
     const found: Candidate[] = [];
+    const brains = new Map<string, Promise<Map<string, Details>>>();
     const links: [string, string][] = [];
     async function each<T>(all: T[], work: (one: T) => Promise<void>) {
       let next = 0;
@@ -885,6 +902,26 @@ export class HistoryFill {
       const info = await stat(path, { bigint: true });
       if (!info.isFile()) return;
       const one = { path, key: hash(path), ...stamped(info) };
+      const agy = conversation(path);
+      if (agy) {
+        const { brain, session } = agy;
+        let index = brains.get(brain);
+        if (!index) brains.set(brain, (index = this.#antigravity.load(brain)));
+        const details = (await index).get(session) ?? { prompts: [] };
+        if (details.parent) links.push(["s" + hash(session), "s" + hash(details.parent)]);
+        // Re-request redacted entries from the same log only when its workspace
+        // or helper status changes, not on every appended step.
+        const metadata = "/" + hash(JSON.stringify([details.workspace, details.parent]));
+        const previous = writer?.logs.get(one.key)?.stamp;
+        found.push({
+          ...one,
+          kind: "antigravity",
+          details,
+          refresh: !!previous && !previous.endsWith(metadata),
+          stamp: one.stamp + "/" + hash(JSON.stringify(details)) + metadata,
+        });
+        return;
+      }
       if (named && basename(path) === "workspace.yaml") {
         found.push({ ...one, kind: "copilot-title", events: join(dirname(path), "events.jsonl") });
         return;
@@ -1167,6 +1204,7 @@ export class HistoryFill {
           path: candidate.path,
           kind: candidate.kind,
           modified: candidate.modified,
+          ...(candidate.details && { details: candidate.details }),
           ...(candidate.events && { events: candidate.events }),
         };
         // A Claude log that only grew is read on from where it was read to.
