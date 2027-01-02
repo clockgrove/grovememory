@@ -48,7 +48,10 @@ export async function runSession(args: string[], home?: string) {
     const history = isPast(name ?? "");
     if (piRoam && !history) {
       console.error("Pi Roam has search only. Use past_find, past_grep, past_read or past_typed.");
-    } else if (openCode && name && !history) {
+      process.exitCode = 1;
+      return;
+    }
+    if (openCode && name && !history) {
       console.error("OpenCode has search only.");
       process.exitCode = 1;
       return;

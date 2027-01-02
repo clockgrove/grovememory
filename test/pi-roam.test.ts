@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
+import { connect } from "../src/connect.ts";
 import { HistoryFill, historyFile } from "../src/history-store.ts";
 import { past } from "../src/past.ts";
 import { pastInputs, type PastName } from "../src/past-tools.ts";
@@ -297,7 +298,12 @@ test("Pi Roam alone fills service history and searches it with decisions on", as
     h.cli(command[1]!.replace("words", "cobalt").split(" ")),
     /pi-roam "Blue glaze".*typed\n> cobalt bowl/,
   );
-  assert.match(h.cli(["session", "what_holds"], 1), /Pi Roam has search only/);
+  const refusal = "Pi Roam has search only. Use past_find, past_grep, past_read or past_typed.\n";
+  assert.equal(h.cli(["session", "what_holds"], 1), refusal);
+  await connect(h.settings, "kiln", true);
+  Object.assign(h.env, { CLAUDE_CODE_SESSION_ID: "kiln" });
+  assert.equal(h.cli(["session", "what_holds"], 1), refusal);
+  Reflect.deleteProperty(h.env, "CLAUDE_CODE_SESSION_ID");
   await writeFile(join(h.settings, "off"), "");
   assert.match(h.cli(["session", "past_find", "cobalt"], 1), /switched GroveMemory off/);
 });
