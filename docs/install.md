@@ -40,7 +40,7 @@ In Antigravity CLI, ask it to use the MCP tool `past_find` with the query `blue 
 
 ## OpenCode
 
-OpenCode has search only, even when decisions are on for other agents. Setup looks for the data or configuration folder or the `opencode` command. It adds a local Markdown file to `instructions` in `~/.config/opencode/opencode.jsonc` if present, otherwise `opencode.json`. It respects `XDG_CONFIG_HOME`. Opening a session reads the file locally, with no plugin, package installation or network call.
+OpenCode has search only, even when decisions are on for other agents. Setup looks for the data or configuration folder or the `opencode` command. It adds a local Markdown file to `instructions` in `~/.config/opencode/`. Setup extends the list in `opencode.jsonc` or, if absent there, in `opencode.json`. If neither defines a list, setup uses an existing `opencode.jsonc` or defaults to `opencode.json`. It respects `XDG_CONFIG_HOME`. Opening a session reads the file locally, with no plugin, package installation or network call.
 
 Start a new session and try `grovememory session past_find blue gate --harness opencode`. Run `grovememory setup --check` to check the instructions and the [database](logs.md#opencode). Uninstall removes the managed reference and the unchanged guide. It preserves other settings, instructions and comments.
 

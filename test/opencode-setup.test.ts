@@ -64,3 +64,46 @@ test("OpenCode keeps JSONC comments, other instructions and later edits", async 
   h.cli(["uninstall"]);
   assert.equal(await readFile(file, "utf8"), original.replace("night", "day"));
 });
+
+test("OpenCode stays out of the first decisions preview", async (t) => {
+  const h = await installation(t);
+  const project = join(h.logs, "garden");
+  await mkdir(project, { recursive: true });
+  await writeFile(
+    join(project, "gate.jsonl"),
+    JSON.stringify({
+      type: "user",
+      uuid: "seed",
+      sessionId: "gate",
+      isSidechain: false,
+      timestamp: "2021-02-03T09:00:00.000Z",
+      origin: { kind: "human" },
+      message: { role: "user", content: "Check the nest." },
+    }) + "\n",
+  );
+  const out = h.setup("made-up\neverything\n3\n");
+  assert.match(out, /Everything - 1 new messages/);
+  assert.match(out, /OpenCode instructions OK/);
+  assert.match(await readFile(h.unit, "utf8"), /\.local\/share\/opencode/);
+});
+
+test("OpenCode extends JSON instructions when JSONC only sets the theme", async (t) => {
+  const h = await installation(t);
+  await mkdir(h.folder, { recursive: true });
+  const json = join(h.folder, "opencode.json");
+  const jsonc = json + "c";
+  const theme = '{/* keep */"theme":"night"}';
+  const original = '{"instructions":["local.md"]}';
+  await writeFile(json, original);
+  await writeFile(jsonc, theme);
+  h.cli(install);
+  assert.deepEqual(JSON.parse(await readFile(json, "utf8")).instructions, [
+    join(h.settings, "opencode.md"),
+    "local.md",
+  ]);
+  assert.equal(await readFile(jsonc, "utf8"), theme);
+  assert.match(h.cli(["setup", "--check"]), /OpenCode instructions OK/);
+  h.cli(["uninstall"]);
+  assert.equal(await readFile(json, "utf8"), original);
+  assert.equal(await readFile(jsonc, "utf8"), theme);
+});

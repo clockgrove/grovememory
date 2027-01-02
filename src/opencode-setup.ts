@@ -36,19 +36,7 @@ function remove(text: string, item: Node) {
   return text;
 }
 
-export async function openCodeInstructions(mode: "install" | "check" | "remove") {
-  const instructions = join(settings, "opencode.md");
-  const receipt = join(settings, "opencode-install.json");
-  const markdown =
-    sessionHelp(settings, true).replace(decisionsOff, "OpenCode has search only.") + "\n";
-  const current = await read(instructions);
-  const saved = await read(receipt);
-  if (mode === "remove" && !saved) return;
-  const owned = saved ? JSON.parse(saved) : undefined;
-  const jsonc = join(folder, "opencode.jsonc");
-  const json = join(folder, "opencode.json");
-  const file =
-    owned?.file === json ? json : owned?.file === jsonc || (await exists(jsonc)) ? jsonc : json;
+async function configuration(file: string) {
   const path = (await exists(file))?.isSymbolicLink() ? await realpath(file) : file;
   const original = await read(path);
   const text = original ?? "{}\n";
@@ -63,6 +51,36 @@ export async function openCodeInstructions(mode: "install" | "check" | "remove")
     (list && (list.type !== "array" || list.children?.some((child) => child.type !== "string")))
   )
     throw new Error("Invalid OpenCode settings in " + file);
+  return { file, path, original, text, root, properties, list };
+}
+
+export async function openCodeInstructions(mode: "install" | "check" | "remove") {
+  const instructions = join(settings, "opencode.md");
+  const receipt = join(settings, "opencode-install.json");
+  const markdown =
+    sessionHelp(settings, true).replace(decisionsOff, "OpenCode has search only.") + "\n";
+  const current = await read(instructions);
+  const saved = await read(receipt);
+  if (mode === "remove" && !saved) return;
+  const owned = saved ? JSON.parse(saved) : undefined;
+  const jsonc = join(folder, "opencode.jsonc");
+  const json = join(folder, "opencode.json");
+  const preferred = await configuration(
+    mode === "remove"
+      ? owned.file === jsonc
+        ? jsonc
+        : json
+      : (await exists(jsonc))
+        ? jsonc
+        : json,
+  );
+  const lower =
+    mode !== "remove" && preferred.file === jsonc && !preferred.list
+      ? await configuration(json)
+      : undefined;
+  const { file, path, original, text, root, properties, list } = lower?.list ? lower : preferred;
+  if (mode === "install" && owned && owned.file !== file)
+    throw new Error("OpenCode settings changed. Review " + file);
   const entry = list?.children?.find((child) => child.value === instructions);
   const ready = !!entry && current === markdown;
   if (mode === "check" || (mode === "install" && ready)) return ready;

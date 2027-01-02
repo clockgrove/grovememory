@@ -283,10 +283,10 @@ async function install(
         agent.shortName + " logs and " + agent.shortName + " hook skipped (not detected).",
       );
   }
-  const roots = installed.map((agent) => agent.root);
+  const decisionRoots = installed.map((agent) => agent.root);
   const root = openCodeRoot();
   const openCode = (await hasOpenCode(root)) || works("opencode", "--version");
-  if (openCode) roots.push(root);
+  const roots = openCode ? [...decisionRoots, root] : decisionRoots;
   const detected = roots.length > 0;
   const prerequisites: [string, boolean, string][] = [
     ["Node 26+", Number(process.versions.node.split(".")[0]) >= 26, "npm install --global node@26"],
@@ -361,7 +361,7 @@ async function install(
       keyStatus = await key(input.ask);
       if (keyStatus === "ok" && (!since || !limit)) {
         if (!since) {
-          since = await history(input.ask, roots);
+          since = await history(input.ask, decisionRoots);
           if (!wasSearchOnly)
             await save(config, JSON.stringify({ since, limit, autoConnect }) + "\n");
         }
