@@ -149,7 +149,7 @@ test("Pi Roam searches a live WAL through all four tools and follows new results
   assert.deepEqual(await files(), before);
   assert.match(
     await call("past_find", { query: "porcelain", session: "glaze", project: "kiln" }),
-    /pi-roam "Blue glaze".*said\n> porcelain ready/,
+    /pi-roam "Blue glaze" · project "kiln".*said\n> porcelain ready/,
   );
   assert.match(await call("past_typed"), /pi-roam "Blue glaze".*typed\n> cobalt bowl/);
   add({
@@ -190,7 +190,7 @@ test("Pi Roam owner and project are local to each Pi, with named messages, helpe
   await fill.pass();
   const typed = await call("past_typed");
   assert.match(typed, /first choice/);
-  assert.match(typed, /second choice/);
+  assert.match(typed, /pi-roam "Blue glaze" · person · typed\n> second choice/);
   assert.doesNotMatch(typed, /posted|elsewhere|sender|digest|expansion/);
   using db = new DatabaseSync(file, { readOnly: true });
   const rows = db.prepare("SELECT kind,body,project,helper FROM entries ORDER BY body").all();

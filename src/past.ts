@@ -308,7 +308,11 @@ export function entryHeader(row: Row, local: (at: string) => string, title = "")
         ? "person"
         : "agent";
   const source = title ? JSON.stringify(ends(title, 120)) : String(row.session).slice(0, 12);
-  return `#${row.rowid} ${local(String(row.at))} ${row.harness} ${source} · ${who} · ${row.kind}`.replace(
+  const project =
+    row.harness === "pi-roam" && row.project
+      ? " · project " + JSON.stringify(ends(String(row.project), 120))
+      : "";
+  return `#${row.rowid} ${local(String(row.at))} ${row.harness} ${source}${project} · ${who} · ${row.kind}`.replace(
     /[\r\n\v\f\u0085\u2028\u2029]/g,
     " ",
   );
