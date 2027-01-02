@@ -34,7 +34,7 @@ Then it downloads the search models (about 260 MB), adds its hooks to each agent
 
 Quit and reopen every agent that was open during setup. It picks up the hooks when it starts, and until then its sessions hear nothing.
 
-Once connected, try `grovememory session past_find '{"query":"blue gate"}'` in the session with words from an earlier message. Results appear as the service reads the logs.
+Once connected, try `grovememory session past_find blue gate` in the session with words from an earlier message. Results appear as the service reads the logs.
 
 `grovememory setup --check` checks the mode you installed. If Codex runs it, let it run outside the sandbox. Run `grovememory setup` again to repair it, or after you add an agent.
 
