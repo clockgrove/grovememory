@@ -1,5 +1,7 @@
 # Trace one symptom
 
+OpenCode has search only. Run `grovememory setup --check` to check its database and local instructions. OpenCode supplies no session id and needs no connection hook.
+
 If `grovememory setup --check` prints `Search only.`, decisions are off: nothing is captured, judged, told or charged, and there are no events. Only [Past session not found](#past-session-not-found) applies. For the other symptoms say so, and offer `grovememory setup` with decisions.
 
 ## Where to look

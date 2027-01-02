@@ -1,3 +1,4 @@
+import { openCodeInstructions } from "./opencode-setup.ts";
 import { piExtension } from "./pi-setup.ts";
 import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
 import { statSync } from "node:fs";
@@ -145,6 +146,7 @@ if (import.meta.main) {
   await attempt("remove the GroveMemory Codex rule", async () => {
     rule = await removeRule();
   });
+  await attempt("remove the OpenCode instructions", () => openCodeInstructions("remove"));
   await attempt("remove the Pi search extension", () => piExtension("remove", settings));
   await attempt("remove the Antigravity rules", () => antigravityRules("remove"));
   await attempt("remove the Antigravity MCP server", () => antigravityServer("remove"));

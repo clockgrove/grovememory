@@ -187,6 +187,9 @@ importers:
       jose:
         specifier: 6.3.1
         version: 6.3.1
+      jsonc-parser:
+        specifier: 3.3.1
+        version: 3.3.1
       marked:
         specifier: 18.4.4
         version: 18.4.4
@@ -2104,6 +2107,9 @@ packages:
 
   json-with-bigint@3.5.14:
     resolution: {integrity: sha512-YHTBLquz1HDrXAtwArbu3f7WYHrjFfvOzGUppIyOEBIK1hwku+GrCIqHMY42KYZhaJefCPvmSSRLG13/544V/w==}
+
+  jsonc-parser@3.3.1:
+    resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
 
   kleur@4.1.5:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
@@ -4482,6 +4488,8 @@ snapshots:
   json-schema@0.4.0: {}
 
   json-with-bigint@3.5.14: {}
+
+  jsonc-parser@3.3.1: {}
 
   kleur@4.1.5: {}
 

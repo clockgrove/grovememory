@@ -1,3 +1,5 @@
+import { hasOpenCode, openCodeInstructions } from "./opencode-setup.ts";
+import { openCodeRoot, openCodeProblem } from "./opencode.ts";
 import { checkPiLogs, detectPi, piExtension } from "./pi-setup.ts";
 import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
 import { bytes } from "./folder-size.ts";
@@ -282,9 +284,12 @@ async function install(
         agent.shortName + " logs and " + agent.shortName + " hook skipped (not detected).",
       );
   }
-  const roots = installed.map((agent) => agent.root);
+  const decisionRoots = installed.map((agent) => agent.root);
+  const root = openCodeRoot();
+  const openCode = (await hasOpenCode(root)) || works("opencode", "--version");
+  const roots = openCode ? [...decisionRoots, root] : decisionRoots;
   const pi = await detectPi(works);
-  const detected = installed.length > 0 || (pi && searchOnly);
+  const detected = roots.length > 0 || (pi && searchOnly);
   const prerequisites: [string, boolean, string][] = [
     ["Node 26+", Number(process.versions.node.split(".")[0]) >= 26, "npm install --global node@26"],
     ["git", git, git ? "" : installHint("git", works)],
@@ -292,8 +297,8 @@ async function install(
   if (!searchOnly) prerequisites.push(["gh", gh, gh ? "" : installHint("gh", works)]);
   if (gh) prerequisites.push(["gh sign-in", works("gh", "auth", "status"), "gh auth login"]);
   const missingLogs = searchOnly
-    ? "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI or Pi once to create session logs."
-    : "Start Antigravity CLI, Claude Code, Codex or GitHub Copilot CLI once to create session logs." +
+    ? "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI, OpenCode or Pi once to create session logs."
+    : "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI or OpenCode once to create session logs." +
       (pi ? " Pi supports search only. Run grovememory setup --search-only." : "");
   if (!check) {
     const blocked = prerequisites.filter(([, ready]) => !ready);
@@ -360,7 +365,7 @@ async function install(
       keyStatus = await key(input.ask);
       if (keyStatus === "ok" && (!since || !limit)) {
         if (!since) {
-          since = await history(input.ask, roots);
+          since = await history(input.ask, decisionRoots);
           if (!wasSearchOnly)
             await save(config, JSON.stringify({ since, limit, autoConnect }) + "\n");
         }
@@ -516,6 +521,25 @@ async function install(
         if (!codexTrusts)
           console.log("Review and trust the GroveMemory hooks in Codex when prompted.");
       }
+    }
+  }
+  if (openCode) {
+    const issue = openCodeProblem(root);
+    if (issue) {
+      console.log(issue);
+      if (check) ok = false;
+    } else report("OpenCode logs", true);
+    try {
+      if (installLocal && !(await openCodeInstructions("install"))) changed = true;
+      report(
+        "OpenCode instructions",
+        !!(await openCodeInstructions("check")),
+        repair,
+        "are missing or invalid",
+      );
+    } catch (error) {
+      console.error((error as Error).message);
+      report("OpenCode instructions", false, repair, "are missing or invalid");
     }
   }
   if (pi) {

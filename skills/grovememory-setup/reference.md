@@ -1,8 +1,10 @@
 # Steps
 
+OpenCode has search only. Setup adds a local instructions file. Start a fresh session after setup. Skip connection and decision steps for OpenCode.
+
 ## Install
 
-1. Check: Node.js 26 or later, Git and session logs of Claude Code, Codex, GitHub Copilot CLI, Antigravity CLI or Pi (search only). If there are no logs, have the person start the agent once with `claude`, `codex`, `copilot`, `agy` or `pi`.
+1. Check: Node.js 26 or later, Git and session logs of Claude Code, Codex, GitHub Copilot CLI, Antigravity CLI, OpenCode or Pi (search only). If there are no logs, have the person start the agent once with `claude`, `codex`, `copilot`, `agy`, `opencode` or `pi`.
 2. Offer search only, which uses no hosted models (`search`, or `grovememory setup --search-only` without a terminal). It installs hooks and a local history service without a key, GitHub sign-in or spending questions. Skip optional graphics-card downloads with `--no-rerank`. In a connected session use `past_find`. For search with decisions (`decisions`), also check `gh auth status` and explain that it takes a few minutes and about 1.6 GB on disk, and needs a funded Vercel AI Gateway or OpenRouter key. It reads the agent logs of every project on the computer, sends what they type to hosted models after known secrets are taken out, and costs about $4.27 for every 1,000 messages. It adds hooks to their agents' settings and a background service.
 3. Run `npm install -g @clockgrove/grovememory`. This includes everything for offline search. You can ignore npm's notice about install scripts. GroveMemory works without them. Choosing decisions fetches GroveIndex and its dependencies before the key prompt, then the search models after the spending questions.
 4. For a search-only request, explain the optional downloads first and run `grovememory setup --search-only`. Otherwise have the person run `grovememory setup` in a terminal. To turn decisions on later, repeat setup and choose `decisions`. It keeps local history and prices the remaining logs as on first installation. In Codex setup, leave the optional session rule to the person.

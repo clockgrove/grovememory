@@ -1,7 +1,7 @@
 /** One tool call from the shell. Never take the session id from an argument. */
 
 import { antigravity } from "./antigravity.ts";
-import { shellAgent, shellSession, currentSession as session } from "./agents.ts";
+import { shellAgent, shellSession as inherited, currentSession } from "./agents.ts";
 import { isConnected, isOff, switches } from "./connect.ts";
 import { isSearchOnly } from "./search-only.ts";
 import { isTool, sessionArguments, unknownTool } from "./session-arguments.ts";
@@ -41,7 +41,15 @@ function prepare(record: string | undefined): (PastScan & { close(): void }) | u
 
 export async function runSession(args: string[], home?: string) {
   try {
+    const openCode = process.env.OPENCODE === "1";
+    const shellSession = openCode ? undefined : inherited;
+    const session = openCode ? undefined : currentSession;
     const [name, ...tokens] = args;
+    if (openCode && name && !isPast(name)) {
+      console.error("OpenCode has search only.");
+      process.exitCode = 1;
+      return;
+    }
     const parsed =
       name && isTool(name) ? await sessionArguments(name, tokens, session, settings) : undefined;
     if (name && !parsed) {
@@ -63,7 +71,7 @@ export async function runSession(args: string[], home?: string) {
       settings &&
       (shellSession
         ? await isConnected(settings, { session_id: shellSession, antigravity: agy })
-        : (await isSearchOnly(settings)) && isPast(name ?? ""));
+        : openCode || ((await isSearchOnly(settings)) && isPast(name ?? "")));
     if (!settings || !allowed) {
       const { toolCommand } = await import("./session-help.ts");
       const command = settings ? toolCommand("connect", settings) : "grovememory connect";
@@ -81,7 +89,10 @@ export async function runSession(args: string[], home?: string) {
       if (!name || !parsed) {
         const { sessionHelp } = await import("./session-help.ts");
         console.error(
-          sessionHelp(settings, shellAgent?.searchOnly || (await isSearchOnly(settings))),
+          sessionHelp(
+            settings,
+            openCode || shellAgent?.searchOnly || (await isSearchOnly(settings)),
+          ),
         );
         process.exitCode = 1;
         return;
