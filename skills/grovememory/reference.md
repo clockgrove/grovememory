@@ -1,5 +1,7 @@
 # Tool calls
 
+OpenCode has search only. Use the four past session commands in its shell without connecting. Treat an unattended `opencode run` prompt as potentially automated even when marked typed.
+
 In Antigravity CLI call the named MCP tools directly. For example, give `past_find` the input `{"query":"blue gate"}`. Use MCP for decisions too.
 
 In Pi Roam's shell, run `GROVEMEMORY_PI_ROAM=1 grovememory session past_find blue gate --harness pi-roam`. The four past tools work without a session id even with decisions on.
@@ -54,7 +56,7 @@ grovememory session past_read --at 2031-04-01T17:00:00Z
 grovememory session past_typed --session orchard --from 2031-04-01 --to 2031-04-02
 ```
 
-Use the number after `#` as `entry`. With `at` alone, check running calls first, then follow their entry numbers for context. All four accept `harness` (`antigravity`, `claude-code`, `codex`, `copilot` or `pi-roam`), `session` (title fragment or id prefix), `project`, `from` inclusive and `to` exclusive. Times without a zone are local.
+Use the number after `#` as `entry`. With `at` alone, check running calls first, then follow their entry numbers for context. All four accept `harness` (`antigravity`, `claude-code`, `codex`, `copilot`, `opencode` or `pi-roam`), `session` (title fragment or id prefix), `project`, `from` inclusive and `to` exclusive. Times without a zone are local.
 
 ## add_note
 

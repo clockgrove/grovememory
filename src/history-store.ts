@@ -11,6 +11,13 @@
  * - What was erased or removed has its id in `removed` and never comes back.
  * - A batch is written only while the rules it was read under still hold.
  */
+import {
+  openCodeFailure,
+  isOpenCodeRoot,
+  openCodeDatabase,
+  openCodeProblem,
+  openCodeStamp,
+} from "./opencode.ts";
 import { hash, historyFile, historyFolder, serviceFile, type Progress } from "./history-info.ts";
 export {
   historyFile,
@@ -330,6 +337,7 @@ export interface Scan extends Pick<LogOptions, "projects" | "withoutTerminal"> {
   record: string;
   settings: string;
   roots: string[];
+  report?: (problem: `OpenCode ${string}`) => void;
   piRoot?: string;
   onUnavailable?: () => void;
   /** Actual import boundary of this feeder, including manual starts. */
@@ -646,6 +654,8 @@ class Writer {
       q.markRemoved!.run(op.id);
       this.#drop(op.id);
     } else if (op.t === "mark") q.mark!.run(op.s, op.harness);
+    else if (op.t === "copy")
+      this.db.prepare("INSERT OR REPLACE INTO meta VALUES(?,?)").run("copy/" + op.child, op.parent);
     else if (op.t === "title") {
       const ord = `${op.ord}/${log.key}`;
       const cutoff = q.retired!.get("all");
@@ -656,6 +666,7 @@ class Writer {
         if (ord <= last || hash(op.title) === digest) return;
       }
       const session = q.titled!.get(op.s, op.harness);
+      if (!session && op.harness === "opencode") return;
       if (!session) q.wait!.run(op.s, op.harness, log.n);
       else if (ord >= String(session.titled ?? "")) q.rename!.run(op.title, ord, Number(session.n));
     } else if (op.t === "result") this.#orphan(op, log);
@@ -748,7 +759,9 @@ class Writer {
     }
     if (
       this.#lower(log, item.log) ||
-      (log.n === item.log && text && (op.harness === "antigravity" || op.harness === "pi-roam"))
+      (log.n === item.log &&
+        text &&
+        (op.harness === "antigravity" || op.harness === "opencode" || op.harness === "pi-roam"))
     ) {
       if (!text) throw new Changed();
       const s = this.#session(op.harness, op.s, text.session);
@@ -883,9 +896,12 @@ export class HistoryFill {
   ): Promise<Listing> {
     const { roots, piRoot } = this.#scan;
     const readers = new Map<string, "codex" | "copilot">();
+    const databases = new Map(
+      roots.filter(isOpenCodeRoot).map((root) => [openCodeDatabase(root), root]),
+    );
     // In a Pi-only home every default file log root can be absent.
     const files =
-      named ??
+      named?.filter((path) => !databases.has(path)) ??
       (await scanLogs({ roots }, undefined, true, true, readers)
         .then(({ files }) => files)
         .catch((error) => {
@@ -893,6 +909,25 @@ export class HistoryFill {
           throw error;
         }));
     const found: Candidate[] = [];
+    for (const [path, root] of databases) {
+      if (named && !named.includes(path)) continue;
+      const problem = openCodeProblem(root);
+      if (problem) {
+        (this.#scan.report ?? console.error)(problem);
+        continue;
+      }
+      try {
+        found.push({
+          path,
+          key: hash(path),
+          kind: "opencode",
+          refresh: true,
+          ...openCodeStamp(path),
+        });
+      } catch (error) {
+        (this.#scan.report ?? console.error)(openCodeFailure(error));
+      }
+    }
     const brains = new Map<string, Promise<Map<string, Details>>>();
     const links: [string, string][] = [];
     async function each<T>(all: T[], work: (one: T) => Promise<void>) {
@@ -1243,6 +1278,13 @@ export class HistoryFill {
         const row = writer.logs.get(candidate.key);
         const pending = tx?.ended.findLast((job) => job.candidate.key === candidate.key);
         const resume = pending ? pending.resume : row?.resume;
+        if (
+          candidate.kind === "opencode" &&
+          resume &&
+          row?.stamp?.split("/").slice(0, 2).join("/") ===
+            candidate.stamp.split("/").slice(0, 2).join("/")
+        )
+          job.watermark = JSON.parse(resume);
         if (candidate.kind === "claude-code" && resume) {
           const { at, guard, dev, ino, state } = JSON.parse(resume) as Resumed;
           const [device, inode] = candidate.stamp.split("/");
@@ -1274,6 +1316,10 @@ export class HistoryFill {
       }
       if (message.type === "failed") {
         end();
+        if (message.problem) {
+          (this.#scan.report ?? console.error)(message.problem);
+          return;
+        }
         throw new Error("Could not read session history.");
       }
       if (message.type === "dropped") {
@@ -1327,6 +1373,7 @@ export class HistoryFill {
         if (job.version === -1) return void queue.unshift(job.candidate);
         const log = writer.log(job.candidate.key);
         tx!.stamps.add(message.stamp);
+        if (message.watermark) job.resume = JSON.stringify(message.watermark);
         if (message.at !== undefined && message.state) {
           const [dev = "", ino = ""] = job.candidate.stamp.split("/");
           const guard = guardOf(job.candidate.path, message.at);

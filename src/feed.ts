@@ -242,6 +242,7 @@ if (import.meta.main) {
       stop.signal,
       (status) => {
         if (status === "pi-unavailable") console.error(piWarning);
+        else if (status.startsWith("OpenCode ")) console.error(status);
         else if (status === "scoring-failed") console.error(scoringFailure);
         else if (status === "failed")
           console.error("Could not update session history. Will try again.");

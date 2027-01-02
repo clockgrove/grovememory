@@ -9,6 +9,7 @@ import { type LongMessage, messageText, opening } from "./long-message.ts";
 import { isSessionId } from "./ids.ts";
 import { CopilotLog, unattendedPrompt } from "./copilot-logs.ts";
 import { CodexLog } from "./codex-logs.ts";
+import { isOpenCodeRoot, openCodeRoot } from "./opencode.ts";
 import { antigravityChild } from "./antigravity.ts";
 import { agents, readerFor } from "./agents.ts";
 import { inOrder } from "./order.ts";
@@ -264,6 +265,7 @@ export type LogFolders = string[] | { roots: string[] };
 export function liveLogs(given: string[]) {
   if (given.length) return { roots: [...new Set(given)] };
   const defaults = agents.map((agent) => agent.folder);
+  if (existsSync(openCodeRoot())) defaults.push(openCodeRoot());
   const roots = defaults.filter((path) => existsSync(path));
   return { roots: roots.length ? roots : defaults };
 }
@@ -393,6 +395,7 @@ export async function scanLogs(
   };
 
   for (const folder of Array.isArray(source) ? source : source.roots) {
+    if (!Array.isArray(source) && isOpenCodeRoot(folder)) continue;
     if (!isAbsolute(folder)) throw new Error("Name each folder of logs by its full path.");
     try {
       // Setup can start before Claude Code has created its first project.

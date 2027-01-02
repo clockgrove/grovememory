@@ -6,6 +6,7 @@
  * It reads under the rules it was given and names them on every batch. The writer takes a batch
  * only while those rules still hold.
  */
+import { openCodeFailure, visitOpenCode, type Watermark } from "./opencode.ts";
 import type { PiJob } from "./pi-roam.ts";
 import { visitPi } from "./pi-roam-entries.ts";
 import { hash } from "./history-info.ts";
@@ -62,7 +63,9 @@ export interface Job {
   path: string;
   details?: Details;
   pi?: PiJob;
+  watermark?: Watermark;
   kind:
+    | "opencode"
     | "pi-roam"
     | "antigravity"
     | "claude-code"
@@ -129,6 +132,7 @@ export type Op =
   | ResultOp
   | { t: "skip"; id: string }
   | { t: "mark"; s: string; harness: string }
+  | { t: "copy"; child: string; parent: string }
   | { t: "link"; child: string; parent: string }
   | { t: "title"; s: string; harness: string; title: string; ord: string };
 
@@ -147,10 +151,18 @@ export type ToReader =
 export type FromReader =
   | { type: "ask"; job: number; version: number; asks: Ask[] }
   | { type: "ops"; job: number; version: number; stamp: string; ops: Op[] }
-  | { type: "done"; stamp: string; job: number; version: number; at?: number; state?: ReaderState }
+  | {
+      type: "done";
+      stamp: string;
+      job: number;
+      version: number;
+      at?: number;
+      state?: ReaderState;
+      watermark?: Watermark;
+    }
   | { type: "dropped"; job: number }
   | { type: "skipped"; job: number }
-  | { type: "failed"; job: number };
+  | { type: "failed"; job: number; problem?: `OpenCode ${string}` };
 
 /** How much text a reader holds before it hands it over. It bounds a reader's memory, not speed. */
 const BATCH = 4 << 20;
@@ -601,17 +613,30 @@ export function serve(port: MessagePort) {
       lastAt,
       titles: titleCount,
     });
-    if (job.kind === "pi-roam") {
+    let watermark: Watermark | undefined;
+    if (job.kind === "opencode") {
+      watermark = await visitOpenCode(
+        job.path,
+        job.watermark,
+        sink,
+        under.projects,
+        (session, value, time) => {
+          if (allowed(session, Infinity) && allowed(session, time))
+            titles.set(session, { value, ord: new Date(time).toISOString() });
+        },
+        (session, parent, copy) => {
+          raw.push({
+            t: copy ? "copy" : "link",
+            child: keyOf("s", session),
+            parent: keyOf("s", parent),
+          });
+        },
+      );
+    } else if (job.kind === "pi-roam") {
       const names = await visitPi(job.path, job.pi!, sink);
       for (const [session, { value, at }] of names) {
         if (allowed(session, Infinity) && allowed(session, at))
-          raw.push({
-            t: "title",
-            s: keyOf("s", session),
-            harness: job.kind,
-            title: await clean(value),
-            ord: new Date(at).toISOString(),
-          });
+          titles.set(session, { value, ord: new Date(at).toISOString() });
       }
     } else if (job.kind === "antigravity") {
       await visitAntigravity(job.path, job.details!, sink, filters);
@@ -650,7 +675,7 @@ export function serve(port: MessagePort) {
       raw.push({
         t: "title",
         s: keyOf("s", session),
-        harness: "claude-code",
+        harness: job.kind,
         title: await clean(value),
         ord,
       });
@@ -660,6 +685,7 @@ export function serve(port: MessagePort) {
       stamp,
       job: job.job,
       version,
+      ...(watermark && { watermark }),
       ...(ended && { at: ended.at, state: ended.state }),
     });
   }
@@ -692,7 +718,9 @@ export function serve(port: MessagePort) {
           const { path, code, syscall } = error as NodeJS.ErrnoException;
           const ready = await settings.catch(() => undefined);
           if (ready && job.pi) return port.postMessage({ type: "skipped", job: job.job });
-          if (
+          if (ready && job.kind === "opencode")
+            port.postMessage({ type: "failed", job: job.job, problem: openCodeFailure(error) });
+          else if (
             ready &&
             (path === job.path ||
               (path && path === job.events) ||

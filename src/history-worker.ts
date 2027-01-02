@@ -20,6 +20,7 @@ export function collectHistory(scan: Scan, say: (line: string) => void) {
   );
   child.on("error", () => say("Could not start session history."));
   child.on("message", (status) => {
+    if (typeof status === "string" && status.startsWith("OpenCode ")) say(status);
     if (status === "pi-unavailable") say(piWarning);
     if (status === "scoring-failed") say(scoringFailure);
     if (status === "failed") say("Could not update session history. Will try again.");
@@ -52,7 +53,9 @@ if (import.meta.main && process.send) {
 export async function watchHistory(
   scan: Scan,
   signal: AbortSignal,
-  report: (status: "pi-unavailable" | "done" | "failed" | "scoring-failed") => void,
+  report: (
+    status: "pi-unavailable" | "done" | "failed" | "scoring-failed" | `OpenCode ${string}`,
+  ) => void,
 ) {
   setPriority(0, constants.priority.PRIORITY_LOW);
   let wake: (() => void) | undefined;
@@ -62,6 +65,7 @@ export async function watchHistory(
     piRoot: piRoot(),
     ...scan,
     service: true,
+    report,
     onUnavailable() {
       if (!warned) report("pi-unavailable");
       warned = true;
