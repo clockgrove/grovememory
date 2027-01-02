@@ -3,6 +3,7 @@ import { forEach } from "./workers.ts";
 import { createHash } from "node:crypto";
 import { kindOf, Progress, stopsAll } from "./failure.ts";
 import { copiedInto, filesOf, find, type LogOptions, type NewMessage, wholeFiles } from "./logs.ts";
+import { REWOUND } from "./readings.ts";
 import type { MemoryRecord } from "./record.ts";
 
 /** Saves which sessions in the folders are copies, and of what. */
@@ -85,4 +86,13 @@ export async function saveMessages(
     progress.ending,
   );
   return result;
+}
+
+/** An earlier scan may already have read the old branch. The empty reading
+ * also takes precedence over a model call finishing after the rewind. */
+export async function saveRewind(record: MemoryRecord, message: string, saidAt: string) {
+  const id = "rewind-" + createHash("sha256").update(message).digest("hex");
+  // Mark it before queuing even a first-scan source for its permission check.
+  if (await record.knows(id)) return;
+  await record.add({ id, kind: "reading", by: REWOUND, message, saidAt, text: "", decisions: [] });
 }

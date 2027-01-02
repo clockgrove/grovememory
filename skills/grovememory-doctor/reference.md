@@ -26,7 +26,7 @@ Run `grovememory session statement_history decision-id` for that one id. Tell ap
 3. The agent must have started after `grovememory setup`. If it was open then, have the person quit and resume it. In Codex, the hooks must also be trusted.
 4. The session's shell must have its id: `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COPILOT_AGENT_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`.
 
-Antigravity CLI has search only for now. Check `grovememory session past_find` with words from a known session. For missing typed messages, check that the corresponding conversation and text appear in `~/.gemini/antigravity-cli/history.jsonl`.
+For Antigravity CLI, check `SessionStart` and `PreInvocation` in `~/.gemini/config/hooks.json`. A connected main conversation gets news before model calls when decisions are on. Check `grovememory session past_find` with words from a known session. For missing typed messages, check that the corresponding conversation and text appear in `~/.gemini/antigravity-cli/history.jsonl`. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 For agents with decisions, the first look only sets a starting point. To test, have the person type a message in another session, then look for `told` after this session's next prompt.
 

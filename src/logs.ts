@@ -30,6 +30,10 @@ export type NewMessage = Omit<Message, "receivedAt"> & LongMessage;
 export type Redact = (message: NewMessage) => Promise<NewMessage>;
 
 export interface LogOptions {
+  /** A hook tracks delayed terminal writes separately from transcript progress. */
+  awaitingTerminal?: (offset: number) => void;
+  /** A previously seen prompt has been taken back in the transcript. */
+  rewound?: (message: string, at: string, source: NewMessage) => Promise<void>;
   /** A legacy event may already have been saved before its completed item arrived. */
   hasLegacy?: (id: string) => Promise<boolean>;
   notMine?: (text: string) => boolean;
@@ -73,6 +77,7 @@ export interface LogOptions {
 
 /** What the project at an address or in a folder is called, for as long as the caller keeps it. */
 export class Known {
+  antigravity?: import("./antigravity-entries.ts").AntigravityIndex;
   /** Every former name found, with the name now. */
   readonly renamed = new Map<string, string>();
   /** Names to exclude from event matching until a lookup succeeds. */
@@ -295,7 +300,7 @@ export function logChild(level: LogLevel, name: string, history = false) {
     level === "generated" ||
     level === "transcripts"
   )
-    return antigravityChild(level, name, history);
+    return antigravityChild(level, name);
   if (level === "helpers" && name === "workflows") return "workflows";
   if (level === "helpers") return /^agent-.*\.jsonl$/.test(name) ? "log" : undefined;
   if (level === "workflows") return "helpers"; // a folder for each run
@@ -358,7 +363,7 @@ export async function scanLogs(
       }
     }
     for (const entry of await readdir(folder, { withFileTypes: true })) {
-      // Keep connections alive without sending search-only transcripts to the feeder.
+      // Keep connections alive even before the first transcript appears.
       if (level === "brain" && !includeHelpers && entry.isDirectory() && isSessionId(entry.name))
         conversations.add(entry.name);
       const child =
@@ -407,7 +412,7 @@ export async function scanLogs(
         await scan(cwd, level);
         watchingProjects = true;
       } else if (Array.isArray(source)) {
-        let any = false;
+        let any = level === "brain" && (await scan(cwd, level));
         for await (const path of glob(
           archives
             ? [...projectLogs, "*.jsonl.zst"]
@@ -717,6 +722,10 @@ async function readerAt(path: string, archives = false) {
 const rollout = (path: string) => basename(path).startsWith("rollout-");
 
 export async function sessionOfLog(path: string) {
+  if (basename(path) === "transcript_full.jsonl") {
+    const agy = (await import("./antigravity-entries.ts")).conversation(path);
+    if (agy) return agy.session;
+  }
   if (basename(path) === "events.jsonl" && basename(dirname(dirname(path))) === "session-state")
     return basename(dirname(path));
   if (!rollout(path)) return basename(path, ".jsonl");
@@ -731,6 +740,10 @@ export async function sessionOfLog(path: string) {
 export async function parentLog(path: string, session: string, files?: string[]) {
   if (!isSessionId(session)) return;
   const folder = dirname(path);
+  if (basename(path) === "transcript_full.jsonl") {
+    const agy = (await import("./antigravity-entries.ts")).conversation(path);
+    if (agy) return join(agy.brain, session, ".system_generated", "logs", "transcript_full.jsonl");
+  }
   if (basename(path) === "events.jsonl" && basename(dirname(folder)) === "session-state")
     return join(dirname(folder), session, "events.jsonl");
   if (!rollout(path)) {
@@ -1159,7 +1172,12 @@ async function* rows(
 /** Every message in the parts of logs, once, not yet redacted. It must not be exported. */
 export async function* find(
   parts: Part[],
-  {
+  options: LogOptions,
+  count: Count,
+  /** Told of the byte after each whole row. */
+  reached: (end: number) => void = () => {},
+): AsyncGenerator<Found> {
+  const {
     allows,
     acceptsContext,
     useOriginal,
@@ -1174,11 +1192,7 @@ export async function* find(
     onGitHub,
     known: shared,
     byFolder = true,
-  }: LogOptions,
-  count: Count,
-  /** Told of the byte after each whole row. */
-  reached: (end: number) => void = () => {},
-): AsyncGenerator<Found> {
+  } = options;
   const seen = new Set<string>();
   const known = shared ?? new Known();
   const { renamed, names, places: repositories } = known;
@@ -1245,6 +1259,17 @@ export async function* find(
 
   for (const part of parts) {
     const { path, from, observe, helper, history, skippedCall, historyStore } = part;
+    if (basename(path) === "transcript_full.jsonl") {
+      const { antigravityMessages, conversation } = await import("./antigravity-entries.ts");
+      if (conversation(path)) {
+        for (const item of await antigravityMessages(path, from, { ...options, known }, reached)) {
+          if (seen.has(item.message.id)) continue;
+          seen.add(item.message.id);
+          yield item;
+        }
+        continue;
+      }
+    }
     let { start, resume } = part;
     type Reply = { at: string; text: string; model?: string } & Source;
     /** What the session said in this file, in order. */
@@ -2091,9 +2116,21 @@ const UNSEEN = "answers to a question out of sight";
 export async function messagesAfter(
   path: string,
   from: number,
-  options: Pick<LogOptions, "withoutTerminal" | "allows" | "notMine"> = {},
+  options: Pick<LogOptions, "withoutTerminal" | "allows" | "notMine" | "known"> = {},
+  confirmed?: (end: number, retry?: number) => void,
 ): Promise<NewMessage[]> {
   const only = { ...options, byFolder: false, withoutCopied: true };
+  if (basename(path) === "transcript_full.jsonl") {
+    let retry: number | undefined;
+    const { messages, end } = await messagesFrom(path, from, {
+      ...only,
+      awaitingTerminal: (offset) => {
+        retry = offset;
+      },
+    });
+    confirmed?.(end, retry);
+    return messages;
+  }
   for (let back = 1 << 16; ; back *= 16) {
     const start = Math.max(0, from - back);
     const messages: NewMessage[] = [];
@@ -2127,7 +2164,7 @@ export async function messagesFrom(
   const reached = (byte: number) => {
     end = byte;
   };
-  if (from) {
+  if (from && basename(path) !== "transcript_full.jsonl") {
     let any = false;
     const count: Count = (what) => {
       any ||= what === UNSEEN;

@@ -1,5 +1,5 @@
 /**
- * A hook for Claude Code, Codex and Copilot: `node src/hook.ts [--without-terminal] [<folder of logs>...]`, with
+ * A hook for Antigravity CLI, Claude Code, Codex and Copilot: `node src/hook.ts [--without-terminal] [<folder of logs>...]`, with
  * GROVEMEMORY_CONFIG_DIR set. It tells a connected session what the person sent to their other
  * sessions since it last looked, and at its start, with GROVEMEMORY_DIR set, what holds.
  *
@@ -11,7 +11,7 @@
  *
  * It runs for every event of every session, so all that is big is loaded only once it is needed.
  */
-import { antigravityStart, antigravityInstructions } from "./antigravity.ts";
+import { antigravityInput, antigravityInstructions } from "./antigravity.ts";
 import { afterTools, copilotEvents } from "./agents.ts";
 import { notMine } from "./not-mine.ts";
 import { bySaidAt } from "./order.ts";
@@ -67,6 +67,8 @@ interface Look {
   /** Nothing said before is told: a copy of it can turn up in a log that is new. */
   began: string;
   done: Places;
+  /** Terminal history bytes scanned per brain and first unconfirmed byte per transcript. */
+  terminal?: import("./antigravity-entries.ts").TerminalPositions;
   /** Earlier messages still owed for lack of space, by log. */
   waiting?: Record<string, { from: number; ids: string[] }>;
   /** Where the logs were when the session's context began: at its start or its last compaction. */
@@ -272,6 +274,7 @@ export async function look(
 async function prepare(
   {
     session_id: session,
+    antigravity,
     copilot,
     source,
     cwd,
@@ -299,7 +302,7 @@ async function prepare(
 ): Promise<News | undefined> {
   const { allows } = await switches(settings);
   const scripted = await notMine(settings);
-  const { copyIn, parentLog, messagesAfter, pastes, projectsOf, scanLogs } = await import(
+  const { Known, copyIn, parentLog, messagesAfter, pastes, projectsOf, scanLogs } = await import(
     "./logs.ts"
   );
   const folder = join(settings, "looks");
@@ -331,8 +334,9 @@ async function prepare(
   const help = !last || last.helpPending || source !== undefined ? instructions : "";
   const isStart = !last || source !== undefined;
   // Bound the shared part at each fork, even when the parent never ran the hook.
-  if (isStart && own && !last?.copyOf) {
-    let copy = await copyIn(own);
+  const origin = antigravity ? transcript_path : own;
+  if (isStart && origin && !last?.copyOf) {
+    let copy = await copyIn(origin);
     const ancestors = new Map<string, string>();
     let cutoff = copy?.until;
     while (
@@ -352,7 +356,7 @@ async function prepare(
         break;
       }
       const parent = copy.of;
-      const path = await parentLog(own, parent, Object.keys(sizes));
+      const path = await parentLog(origin, parent, Object.keys(sizes));
       copy = path && Object.hasOwn(sizes, path) ? await copyIn(path) : undefined;
     }
     if (ancestors.size) {
@@ -376,12 +380,13 @@ async function prepare(
 
   // What it was told may be gone with the context that was compacted, so it is told again.
   const compacted = source === "compact";
-  const { done, told } = compacted
-    ? {
-        done: last.context,
-        told: beforeCompaction ? last.told.filter((id) => !beforeCompaction.has(id)) : [],
-      }
-    : last;
+  const { done, told } =
+    compacted && !antigravity
+      ? {
+          done: last.context,
+          told: beforeCompaction ? last.told.filter((id) => !beforeCompaction.has(id)) : [],
+        }
+      : last;
   const positions = complete ? sizes : { ...done, ...sizes };
   const context = compacted ? positions : last.context;
 
@@ -399,15 +404,39 @@ async function prepare(
     for (const [path, backlog] of Object.entries(last.waiting ?? {}))
       if (!Object.hasOwn(sizes, path)) waiting[path] = backlog;
   }
+  const logs = new Known();
+  let terminal: import("./antigravity-entries.ts").TerminalLook | undefined;
   for (const [path, size] of Object.entries(contextOnly ? {} : sizes)) {
-    const from = done[path] ?? 0;
+    if (antigravity && path === own) continue;
+    let from = done[path] ?? 0;
+    if (
+      !options.withoutTerminal &&
+      basename(path) === "transcript_full.jsonl" &&
+      (size > from || last.terminal?.retry[path] !== undefined)
+    ) {
+      terminal ??= new (await import("./antigravity-entries.ts")).TerminalLook(last.terminal);
+      from = await terminal.from(path, from);
+      // Only Antigravity retains told IDs across compactions. Other sessions
+      // must keep terminal retries inside the context they can replay.
+      if (!antigravity) from = Math.max(from, last.context[path] ?? 0);
+    }
     const backlog = last.waiting?.[path];
     const read = async (offset: number, owed?: Set<string>) => {
-      for (const message of await messagesAfter(path, offset, {
-        ...options,
-        allows,
-        notMine: scripted,
-      })) {
+      for (const message of await messagesAfter(
+        path,
+        offset,
+        {
+          ...options,
+          allows,
+          notMine: scripted,
+          known: logs,
+        },
+        (end, retry) => {
+          if (owed || options.withoutTerminal) return;
+          positions[path] = Math.min(size, end);
+          if (retry !== undefined) terminal?.retry(path, retry);
+        },
+      )) {
         if ((owed && !owed.has(message.id)) || !isNews(message)) continue;
         if (owed) waited.add(message.id);
         found.set(message.id, message);
@@ -610,6 +639,7 @@ async function prepare(
     helpPending: undefined,
     startPending: undefined,
     done: positions,
+    terminal: terminal ? terminal.positions(complete) : complete ? undefined : last.terminal,
     context,
     told: [...told, ...ids],
     versions: { ...versions, ...holds.versions },
@@ -684,7 +714,9 @@ async function searchHelpDue(settings: string, input: HookInput, folders: string
   const start = event === "SessionStart" || (copilot && event === "PreCompact");
   const origin = join(folder, session_id + ".search-origin");
   const waiting = existsSync(origin);
-  const help = start || ((copilot || event === "UserPromptSubmit") && existsSync(pending));
+  const help =
+    start ||
+    ((copilot || input.antigravity || event === "UserPromptSubmit") && existsSync(pending));
   if (!help && !waiting) return false;
   const state = await connection(settings, input, folders, "search");
   if (state === "pending-origin") {
@@ -743,28 +775,20 @@ if (import.meta.main) {
     did.push({ kind: "failure", where: "hook", why: kindOf(error), ...(session && { session }) });
   try {
     const raw = JSON.parse(await text(process.stdin));
-    if (process.env.GROVEMEMORY_ANTIGRAVITY_MANAGED === "1") {
-      const settings = process.env.GROVEMEMORY_CONFIG_DIR;
-      session = antigravityStart(raw);
-      if (
-        settings &&
-        session &&
-        // SessionStart is agy's only opportunity to explain search. The shell checks
-        // terminal evidence when it actually opens history.
-        (await connection(
-          settings,
-          { session_id: session, antigravity: true },
-          undefined,
-          (await connectionMode(settings)) === "manual" ? "manual" : "search",
-        )) &&
-        !(await isOff(settings)) &&
-        (await switches(settings)).allows(session)
-      )
-        console.log(JSON.stringify(antigravityInstructions(sessionHelp(settings, "antigravity"))));
-      process.exit();
-    }
     const event = process.env.GROVEMEMORY_COPILOT_EVENT;
-    const input: HookInput = event ? copilotInput(raw, event) : raw;
+    const agy = process.env.GROVEMEMORY_ANTIGRAVITY_MANAGED === "1";
+    const input: HookInput | undefined = agy
+      ? antigravityInput(raw)
+      : event
+        ? copilotInput(raw, event)
+        : raw;
+    if (!input) process.exit();
+    const output = (additionalContext: string) =>
+      agy
+        ? antigravityInstructions(additionalContext)
+        : event
+          ? { additionalContext }
+          : { hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext } };
     if (process.env.GROVEMEMORY_MANAGED === "1") {
       const { alreadyHandled } = await import("./claude-hooks.ts");
       if (alreadyHandled(input, false)) process.exit();
@@ -779,21 +803,28 @@ if (import.meta.main) {
     });
     if (input.agent_id || !isSessionId(session)) process.exit();
     const mode = await connectionMode(settings);
+    // Only search-only sessions share startup help with subagents. Never
+    // advance the root conversation's delivery state from a child hook.
+    const child = agy && raw.conversationId !== session;
+    if (child && (mode !== "search" || input.hook_event_name !== "SessionStart")) process.exit();
     if (mode === "search") {
       if (await searchHelpDue(settings, input, positionals)) {
-        const additionalContext = sessionHelp(settings, true);
-        console.log(
-          JSON.stringify(
-            event
-              ? { additionalContext }
-              : { hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext } },
-          ),
-        );
+        console.log(JSON.stringify(output(sessionHelp(settings, true))));
       }
       process.exit();
     }
     const state = await connection(settings, input, positionals, mode);
-    if (!state) process.exit();
+    if (!state) {
+      // Explain search before the first prompt without granting access.
+      if (
+        agy &&
+        mode === "interactive" &&
+        input.hook_event_name === "SessionStart" &&
+        (await searchHelpDue(settings, input, positionals))
+      )
+        console.log(JSON.stringify(output(sessionHelp(settings, "pending"))));
+      process.exit();
+    }
     /** Without what holds, a session still gets what is new. */
     const openHolding = async () => {
       if (!record) return undefined;
@@ -843,10 +874,8 @@ if (import.meta.main) {
         !additionalContext
           ? Promise.resolve()
           : new Promise<void>((resolve, reject) => {
-              const hookSpecificOutput = { hookEventName: on, additionalContext };
-              process.stdout.write(
-                JSON.stringify(event ? { additionalContext } : { hookSpecificOutput }),
-                (error) => (error ? reject(error) : resolve()),
+              process.stdout.write(JSON.stringify(output(additionalContext)), (error) =>
+                error ? reject(error) : resolve(),
               );
             }),
     );

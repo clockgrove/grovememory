@@ -5,7 +5,7 @@ import { join, dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { historyFile, scanHistory } from "../src/history-store.ts";
-import { copyIn, filesOf } from "../src/logs.ts";
+import { copyIn, filesOf, messagesIn } from "../src/logs.ts";
 import { servePast } from "../src/past-page.ts";
 import type { PastName } from "../src/past-tools.ts";
 import { past } from "../src/past.ts";
@@ -47,7 +47,7 @@ test("Antigravity search sees terminal requests, questions, calls and rewinds on
   const scan = () =>
     scanHistory({ settings, roots: [brain], record, readers: 1, decisionsSince: "" });
   const call = async (name: PastName, args: object = {}) => {
-    const answer = await past(name, { harness: "antigravity", ...args }, env);
+    const answer = await past(name, { harness: "antigravity", ...args }, env, "bud");
     const result = answer.content[0]!.text;
     assert.equal(answer.isError, false, result);
     return result;
@@ -81,8 +81,11 @@ test("Antigravity search sees terminal requests, questions, calls and rewinds on
       input(9, "shell only") +
       input(10, "slash only"),
   );
-  await log("sprout", input(1, "child request") + step(2, "PLANNER_RESPONSE", "helper reply"));
-  await log("batch", input(1, "choose seedlings"));
+  const child = await log(
+    "sprout",
+    input(1, "child request") + step(2, "PLANNER_RESPONSE", "helper reply"),
+  );
+  const batch = await log("batch", input(1, "choose seedlings"));
   await writeFile(
     join(settings, "history.jsonl"),
     terminal("choose seedlings") +
@@ -104,7 +107,7 @@ test("Antigravity search sees terminal requests, questions, calls and rewinds on
     db.prepare("INSERT INTO parent_references VALUES(0,?)").run(Buffer.from("\n$" + original));
   }
   assert.deepEqual(await copyIn(file), { session: "bud", of: original, until: at(1) });
-  assert.deepEqual(await filesOf({ roots: [brain] }), []);
+  assert.deepEqual((await filesOf({ roots: [brain] })).sort(), [file, child, batch].sort());
   await scan();
   await appendFile(file, step(4, "PLANNER_RESPONSE", "Rewound soil", { created_at: at(11) }));
   await scan();
@@ -236,7 +239,11 @@ test("Antigravity dialog answers survive slash commands and transformed terminal
     ["/plan it", terminal("/plan it", "slash")],
     ["expanded", terminal("short")],
   ] as const) {
-    const { rows } = await transcript(t, input(1, request) + ask(2), history);
+    const { settings, rows } = await transcript(t, input(1, request) + ask(2), history);
+    assert.deepEqual(
+      (await messagesIn([join(settings, "brain")])).map(({ text, answering }) => [text, answering]),
+      [["[picked] A1: Rye", "Which crop?"]],
+    );
     assert.deepEqual(
       rows().map((r) => [r.kind, r.body, r.answering]),
       [

@@ -50,7 +50,7 @@ Each tool's `--help` works offline and lists its flags. Give one value after eac
 
 ## Past sessions
 
-Antigravity CLI has search only for now. In any connected shell, try `grovememory session past_find blue gate --harness antigravity` to look in its sessions.
+In any connected shell, try `grovememory session past_find blue gate --harness antigravity` to search Antigravity CLI sessions. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
 
 These four tools search the [history of past sessions](privacy.md#local-session-history) on this computer. They work without a model or key, also with search only, and never call a server.
 

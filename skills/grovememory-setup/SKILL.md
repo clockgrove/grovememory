@@ -7,7 +7,7 @@ compatibility: Node.js 26 or later, on macOS or Linux
 
 # Set up GroveMemory
 
-Antigravity CLI (`agy`) has search only for now. Setup installs its start hook.
+Setup installs `SessionStart` and `PreInvocation` hooks for Antigravity CLI (`agy`). Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 | To | Run |
 | --- | --- |

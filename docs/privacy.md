@@ -2,7 +2,7 @@
 
 With [search only](install.md#install), the service makes no network requests. It keeps [local session history](#local-session-history). If you enable decisions later, setup shows the cost of reading the original logs still on disk.
 
-**What GroveMemory reads for decisions.** The session logs of Claude Code, Codex and Copilot CLI, for all projects on this computer, whether or not a session is connected: what you type, and the reply that it answers. It never changes those logs. [Which messages count](logs.md)
+**What GroveMemory reads for decisions.** The session logs of Antigravity CLI, Claude Code, Codex and Copilot CLI, for all projects on this computer, whether or not a session is connected: what you type, and the reply that it answers. It never changes those logs. [Which messages count](logs.md)
 
 **What stays here.** The memory, its search index and the search itself. Before anything is sent, GroveMemory takes out known secrets, random strings and the words on [your own list](redaction.md).
 
@@ -20,7 +20,7 @@ For frequent searches through long histories, [better ordering](search.md#better
 
 The background service keeps your past sessions searchable. It copies what you typed, what agents said, the commands they ran and parts of the results from the logs of Claude Code, Codex, Copilot CLI and Antigravity CLI into one database, `record.sessions/history.sqlite` beside the record.
 
-Antigravity CLI has search only for now. GroveMemory reads [full transcripts, terminal history and session metadata](logs.md#antigravity-cli) locally. It leaves these conversations out of the decision record even when you enable decisions for other agents.
+For Antigravity CLI, GroveMemory checks [requests against terminal history](logs.md#antigravity-cli) before counting them as typed. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
 
 - **It stays on this computer.** None of it goes to a hosted model, the record, usage reporting or the web app. When an agent [searches it](tools.md#past-sessions), its harness can send what it found to its own model, like everything else in that session.
 - **Known secrets are removed first**, by the same local checks as for decisions: known formats, random strings and the words in `remove.txt`. Names of people can remain. After you add a word, `grovememory redact-again` applies it to what is already there.

@@ -11,7 +11,7 @@ import { Known, messagesFrom, type NewMessage, scanLogs } from "./logs.ts";
 import { Meter } from "./meter.ts";
 import { earliest, inOrder } from "./order.ts";
 import { Pauses, Retry } from "./retry.ts";
-import { saveCopy } from "./save-logs.ts";
+import { saveCopy, saveRewind } from "./save-logs.ts";
 import type { MemorySearch } from "./search.ts";
 import { forEach } from "./workers.ts";
 
@@ -150,8 +150,13 @@ export function createSaver(run: FeedRun, { read, interrupt, requestRound }: OnS
         try {
           if (!settled.has(path) && (await saveCopy(record, path, { growing: true, since })))
             settled.add(path);
+          const withdrawn: NewMessage[] = [];
           const how = {
             notMine: scripted,
+            rewound: async (id: string, at: string, source: NewMessage) => {
+              await saveRewind(record, id, at);
+              withdrawn.push(source);
+            },
             hasLegacy: async (id: string) => waiting.has(id) || record.knows(id),
             allows,
             withoutTerminal,
@@ -163,6 +168,7 @@ export function createSaver(run: FeedRun, { read, interrupt, requestRound }: OnS
           const { messages, end } = await messagesFrom(path, places.get(path) ?? 0, how, (what) => {
             if (what === "written by a script") skipped++;
           });
+          messages.push(...withdrawn);
           // What stops this program can stop `git` too, which then has not said where a session works.
           if (stop.aborted) return;
           const now = clock.now().toISOString();

@@ -12,7 +12,7 @@
 
 You tell one session to hold the release. An hour later another one is about to publish, and it already knows. GroveMemory picks up decisions from what you type, notices when you change your mind, and tells your other sessions. And any agent can look up what happened in any past session, whichever agent it was in.
 
-- **Nothing to write down.** It learns from the conversations you already have in Claude Code, Codex and GitHub Copilot CLI.
+- **Nothing to write down.** It learns from the conversations you already have in Antigravity CLI, Claude Code, Codex and GitHub Copilot CLI.
 - **It knows what holds now.** A new decision replaces the old one. Ask what the rule was last week, and it can still tell you.
 - **It finds what was said and done.** Your words, what agents answered, the commands they ran and what came back. This part runs on your computer, and GroveMemory sends none of it anywhere.
 - **Every answer has a source.** You get the exact words, when they were said and where.
@@ -67,7 +67,7 @@ npm install -g @clockgrove/grovememory
 grovememory setup
 ```
 
-Antigravity CLI (`agy`) has **search only** for now. You can search its sessions from any supported agent and search the others from `agy`. GroveMemory leaves Antigravity conversations out of decisions.
+Antigravity CLI (`agy`) supports both search and decisions. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
 
 GroveMemory is free and open source, all of it. Setup asks whether you want search only, or search with decisions. Decisions are read by hosted models, which you pay for through your own key. You can add them later by running setup again.
 

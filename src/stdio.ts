@@ -6,7 +6,7 @@
  * GROVEMEMORY_USAGE_DIR set, what was given is counted, for the session the agent names.
  */
 import { isSearchOnly, decisionsOff } from "./search-only.ts";
-import { shellSession as session } from "./agents.ts";
+import { shellSession, currentSession as session } from "./agents.ts";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { timeZoneOf } from "./days.ts";
 import { isOff, switches } from "./connect.ts";
@@ -42,7 +42,8 @@ export async function serveLocal(
   const usage = openUsage("server", env);
   const isOn = async () =>
     !settings ||
-    (!(await isOff(settings)) && (!session || (await switches(settings)).allows(session)));
+    (!(await isOff(settings)) &&
+      (!shellSession || (await switches(settings)).allows(shellSession)));
   const server = createServer({
     explainError,
     timeZone: () => timeZoneOf(),

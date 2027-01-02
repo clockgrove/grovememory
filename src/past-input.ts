@@ -1,7 +1,7 @@
 /** What searches need from the record, before the caller and history store are known. */
 import { idsOf, type Item } from "./items.ts";
 import { permissionScope } from "./owner.ts";
-import { idOf, readingsOf, SCRIPT, stemOf } from "./readings.ts";
+import { idOf, readingsOf, excludedReading, REWOUND, stemOf } from "./readings.ts";
 
 export function pastInput(record: readonly Item[]) {
   const { items } = readingsOf(record);
@@ -11,9 +11,12 @@ export function pastInput(record: readonly Item[]) {
   const sessions = new Set<string>();
   const decisions = new Set<string>();
   const hidden = new Set<string>();
+  const withdrawn = new Set<string>();
   for (const item of items) {
-    if (item.kind === "message") sessions.add(item.session);
-    if (item.kind === "reading") read.add(item.message);
+    if (item.kind === "reading") {
+      if (item.by === REWOUND) withdrawn.add(item.message);
+      else read.add(item.message);
+    }
     if (item.kind === "decision") {
       decisions.add(item.id);
       const grant = scope(item).permission;
@@ -24,11 +27,21 @@ export function pastInput(record: readonly Item[]) {
   const markSources = new Set<string>();
   const reread = new Set<string>();
   for (const item of record) {
-    if (item.kind === "decision") markSources.add(item.message);
+    if (item.kind === "message") sessions.add(item.session);
+    // The active view drops withdrawn decisions. Their original readings
+    // still control who can see the words, even during a concurrent write.
+    if (item.kind === "reading" && item.by !== REWOUND && withdrawn.has(item.message)) {
+      read.add(item.message);
+      if (item.decisions.some((d) => d.permission)) hidden.add(item.message);
+    }
+    if (item.kind === "decision") {
+      markSources.add(item.message);
+      if (item.permission && withdrawn.has(item.message)) hidden.add(item.message);
+    }
     if (item.kind === "addition") markSources.add(item.id);
     // Only these sources can lose a reading in readingsOf. Keep their whole
     // history since filtering agent decisions can change the winning match.
-    if (item.kind === "reading" && (item.first || item.replaces || item.by === SCRIPT))
+    if (item.kind === "reading" && (item.first || item.replaces || excludedReading(item)))
       reread.add(item.message);
   }
 
@@ -42,7 +55,7 @@ export function pastInput(record: readonly Item[]) {
   }
 
   const sources = new Map(
-    items
+    record
       .filter((item) => item.kind === "message")
       .filter((item) => hidden.has(item.id))
       .map(({ id, session, saidAt }) => [id, { session, saidAt }]),

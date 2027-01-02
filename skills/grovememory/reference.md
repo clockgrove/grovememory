@@ -1,6 +1,6 @@
 # Tool calls
 
-Run these in the connected session's shell in Claude Code, Codex or GitHub Copilot CLI. Antigravity CLI has search only for now. Use the four past session tools there. Replace the sample ids, cursors and subjects.
+Run these in the connected session's shell in Antigravity CLI, Claude Code, Codex or GitHub Copilot CLI. Replace the sample ids, cursors and subjects.
 
 ## what_holds
 
@@ -30,7 +30,7 @@ grovememory session statement_history decision-id
 ```
 
 - Takes an id, or the start of one, from any other answer.
-- Attribute to the person only the recorded words. `[pasted]` marks text copied from elsewhere, and `[picked]` marks an option they selected.
+- Attribute to the person only the recorded words. `[pasted]` marks text copied from elsewhere, and `[picked]` marks an option they selected. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 ## search_memory
 
