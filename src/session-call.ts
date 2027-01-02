@@ -78,6 +78,7 @@ export async function call(
   let closeLocal: (() => Promise<void>) | undefined;
   let key: string | undefined;
   let recovery: string | undefined;
+  let blocked: string | undefined;
   try {
     if (address) {
       const url = new URL("/mcp", address);
@@ -148,12 +149,12 @@ export async function call(
       const [caller, server] = InMemoryTransport.createLinkedPair();
       const { serveLocal } = await import("./stdio.ts");
       closeLocal = await serveLocal(server, env, (error) => {
+        // A setup error can wrap a folder the sandbox blocks.
+        blocked = error instanceof SessionError ? undefined : writeFailure(error, target || folder);
         recovery =
           error instanceof SessionError
             ? error.recovery
-            : error instanceof SetupError
-              ? error.message
-              : writeFailure(error, target || folder);
+            : (blocked ?? (error instanceof SetupError ? error.message : undefined));
         return recovery;
       });
       await client.connect(caller);
@@ -164,6 +165,8 @@ export async function call(
       undefined,
       address ? undefined : { timeout: 60 * 60 * 1000 },
     );
+    // The arguments were fine, so help with them would only hide what to do.
+    if (result.isError && blocked) return fail(blocked);
     if (result.isError) return fail((recovery ?? "GroveMemory refused the call.") + "\n" + help());
     const content = result.content as { text: string }[];
     const answer = content.map((part) => part.text).join("\n");
