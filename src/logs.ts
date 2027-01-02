@@ -30,6 +30,8 @@ export type NewMessage = Omit<Message, "receivedAt"> & LongMessage;
 export type Redact = (message: NewMessage) => Promise<NewMessage>;
 
 export interface LogOptions {
+  /** A hook tracks delayed terminal writes separately from transcript progress. */
+  awaitingTerminal?: (offset: number) => void;
   /** A previously seen prompt has been taken back in the transcript. */
   rewound?: (message: string, at: string, source: NewMessage) => Promise<void>;
   /** A legacy event may already have been saved before its completed item arrived. */
@@ -2114,13 +2116,19 @@ const UNSEEN = "answers to a question out of sight";
 export async function messagesAfter(
   path: string,
   from: number,
-  options: Pick<LogOptions, "withoutTerminal" | "allows" | "notMine"> = {},
-  confirmed?: (end: number) => void,
+  options: Pick<LogOptions, "withoutTerminal" | "allows" | "notMine" | "known"> = {},
+  confirmed?: (end: number, retry?: number) => void,
 ): Promise<NewMessage[]> {
   const only = { ...options, byFolder: false, withoutCopied: true };
   if (basename(path) === "transcript_full.jsonl") {
-    const { messages, end } = await messagesFrom(path, from, only);
-    confirmed?.(end);
+    let retry: number | undefined;
+    const { messages, end } = await messagesFrom(path, from, {
+      ...only,
+      awaitingTerminal: (offset) => {
+        retry = offset;
+      },
+    });
+    confirmed?.(end, retry);
     return messages;
   }
   for (let back = 1 << 16; ; back *= 16) {

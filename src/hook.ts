@@ -67,6 +67,8 @@ interface Look {
   /** Nothing said before is told: a copy of it can turn up in a log that is new. */
   began: string;
   done: Places;
+  /** Terminal history bytes scanned per brain and first unconfirmed byte per transcript. */
+  terminal?: import("./antigravity-entries.ts").TerminalPositions;
   /** Earlier messages still owed for lack of space, by log. */
   waiting?: Record<string, { from: number; ids: string[] }>;
   /** Where the logs were when the session's context began: at its start or its last compaction. */
@@ -300,7 +302,7 @@ async function prepare(
 ): Promise<News | undefined> {
   const { allows } = await switches(settings);
   const scripted = await notMine(settings);
-  const { copyIn, parentLog, messagesAfter, pastes, projectsOf, scanLogs } = await import(
+  const { Known, copyIn, parentLog, messagesAfter, pastes, projectsOf, scanLogs } = await import(
     "./logs.ts"
   );
   const folder = join(settings, "looks");
@@ -402,9 +404,19 @@ async function prepare(
     for (const [path, backlog] of Object.entries(last.waiting ?? {}))
       if (!Object.hasOwn(sizes, path)) waiting[path] = backlog;
   }
+  const logs = new Known();
+  let terminal: import("./antigravity-entries.ts").TerminalLook | undefined;
   for (const [path, size] of Object.entries(contextOnly ? {} : sizes)) {
     if (antigravity && path === own) continue;
-    const from = done[path] ?? 0;
+    let from = done[path] ?? 0;
+    if (
+      !options.withoutTerminal &&
+      basename(path) === "transcript_full.jsonl" &&
+      (size > from || last.terminal?.retry[path] !== undefined)
+    ) {
+      terminal ??= new (await import("./antigravity-entries.ts")).TerminalLook(last.terminal);
+      from = await terminal.from(path, from);
+    }
     const backlog = last.waiting?.[path];
     const read = async (offset: number, owed?: Set<string>) => {
       for (const message of await messagesAfter(
@@ -414,9 +426,12 @@ async function prepare(
           ...options,
           allows,
           notMine: scripted,
+          known: logs,
         },
-        (end) => {
-          if (!owed) positions[path] = Math.min(size, end);
+        (end, retry) => {
+          if (owed || options.withoutTerminal) return;
+          positions[path] = Math.min(size, end);
+          if (retry !== undefined) terminal?.retry(path, retry);
         },
       )) {
         if ((owed && !owed.has(message.id)) || !isNews(message)) continue;
@@ -621,6 +636,7 @@ async function prepare(
     helpPending: undefined,
     startPending: undefined,
     done: positions,
+    terminal: terminal ? terminal.positions(complete) : complete ? undefined : last.terminal,
     context,
     told: [...told, ...ids],
     versions: { ...versions, ...holds.versions },

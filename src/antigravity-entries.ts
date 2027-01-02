@@ -81,6 +81,82 @@ export async function antigravityCopy(path: string) {
   }
 }
 
+/** Read one history tail per brain, even when many conversations are waiting. */
+async function terminalUpdates(brain: string, offset?: number) {
+  const path = join(dirname(brain), "history.jsonl");
+  const sessions = new Set<string>();
+  try {
+    const size = (await stat(path)).size;
+    if (offset === undefined || size === offset) return { end: size, sessions };
+    if (offset) {
+      const file = await open(path, "r");
+      try {
+        const last = Buffer.alloc(1);
+        await file.read(last, 0, 1, offset - 1);
+        // Replaced file, or a partial row at watcher startup.
+        if (size < offset || last[0] !== 10) offset = 0;
+      } finally {
+        await file.close();
+      }
+    }
+    for await (const { line, end, whole } of lines(path, offset)) {
+      const id = parse(line)?.conversationId;
+      if (isSessionId(id)) sessions.add(id);
+      if (whole || isSessionId(id)) offset = end;
+    }
+    return { end: offset, sessions };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { end: 0, sessions };
+    throw error;
+  }
+}
+
+export interface TerminalPositions {
+  history: Record<string, number>;
+  retry: Record<string, number>;
+}
+
+/** A hook can advance through model output while a request awaits its terminal
+ * row. Only a change in that conversation's history reopens the earlier bytes. */
+export class TerminalLook {
+  #updates = new Map<string, Set<string>>();
+  #last?: TerminalPositions;
+  #next: TerminalPositions = { history: {}, retry: {} };
+
+  constructor(last?: TerminalPositions) {
+    this.#last = last;
+  }
+
+  async from(path: string, done: number) {
+    const log = conversation(path);
+    if (!log) return done;
+    const { brain, session } = log;
+    if (!this.#updates.has(brain)) {
+      const { end, sessions } = await terminalUpdates(brain, this.#last?.history[brain]);
+      this.#next.history[brain] = end;
+      this.#updates.set(brain, sessions);
+    }
+    const prior = this.#last?.retry[path];
+    if (prior === undefined) return done;
+    if (this.#updates.get(brain)!.has(session)) return Math.min(done, prior);
+    this.retry(path, prior);
+    return done;
+  }
+
+  retry(path: string, offset: number) {
+    this.#next.retry[path] = Math.min(this.#next.retry[path] ?? offset, offset);
+  }
+
+  positions(complete: boolean) {
+    if (!complete && this.#last) {
+      // A missing log may have had a terminal event during this scan.
+      for (const [path, offset] of Object.entries(this.#last.retry)) this.retry(path, offset);
+      Object.assign(this.#next.history, this.#last.history);
+    }
+    return Object.keys(this.#next.retry).length ? this.#next : undefined;
+  }
+}
+
 /** Terminal history may arrive after the last write to the transcript.
  * Follow complete lines and notify only the conversations named in them. */
 export function terminalChanges(
@@ -92,34 +168,14 @@ export function terminalChanges(
   let offset = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
   let work = Promise.resolve();
   async function scan() {
-    const file = await open(path, "r");
-    try {
-      const { size } = await file.stat();
-      if (size === offset) return;
-      if (offset) {
-        const last = Buffer.alloc(1);
-        await file.read(last, 0, 1, offset - 1);
-        // Replaced file, or a partial row at watcher startup.
-        if (size < offset || last[0] !== 10) offset = 0;
-      }
-    } finally {
-      await file.close();
-    }
-    const sessions = new Set<string>();
-    for await (const { line, end, whole } of lines(path, offset)) {
-      const id = parse(line)?.conversationId;
-      if (isSessionId(id)) sessions.add(id);
-      if (whole) offset = end;
-    }
-    for (const session of sessions)
+    const updates = await terminalUpdates(brain, offset);
+    offset = updates.end;
+    for (const session of updates.sessions)
       changed(join(brain, session, ".system_generated/logs/transcript_full.jsonl"));
   }
   return (name: string | null) => {
     if (name !== null && name !== "history.jsonl") return;
-    work = work.then(scan).catch((error) => {
-      if (error.code === "ENOENT") offset = 0;
-      else failed(error);
-    });
+    work = work.then(scan).catch(failed);
   };
 }
 
@@ -256,6 +312,7 @@ export async function visitAntigravity(
   filters: {
     decisions?: {
       reached(end: number): void;
+      awaitingTerminal?: (offset: number) => void;
       steps: Step[];
       removed: Map<NewMessage, string>;
       from: number;
@@ -289,7 +346,7 @@ export async function visitAntigravity(
   for await (const { line, end, size, whole } of lines(path, 0)) {
     if (filters.decisions) {
       if (!whole) break;
-      if (!awaitingHistory) filters.decisions.reached(end);
+      if (!awaitingHistory || filters.decisions.awaitingTerminal) filters.decisions.reached(end);
     }
     const row = parse(line);
     const step = row?.step_index;
@@ -343,7 +400,7 @@ export async function visitAntigravity(
         // Terminal history may be flushed after the transcript. Recheck
         // from this row on the next scan, even if only history changed.
         awaitingHistory = true;
-        filters.decisions.reached(end - size - 1);
+        (filters.decisions.awaitingTerminal ?? filters.decisions.reached)(end - size - 1);
       }
       if (count && !info.parent && !filters.notMine(request))
         await sink.entry({ ...source, id, at, kind: "typed", text: request, ...reply });
@@ -451,7 +508,13 @@ export async function antigravityMessages(
     ? (options.known.antigravity ??= new AntigravityIndex())
     : new AntigravityIndex();
   const info = (await index.load(brain)).get(session);
-  if (!info || (!info.prompts.length && !info.slash) || info.parent) return [];
+  if (!info || (!info.prompts.length && !info.slash) || info.parent) {
+    if (options.awaitingTerminal) {
+      if (!info?.parent) options.awaitingTerminal(from);
+      reached((await stat(path)).size);
+    }
+    return [];
+  }
   if (from && (await stat(path)).size === from) return [];
   const steps: Step[] = [];
   const removed = new Map<NewMessage, string>();
@@ -494,7 +557,7 @@ export async function antigravityMessages(
       allows,
       acceptsContext: options.acceptsContext ?? (() => true),
       notMine: options.notMine ?? (() => false),
-      decisions: { reached, steps, removed, from },
+      decisions: { reached, steps, removed, from, awaitingTerminal: options.awaitingTerminal },
     },
   );
   for (const [message, at] of removed) await options.rewound?.(message.id, at, message);

@@ -1,9 +1,10 @@
+import { look } from "../src/hook.ts";
 import { createSaver } from "../src/saving.ts";
 import { watchLogs } from "../src/watch.ts";
 import { feedRun } from "./helpers/feed.ts";
 import { scripted, search } from "./helpers/models.ts";
 import assert from "node:assert/strict";
-import { appendFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -297,4 +298,52 @@ test("Antigravity terminal history wakes the saver without transcript growth", {
     unread(await record.items()).map((m) => m.text),
     [text],
   );
+});
+
+test("Antigravity hook advances past unmatched logs and wakes only on new evidence", async (t) => {
+  const { root, brain, log } = await logs(t);
+  await mkdir(brain);
+  const check = async () => {
+    const news = await look(
+      { session_id: "gate", hook_event_name: "UserPromptSubmit" },
+      [brain],
+      root,
+      async () => testRedactor(),
+    );
+    await news?.saved();
+    return news?.text ?? "";
+  };
+  await check();
+  const request = (n: number, text: string) =>
+    input(n, text, { created_at: "2099-01-01T00:00:00Z" });
+  const script = await log("batch", request(1, "Script"), []);
+  const helper = await log("helper", request(1, "Helper"), ["Helper"]);
+  {
+    using db = new DatabaseSync(join(root, "conversation_summaries.db"));
+    db.exec(
+      "CREATE TABLE conversation_summaries(conversation_id TEXT,parent_conversation_id TEXT); INSERT INTO conversation_summaries VALUES ('helper','bed')",
+    );
+  }
+  const bed = await log("bed", request(1, "Expanded") + request(2, "Add mint"), ["Add mint"]);
+  await appendFile(
+    join(root, "history.jsonl"),
+    JSON.stringify({ conversationId: "bed", type: "slash", display: "/plan" }) + "\n",
+  );
+  const late = await log("late", request(1, "Plant ivy"), []);
+  assert.match(await check(), /Add mint/);
+  const state = async () => JSON.parse(await readFile(join(root, "looks/gate.json"), "utf8"));
+  const first = await state();
+  for (const path of [script, helper, bed, late])
+    assert.equal(first.done[path], (await stat(path)).size);
+  assert.deepEqual(first.terminal.retry, { [script]: 0, [bed]: 0, [late]: 0 });
+  assert.equal(await check(), "");
+  await appendFile(bed, row(3, "MODEL_RESPONSE", "The bed is ready"));
+  assert.equal(await check(), "");
+  assert.equal((await state()).done[bed], (await stat(bed)).size);
+  await log("late", "", ["Plant ivy"]);
+  const next = await check();
+  assert.match(next, /Plant ivy/);
+  assert.doesNotMatch(next, /Script|Helper|Expanded|Add mint/);
+  assert.deepEqual((await state()).terminal.retry, { [script]: 0, [bed]: 0 });
+  assert.equal(await check(), "");
 });
