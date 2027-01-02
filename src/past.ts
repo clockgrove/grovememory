@@ -1,3 +1,4 @@
+import { searchAgents } from "./agents.ts";
 import { SessionError } from "./failure.ts";
 import { existsSync } from "node:fs";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
@@ -77,6 +78,10 @@ async function historyContext(
       db.exec("CREATE TEMP TABLE watched(key TEXT PRIMARY KEY) WITHOUT ROWID");
       db.prepare("INSERT INTO watched SELECT value FROM json_each(?)").run(JSON.stringify(watched));
     }
+    db.exec("CREATE TEMP TABLE searchOnly(harness TEXT PRIMARY KEY) WITHOUT ROWID");
+    const add = db.prepare("INSERT INTO searchOnly VALUES (?)");
+    add.run("opencode");
+    for (const agent of searchAgents) add.run(agent.harness);
     // Session and id predicates on this view use the history indexes. A window
     // need not enumerate the rest of the history to decide whether a row is safe.
     db.exec(`CREATE TEMP VIEW pendingMessages AS
@@ -86,7 +91,7 @@ async function historyContext(
       CROSS JOIN items i ON i.s=s.n
       WHERE i.kind='typed' AND i.helper='' AND NOT i.automated
       -- Search-only sessions never receive a decision reading.
-      AND s.harness <> 'opencode'
+      AND s.harness NOT IN searchOnly
       -- One prompt of a script marks a whole Copilot session, also what is typed there.
       AND NOT (s.harness='claude-code' AND coalesce(f.marked,0) AND NOT coalesce(f.human,0))
       AND i.at >= max((SELECT since FROM scope),coalesce(a.through,''))

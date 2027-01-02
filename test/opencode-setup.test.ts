@@ -21,6 +21,19 @@ async function installation(t: TestContext) {
 
 const install = ["setup", "--search-only", "--no-rerank"];
 
+test("Pi and OpenCode can be installed, checked and removed together", async (t) => {
+  const h = await installation(t);
+  const agent = join(h.root, ".pi", "agent");
+  await mkdir(agent, { recursive: true });
+  h.cli(install);
+  const check = h.cli(["setup", "--check"]);
+  assert.match(check, /OpenCode instructions OK/);
+  assert.match(check, /Pi search extension OK/);
+  h.cli(["uninstall"]);
+  for (const file of [join(agent, "extensions/grovememory.ts"), join(h.settings, "opencode.md")])
+    await assert.rejects(readFile(file), { code: "ENOENT" });
+});
+
 test("OpenCode alone gets local search instructions without any startup code or plugin", async (t) => {
   const h = await installation(t);
   assert.match(h.cli(install), /OpenCode instructions OK/);

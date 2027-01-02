@@ -11,7 +11,7 @@ import { CopilotLog, unattendedPrompt } from "./copilot-logs.ts";
 import { CodexLog } from "./codex-logs.ts";
 import { isOpenCodeRoot, openCodeRoot } from "./opencode.ts";
 import { antigravityChild } from "./antigravity.ts";
-import { agents, readerFor } from "./agents.ts";
+import { agents, readerFor, searchAgents, searchRoots, type SearchHarness } from "./agents.ts";
 import { inOrder } from "./order.ts";
 import { git } from "./git.ts";
 import { createZstdDecompress } from "node:zlib";
@@ -287,6 +287,8 @@ export type LogLevel =
   | "project"
   | "session"
   | "remote"
+  | "history-root"
+  | "history-project"
   | "sessions"
   | "year"
   | "month"
@@ -313,7 +315,10 @@ export function logChild(level: LogLevel, name: string, history = false) {
   }
   if (level === "session-state") return "copilot";
   if (level === "copilot") return name === "events.jsonl" ? "log" : undefined;
-  if (level === "sessions") return /^\d{4}$/.test(name) ? "year" : undefined;
+  if (level === "history-root") return name.endsWith(".jsonl") ? "log" : "history-project";
+  if (level === "history-project") return name.endsWith(".jsonl") ? "log" : undefined;
+  if (level === "sessions")
+    return /^\d{4}$/.test(name) ? "year" : history ? "history-project" : undefined;
   if (level === "year") return /^\d{2}$/.test(name) ? "month" : undefined;
   if (level === "month") return /^\d{2}$/.test(name) ? "day" : undefined;
   if (level === "day") return name.endsWith(".jsonl") ? "log" : undefined;
@@ -371,7 +376,11 @@ export async function scanLogs(
       const child =
         archives && (level === "day" || level === "root") && entry.name.endsWith(".jsonl.zst")
           ? "log"
-          : logChild(level, entry.name, level === "brain" && includeHelpers);
+          : logChild(
+              level,
+              entry.name,
+              (level === "brain" && includeHelpers) || (level === "sessions" && archives),
+            );
       if (!child) continue;
       const path = join(folder, entry.name);
       try {
@@ -394,6 +403,7 @@ export async function scanLogs(
     return any;
   };
 
+  const extra = archives ? searchRoots() : [];
   for (const folder of Array.isArray(source) ? source : source.roots) {
     if (!Array.isArray(source) && isOpenCodeRoot(folder)) continue;
     if (!isAbsolute(folder)) throw new Error("Name each folder of logs by its full path.");
@@ -405,8 +415,9 @@ export async function scanLogs(
         continue;
       }
       const cwd = await realpath(folder);
-      const level = basename(folder);
+      const level = extra.includes(folder) ? "history-root" : basename(folder);
       if (
+        level === "history-root" ||
         level === "sessions" ||
         level === "session-state" ||
         (level === "brain" &&
@@ -432,6 +443,8 @@ export async function scanLogs(
         if (!any) throw noLogs(folder);
       } else if (!(await scan(cwd, "root"))) skipped.add(folder);
     } catch (error) {
+      // An agent may have been installed before its first session. The watcher still waits for it.
+      if (extra.includes(folder) && (error as NodeJS.ErrnoException).code === "ENOENT") continue;
       if (Array.isArray(source) || !unavailableFolder(error)) throw error;
       complete = false;
       firstError ??= error;
@@ -698,7 +711,7 @@ function statement(row: Row) {
 }
 
 /** What a message was answering: its text, the model that wrote it and when. */
-function answeringOf({ at, text, model }: { at: string; text: string; model?: string }) {
+export function answeringOf({ at, text, model }: { at: string; text: string; model?: string }) {
   const time = new Date(at);
   return {
     answering: text.toWellFormed(),
@@ -888,13 +901,23 @@ function invalidHeader(row: Row) {
 }
 
 /** Read only enough of a changed log to link helpers before importing any entries. */
-export async function historyHeader(path: string, harness?: "codex" | "copilot") {
+export async function historyHeader(path: string, harness?: "codex" | "copilot" | SearchHarness) {
+  const expected = searchAgents.find((agent) => agent.harness === harness);
   for await (const { line } of storeLines(path, 0, 8192)) {
     let row: Row;
     try {
       row = JSON.parse(line);
     } catch {
-      continue;
+      if (!expected) continue;
+    }
+    const agent =
+      expected ?? (!harness && searchAgents.find((candidate) => candidate.matches(row)));
+    if (agent) {
+      if (agent.header(row)) return { harness: agent.harness };
+      const warning = "Skipping unknown " + agent.name + " session format: " + path;
+      if (process.send && process.connected) process.send({ warning });
+      else console.error(warning);
+      return;
     }
     if (typeof row?.type !== "string" || invalidHeader(row)) continue;
     if ((!harness || harness === "codex") && row?.type === "session_meta")
@@ -2036,6 +2059,8 @@ export async function copiedInto(
     } catch {
       continue;
     }
+    for (const agent of searchAgents)
+      if (agent.matches(row)) return { copy: agent.copy(row), own: true };
     if (row?.type === "session_meta") {
       const meta = row.payload;
       const session = meta?.id;
