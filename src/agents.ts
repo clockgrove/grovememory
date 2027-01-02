@@ -109,11 +109,10 @@ export function readerFor(first: FirstRow) {
   }
 }
 export const afterTools = (event: string) => agents.some((agent) => agent.afterTools === event);
-export const shellAgents = [pi, ...agents];
+export const shellAgents: Pick<Agent, "name" | "binary" | "session" | "rootSession" | "harness">[] =
+  [pi, ...agents];
 export const shellAgent = shellAgents.find((agent) => process.env[agent.session]);
 // Connection controls follow the root. Permission checks use the caller itself.
 export const currentSession = shellAgent && process.env[shellAgent.session];
 export const shellSession =
-  shellAgent &&
-  (("rootSession" in shellAgent && shellAgent.rootSession && process.env[shellAgent.rootSession]) ||
-    currentSession);
+  shellAgent && ((shellAgent.rootSession && process.env[shellAgent.rootSession]) || currentSession);
