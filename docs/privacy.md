@@ -12,13 +12,17 @@ With search only, sessions connect automatically. Any shell running as you can u
 
 With decisions, setup asks whether new sessions should connect automatically (default yes). **Connected sessions hear what you type in other sessions.** Automatic connection waits for evidence of an interactive run in the log. Unattended runs need a manual connection. If you decline or have never answered, only sessions connected by hand and their copies hear updates. Connecting never transfers permission.
 
-Use `grovememory connect off` in a session to stop delivery and session commands. Copies inherit that choice until switched separately. The [page switch and global pause](hook.md) also apply to automatic connections. Disconnecting leaves the history on disk.
+Use `grovememory connect off` in a session to stop delivery and commands that use that session’s id. Copies inherit that choice until switched separately. The [page switch and global pause](hook.md) also apply to automatic connections. Disconnecting leaves the history on disk.
+
+Even with decisions on, any shell running as you can set `OPENCODE=1` or `GROVEMEMORY_PI_ROAM=1` and use the four [past session tools](tools.md#past-sessions) without a session id. This gives search only. Switching off one session cannot stop these searches. Use the [global switch](hook.md) to stop them.
 
 ## Local session history
 
 For frequent searches through long histories, [better ordering](search.md#better-ordering-for-past_find) uses the graphics card. Setup downloads the model (300 MB on Linux, 600 MB on Apple silicon), NVIDIA files on Linux (713 MB) and GroveIndex if needed (allow 350 MB). These downloads contain no session data. At search time the question and visible passages go over a private Unix socket to the history service on this computer. It accepts at most 1 MiB per request, returns only scores and saves a duration. It has no network listener. Turn it off with `grovememory rerank off` or add `--remove` to delete its files.
 
-The background service keeps your past sessions searchable. It reads the logs of Claude Code, Codex, Copilot CLI, Antigravity CLI and Pi and the local OpenCode database. It copies what you typed, what agents said, the commands they ran and parts of the results into `record.sessions/history.sqlite` beside the record. OpenCode sessions are used for search only.
+The background service keeps your past sessions searchable. It reads the logs of Claude Code, Codex, Copilot CLI, Antigravity CLI and Pi, along with the local databases of OpenCode and [Pi Roam](logs.md#pi-roam). It copies what you typed, what agents said, the commands they ran and parts of the results into `record.sessions/history.sqlite` beside the record. OpenCode sessions are used for search only.
+
+Pi Roam has search only. History includes messages from other participants under their names. Only sessions stored on this computer are read.
 
 [Pi](logs.md#pi) has search only. Its messages stay out of the record used for decisions.
 

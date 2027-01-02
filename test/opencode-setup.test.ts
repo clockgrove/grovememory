@@ -78,8 +78,12 @@ test("OpenCode keeps JSONC comments, other instructions and later edits", async 
   assert.equal(await readFile(file, "utf8"), original.replace("night", "day"));
 });
 
-test("OpenCode stays out of the first decisions preview", async (t) => {
+test("OpenCode, Pi and Pi Roam get search instructions and stay out of the decisions preview", async (t) => {
   const h = await installation(t);
+  await mkdir(join(h.root, ".pi", "agent"), { recursive: true });
+  const pis =
+    process.platform === "darwin" ? "Library/Application Support/Pi/pis" : ".local/share/pi/pis";
+  await mkdir(join(h.root, pis, "orchard"), { recursive: true });
   const project = join(h.logs, "garden");
   await mkdir(project, { recursive: true });
   await writeFile(
@@ -96,6 +100,8 @@ test("OpenCode stays out of the first decisions preview", async (t) => {
   );
   const out = h.setup("made-up\neverything\n3\n");
   assert.match(out, /Everything - 1 new messages/);
+  assert.match(out, /Pi search extension OK/);
+  assert.match(out, /Pi Roam search block OK/);
   assert.match(out, /OpenCode instructions OK/);
   assert.match(await readFile(h.unit, "utf8"), /\.local\/share\/opencode/);
 });

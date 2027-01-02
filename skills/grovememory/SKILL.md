@@ -10,7 +10,7 @@ OpenCode has search only. Use the four past session commands in its shell withou
 
 With search only, sessions connect automatically and the four past session tools also work without a session id. With decisions on, automatic connection requires a yes in setup and a log showing an interactive session. Unattended runs need a manual connection. Try the tool directly. `grovememory connect` lists only manual switches alongside the default.
 
-Use the current conversation and repository first. If they answer the question, skip past sessions. For a past decision, check what holds. For what happened, look across Claude Code, Codex, GitHub Copilot CLI, Antigravity CLI, OpenCode and Pi on this computer. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
+Use the current conversation and repository first. If they answer the question, skip past sessions. For a past decision, check what holds. For what happened, look across Claude Code, Codex, GitHub Copilot CLI, Antigravity CLI, OpenCode, Pi and Pi Roam on this computer. Pi Roam has search only. Prefix each history command there with `GROVEMEMORY_PI_ROAM=1` to search without a connection even when decisions are on. Only messages from the Pi owner count as typed. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 Pi has search only. Use the four past session tools in its shell. To limit results to Pi sessions, pass `--harness pi`. Older unattended Pi prompts can look like typed messages.
 

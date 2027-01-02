@@ -36,6 +36,8 @@ For agents with decisions, the first look only sets a starting point. To test, h
 
 ## Past session not found
 
+For Pi Roam, check that the session is stored locally. Look for reports of missing, busy or unsupported databases. Retry busy stores later. Search with `--harness pi-roam` and use `past_grep` for messages from anyone besides the Pi owner.
+
 1. Run `grovememory service status`. If the service is stopped, entries since then are missing. While it fills the store for the first time, each answer says how far it is, the newest sessions first.
 2. Try `past_grep` with a word that must be in it. `past_find` ranks and shows only the best matches.
 3. Ask the person whether the session, its project or everything before a day was removed or left out. Removed history isn't read in again.

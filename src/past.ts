@@ -81,6 +81,7 @@ async function historyContext(
     db.exec("CREATE TEMP TABLE searchOnly(harness TEXT PRIMARY KEY) WITHOUT ROWID");
     const add = db.prepare("INSERT INTO searchOnly VALUES (?)");
     add.run("opencode");
+    add.run("pi-roam");
     for (const agent of searchAgents) add.run(agent.harness);
     // Session and id predicates on this view use the history indexes. A window
     // need not enumerate the rest of the history to decide whether a row is safe.
@@ -316,7 +317,11 @@ export function entryHeader(row: Row, local: (at: string) => string, title = "")
         ? "person"
         : "agent";
   const source = title ? JSON.stringify(ends(title, 120)) : String(row.session).slice(0, 12);
-  return `#${row.rowid} ${local(String(row.at))} ${row.harness} ${source} · ${who} · ${row.kind}`.replace(
+  const project =
+    row.harness === "pi-roam" && row.project
+      ? " · project " + JSON.stringify(ends(String(row.project), 120))
+      : "";
+  return `#${row.rowid} ${local(String(row.at))} ${row.harness} ${source}${project} · ${who} · ${row.kind}`.replace(
     /[\r\n\v\f\u0085\u2028\u2029]/g,
     " ",
   );
