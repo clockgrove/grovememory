@@ -33,8 +33,10 @@ const digest = (text: string) => createHash("sha256").update(text.trim()).digest
 function read(db: DatabaseSync) {
   db.exec("BEGIN");
   function* rows(table: string) {
+    const filter =
+      table === "messages" ? " WHERE json_extract(payload_json,'$.role') IS NOT 'assistant'" : "";
     for (const row of db
-      .prepare("SELECT payload_json FROM orchestration_v2_projection_" + table)
+      .prepare("SELECT payload_json FROM orchestration_v2_projection_" + table + filter)
       .iterate())
       yield JSON.parse(String(row.payload_json));
   }
@@ -64,7 +66,7 @@ function read(db: DatabaseSync) {
     sessions.set(native, target);
   }
   for (const row of rows("messages")) {
-    if (row.role === "assistant" || row.role === "system") continue;
+    if (row.role === "system") continue;
     const m = message.parse(row);
     const target = threads.get(m.threadId);
     if (!target) continue;
@@ -107,14 +109,20 @@ export function t3(): { sessions: Map<string, T3Thread>; problem?: string } {
 const note =
   /^\[T3 Code: (?:the agent in T3 thread "(?:[^"\\]|\\.)*"(?: on linked environment "(?:[^"\\]|\\.)*")? sent this message, not the user\.|scheduled task "(?:[^"\\]|\\.)*" sent this prompt, not the user typing in this chat\.|this message came through T3 Code's tools, not from the user typing in this chat\.)\](?:\r?\n\r?\n|$)/;
 
-export function t3Prompt(thread: T3Thread | undefined, raw: string, time: number) {
-  const text = raw.replace(note, "");
-  if (text !== raw) return { text, typed: false };
-  // A thread may switch providers. Never consume a prompt just because it
-  // comes next in that thread. Its projection precedes its native log row.
-  const matches = thread?.prompts.get(digest(text));
-  const index = matches?.findLastIndex((m) => m.at <= time) ?? -1;
-  const match = matches?.[index];
-  const typed = match && matches?.[index - 1]?.at !== match.at ? match.typed : undefined;
-  return { text, typed };
+// Each native log has its own cursor, even when it shares a thread.
+export function t3Prompts() {
+  const used = new Set<object>();
+  return (thread: T3Thread | undefined, raw: string, time: number) => {
+    const text = raw.replace(note, "");
+    if (text !== raw) return { text, typed: false };
+    // A thread may switch providers. Never consume a prompt just because it
+    // comes next in that thread. Its projection precedes its native log row.
+    const matches = thread?.prompts.get(digest(text));
+    const index = matches?.findLastIndex((m) => m.at <= time) ?? -1;
+    const match = matches?.[index];
+    if (!match || used.has(match) || matches?.[index - 1]?.at === match.at)
+      return { text, typed: undefined };
+    used.add(match);
+    return { text, typed: match.typed };
+  };
 }

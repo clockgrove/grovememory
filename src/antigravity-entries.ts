@@ -1,3 +1,4 @@
+import { t3, t3Prompts, type T3Thread } from "./t3.ts";
 import { existsSync, statSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -325,6 +326,7 @@ export async function visitAntigravity(
   info: Details,
   sink: Sink,
   filters: {
+    t3Sessions?: Map<string, T3Thread>;
     decisions?: {
       reached(end: number): void;
       awaitingTerminal?: (offset: number) => void;
@@ -339,9 +341,11 @@ export async function visitAntigravity(
   },
 ) {
   const { session } = conversation(path)!;
+  const t3Prompt = t3Prompts();
+  const thread = (filters.t3Sessions ?? t3().sessions).get(session);
   const project =
     filters.projects?.[session] === undefined
-      ? await projectOf(info.workspace)
+      ? (thread?.project ?? (await projectOf(info.workspace)))
       : projectName(filters.projects[session]);
   const source = {
     session,
@@ -403,7 +407,9 @@ export async function visitAntigravity(
     if (row.type === "USER_INPUT" && row.source === "USER_EXPLICIT") {
       pending.length = 0;
       if (!filters.decisions && Number.isSafeInteger(step)) context.push({ step, reply });
-      const request = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(text)?.[1]?.trim();
+      const raw = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(text)?.[1]?.trim();
+      const prompt = raw && (thread || !interactive) ? t3Prompt(thread, raw, time) : undefined;
+      const request = prompt?.text ?? raw;
       if (!request) {
         reply = undefined;
         continue;
@@ -411,13 +417,13 @@ export async function visitAntigravity(
       const digest = hash(request);
       const count = prompts.get(digest) ?? 0;
       if (count) prompts.set(digest, count - 1);
-      else if (filters.decisions && !awaitingHistory && end > filters.decisions.from) {
+      else if (!thread && filters.decisions && !awaitingHistory && end > filters.decisions.from) {
         // Terminal history may be flushed after the transcript. Recheck
         // from this row on the next scan, even if only history changed.
         awaitingHistory = true;
         (filters.decisions.awaitingTerminal ?? filters.decisions.reached)(end - size - 1);
       }
-      if (count && !info.parent && !filters.notMine(request))
+      if ((thread ? prompt?.typed : count) && !info.parent && !filters.notMine(request))
         await sink.entry({ ...source, id, at, kind: "typed", text: request, ...reply });
       else
         await sink.entry({ ...source, id, at, kind: "message", text: request, unattended: true });
@@ -523,8 +529,10 @@ export async function antigravityMessages(
   const index = options.known
     ? (options.known.antigravity ??= new AntigravityIndex())
     : new AntigravityIndex();
-  const info = (await index.load(brain)).get(session);
-  if (!info || (!info.prompts.length && !info.slash) || info.parent) {
+  const t3Sessions = options.t3Sessions ?? t3().sessions;
+  const thread = t3Sessions.get(session);
+  const info = (await index.load(brain)).get(session) ?? { prompts: [] };
+  if ((!thread && !info.prompts.length && !info.slash) || info.parent) {
     if (options.awaitingTerminal) {
       if (!info?.parent) options.awaitingTerminal(from);
       reached((await stat(path)).size);
@@ -562,13 +570,14 @@ export async function antigravityMessages(
           saidAt: entry.at,
           ...body,
           ...(project && { project }),
-          ...(info.title && { title: info.title }),
+          ...((thread?.title || info.title) && { title: thread?.title || info.title }),
           ...(answering && answeringAt && { answering, answeringAt }),
           ...(cut && { pointer: `Antigravity CLI session ${session}, step ${step.index}` }),
         };
       },
     },
     {
+      t3Sessions,
       projects: options.projects,
       allows,
       acceptsContext: options.acceptsContext ?? (() => true),

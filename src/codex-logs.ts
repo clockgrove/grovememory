@@ -57,6 +57,8 @@ export class CodexLog {
   model?: string;
   readonly #began: number;
   #copied = false;
+  readonly t3: boolean;
+  #userTurn = false;
   #automated = false;
   #review: { text: string; turn: number; copied: boolean; legacyIds: string[] } | undefined;
   readonly forkedFrom?: string;
@@ -87,6 +89,7 @@ export class CodexLog {
   }
 
   constructor(meta: Row, history = false) {
+    this.t3 = meta?.originator === "T3 Code";
     this.#began = Math.floor(Date.parse(meta?.timestamp) / 1000);
     this.terminal =
       meta?.source === "cli" ||
@@ -138,6 +141,7 @@ export class CodexLog {
     if (type === "event_msg" && payload.type === "task_started") {
       this.#turn++;
       const trigger = payload.turn_attribution?.turn_trigger;
+      this.#userTurn = trigger === "user";
       // Older forks re-stamp copied rows but retain the original turn's start.
       // A person can steer a goal or submit a queued message.
       this.#copied = payload.started_at < this.#began;
@@ -173,7 +177,8 @@ export class CodexLog {
       this.#review = review
         ? { text: review.text, turn: this.#turn + 1, copied: false, legacyIds: [] }
         : undefined;
-    if (!review && this.#automated && !this.#copied && !this.helper && !this.unattended) return;
+    if (!this.t3 && !review && this.#automated && !this.#copied && !this.helper && !this.unattended)
+      return;
     if (!review && this.#copied) {
       if (allowed()) {
         this.#reply = undefined;
@@ -211,6 +216,7 @@ export class CodexLog {
       uuid,
       legacyIds: this.#review?.legacyIds ?? (migrated && legacyId ? [legacyId] : undefined),
       agent: "codex",
+      ...(this.t3 && { userTurn: this.#userTurn }),
       pointer: `Codex session ${this.session}, byte ${offset}`,
       origin: { kind: "human" },
       promptSource: this.terminal ? "typed" : undefined,
