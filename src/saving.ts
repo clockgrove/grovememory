@@ -22,9 +22,13 @@ interface OnSave {
   read(): void;
   interrupt(): boolean;
   requestRound(): void;
+  beforeExtract?(): Promise<void> | undefined;
 }
 
-export function createSaver(run: FeedRun, { read, interrupt, requestRound }: OnSave) {
+export function createSaver(
+  run: FeedRun,
+  { read, interrupt, requestRound, beforeExtract }: OnSave,
+) {
   const { options, clock, started, folders, local, stop, meters, say, fail, hasFailed } = run;
   const { settings, usage, happened, since, withoutTerminal = false } = options;
   /** Inspect growth alongside a long history save. Only user messages interrupt it. */
@@ -326,6 +330,7 @@ export function createSaver(run: FeedRun, { read, interrupt, requestRound }: OnS
         stop,
         since,
         clock.now().getTime(),
+        beforeExtract,
       );
     } catch (error) {
       await fail("messages", error);

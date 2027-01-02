@@ -191,38 +191,58 @@ export class Ready {
     const batches = this.#batches();
     if (!batches) return;
     const { kept, last } = batches;
-    const paths: string[] = [];
-    const positions: number[] = [];
-    const items: (Item | null)[] = [];
     const folder = new LocalFolder(dirname(this.#file));
     const scan = await prepared?.result;
-    const directories = folder.directories();
-    const checked = scan?.directories === directories ? scan.stamps.split("\n") : undefined;
-    for (const file of checked ?? this.#paths()) {
-      if (!file) continue;
-      const stamp = checked ? file : folder.stamp(file)?.trimEnd();
-      if (!stamp) return;
-      const known = kept.get(stamp);
-      if (known === undefined) {
-        const path = checked ? file.slice(0, file.indexOf(":")) : file;
-        if (checked && !itemIdPattern.test(path.slice(path.lastIndexOf("/") + 1, -3))) continue;
-        paths.push(path);
-        positions.push(items.length);
-        items.push(null);
-      } else {
-        kept.delete(stamp);
-        items.push(known);
+    let directories = folder.directories();
+    const added: Item[] = [];
+    let items: (Item | null)[];
+    // A publication can sort before any file already seen. Rebuild the order from
+    // metadata, requiring every previous stamp (including additions) to survive.
+    for (let pass = 1; ; pass++) {
+      // Under a sustained backfill take the fourth listing as our snapshot.
+      // Later additions belong to the next search. Replacements and removals
+      // must still invalidate this one even if they race the last file read.
+      const lastPass = pass === 4;
+      const changes = lastPass ? folder.changes() : undefined;
+      const paths: string[] = [];
+      const positions: number[] = [];
+      items = [];
+      let matched = 0;
+      const checked = scan?.directories === directories ? scan.stamps.split("\n") : undefined;
+      for (const file of checked ?? this.#paths()) {
+        if (!file) continue;
+        const stamp = checked ? file : folder.stamp(file)?.trimEnd();
+        if (!stamp) return;
+        const known = kept.get(stamp);
+        if (known === undefined) {
+          const path = checked ? file.slice(0, file.indexOf(":")) : file;
+          if (checked && !itemIdPattern.test(path.slice(path.lastIndexOf("/") + 1, -3))) continue;
+          paths.push(path);
+          positions.push(items.length);
+          items.push(null);
+        } else {
+          matched++;
+          items.push(known);
+        }
       }
+      if (matched !== kept.size) return;
+      const fresh = paths.length ? await record.additions(paths) : [];
+      if (!fresh) return;
+      for (const [i, item] of fresh.entries()) {
+        const stamp = record.stampOf(item);
+        if (!stamp || folder.stamp(paths[i]!) !== stamp) return;
+        kept.set(stamp.trimEnd(), item);
+        added.push(item);
+        items[positions[i]!] = item;
+      }
+      const after = folder.directories();
+      if (after === directories) break;
+      if (lastPass) {
+        if (changes === undefined || folder.changes() !== changes) return;
+        break;
+      }
+      directories = after;
     }
-    if (kept.size) return;
-    const added = paths.length ? await record.additions(paths) : [];
-    if (!added) return;
-    for (const [i, item] of added.entries()) {
-      const stamp = record.stampOf(item);
-      if (!stamp || folder.stamp(paths[i]!) !== stamp) return;
-      items[positions[i]!] = item;
-    }
-    if (folder.directories() !== directories) return;
     const copy = snapshot(record, added);
     if (copy) {
       try {

@@ -62,7 +62,13 @@ export async function feed(options: Options, signal: AbortSignal): Promise<void>
   };
   const sender = createSender(run, read, () => saver.extracts.ask(), bound);
   const { requestRound } = sender;
-  const saver = createSaver(run, { read, interrupt: () => reader.interrupt(), requestRound });
+  let history: ReturnType<typeof collectHistory> | undefined;
+  const saver = createSaver(run, {
+    read,
+    interrupt: () => reader.interrupt(),
+    requestRound,
+    beforeExtract: () => history?.beforeExtract(),
+  });
   const reader = createReader(run, saver, requestRound);
 
   let cancelDay = () => {};
@@ -99,9 +105,8 @@ export async function feed(options: Options, signal: AbortSignal): Promise<void>
   });
   watcher.on("error", ended.reject);
   let line: ReturnType<typeof listen> | undefined;
-  const endHistory =
-    options.history &&
-    collectHistory(
+  if (options.history)
+    history = collectHistory(
       {
         record: options.history,
         decisionsSince: options.since ?? "",
@@ -143,7 +148,7 @@ export async function feed(options: Options, signal: AbortSignal): Promise<void>
       });
     await ended.promise;
   } finally {
-    const closingHistory = endHistory && endHistory();
+    const closingHistory = history?.stop();
     unwatch();
     unhear?.();
     line?.end();

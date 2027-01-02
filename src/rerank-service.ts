@@ -1,3 +1,4 @@
+import { parentPort, Worker, workerData } from "node:worker_threads";
 import { once } from "node:events";
 import { chmod, mkdir, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -12,10 +13,32 @@ interface Model {
   dispose(): Promise<void>;
 }
 
+// Shared only by the feeder and its listener. A complete request takes
+// precedence over starting another excerpt, even while queued behind a score.
+export function scorePriority(count = new Int32Array(new SharedArrayBuffer(4))) {
+  return {
+    count,
+    async beforeExtract() {
+      const until = performance.now() + loadingDeadline;
+      for (;;) {
+        const busy = Atomics.load(count, 0);
+        const left = until - performance.now();
+        if (!busy || left <= 0) return;
+        await Atomics.waitAsync(count, 0, busy, left).value;
+      }
+    },
+    clear() {
+      Atomics.store(count, 0, 0);
+      Atomics.notify(count, 0);
+    },
+  };
+}
+
 export function scoringService(
   source: (() => Promise<Model>) | ReturnType<typeof scoringWorker> = scoringWorker(),
   enabled: () => boolean = () => !!rerankPool(),
   timing = recordTiming,
+  priority?: ReturnType<typeof scorePriority>,
 ) {
   const load = typeof source === "function" ? source : source.load;
   let model: Model | undefined;
@@ -38,6 +61,17 @@ export function scoringService(
       chunks.push(chunk);
     });
     socket.on("end", () => {
+      if (priority) {
+        const { count } = priority;
+        Atomics.add(count, 0, 1);
+        const finished = () => {
+          socket.off("finish", finished);
+          socket.off("close", finished);
+          if (Atomics.sub(count, 0, 1) === 1) Atomics.notify(count, 0);
+        };
+        socket.once("finish", finished);
+        socket.once("close", finished);
+      }
       const start = performance.now();
       const failures = failedLoads;
       const deadline = model ? scoringDeadline : loadingDeadline;
@@ -99,7 +133,47 @@ export function scoringService(
   return { accept, stop };
 }
 
-export async function serveScores(path = socketPath, service = scoringService()) {
+// The history writer can spend a whole batch in synchronous SQLite work. Keep
+// socket acceptance and replies independent of both that work and model loading.
+export async function serveScores(
+  path = socketPath,
+  service?: ReturnType<typeof scoringService>,
+  priority?: ReturnType<typeof scorePriority>,
+) {
+  if (service) return listen(path, service);
+  const worker = new Worker(import.meta.filename, { workerData: { path, count: priority?.count } });
+  const ready = Promise.withResolvers<void>();
+  const closed = new Promise<void>((resolve) => {
+    worker.once("exit", () => {
+      priority?.clear();
+      ready.reject(new Error("Scoring listener stopped."));
+      resolve();
+    });
+  });
+  worker.once("error", ready.reject);
+  worker.once("message", ready.resolve);
+  await ready.promise;
+  return async () => {
+    worker.postMessage("stop");
+    await closed;
+  };
+}
+
+if (import.meta.main && parentPort) {
+  const stop = await listen(
+    workerData.path,
+    scoringService(
+      undefined,
+      undefined,
+      undefined,
+      workerData.count ? scorePriority(workerData.count) : undefined,
+    ),
+  );
+  parentPort.once("message", stop);
+  parentPort.postMessage("ready");
+}
+
+async function listen(path: string, service: ReturnType<typeof scoringService>) {
   const folder = dirname(path);
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await chmod(folder, 0o700);

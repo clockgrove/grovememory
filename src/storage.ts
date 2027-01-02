@@ -1,7 +1,17 @@
+import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
 import { isMainThread } from "node:worker_threads";
 /** Where the record's files are kept. */
 import { draftOf } from "./whole-file.ts";
-import { chmodSync, lstatSync, mkdirSync, readdirSync, realpathSync, watch } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  unlinkSync,
+  watch,
+} from "node:fs";
 import { appendFile, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 
@@ -78,7 +88,7 @@ export class LocalFolder implements Storage {
   }
 
   async replace(path: string, text: string) {
-    await (await this.#draft(path, text)).replace();
+    await this.#change(path, async () => (await this.#draft(path, text)).replace());
   }
 
   async append(path: string, text: string) {
@@ -88,7 +98,55 @@ export class LocalFolder implements Storage {
   }
 
   remove(path: string) {
-    return rm(join(this.#root, path), { force: true });
+    return this.#change(path, () => rm(join(this.#root, path), { force: true }));
+  }
+
+  // Only replacement and removal can invalidate files in a snapshot. Keep an
+  // empty notice across the operation, including when several writers overlap.
+  async #change(path: string, write: () => Promise<void>) {
+    if (!path.startsWith("items/")) return write();
+    const dir = join(this.#root, "changing");
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    for (;;) {
+      const notice = join(dir, randomUUID());
+      using lock = new DatabaseSync(notice, { timeout: 1000 });
+      // No data to recover and no journal to leave behind on a crash.
+      lock.exec("PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE");
+      // A search can reclaim the empty file between open and lock. It holds
+      // its read lock through unlink, so once we own the lock we can tell.
+      if (!lstatSync(notice, { throwIfNoEntry: false })) continue;
+      try {
+        return await write();
+      } finally {
+        await rm(notice, { force: true });
+      }
+    }
+  }
+
+  // A writer can be invisible in this PID namespace. Only reclaim a notice
+  // while holding a lock incompatible with the writer's exclusive lock.
+  changes() {
+    const dir = join(this.#root, "changing");
+    let stat = lstatSync(dir, { bigint: true, throwIfNoEntry: false });
+    if (!stat) return "";
+    if (!stat.isDirectory()) return;
+    const notices = readdirSync(dir);
+    if (notices.length) {
+      for (const name of notices) {
+        if (!/^[0-9a-f-]{36}$/.test(name)) return;
+        const notice = join(dir, name);
+        try {
+          using lock = new DatabaseSync(notice, { readOnly: true });
+          lock.exec("BEGIN; SELECT count(*) FROM sqlite_schema");
+          unlinkSync(notice);
+        } catch {
+          return;
+        }
+      }
+      stat = lstatSync(dir, { bigint: true });
+      if (readdirSync(dir).length) return;
+    }
+    return stat.dev + ":" + stat.ino + ":" + stat.ctimeNs;
   }
 
   async #draft(path: string, text: string) {

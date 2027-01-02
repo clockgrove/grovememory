@@ -8,14 +8,16 @@ import { isOff } from "./connect.ts";
 import { HistoryFill, type Scan } from "./history-store.ts";
 import { privateWrites } from "./storage.ts";
 import { rerankPool } from "./rerank-config.ts";
-import { serveScores } from "./rerank-service.ts";
+import { scorePriority, serveScores } from "./rerank-service.ts";
 
 export const scoringFailure =
   "Could not start the local scoring socket. Searches will use ordinary ordering.";
 
 /** Give the OS a separate process to schedule behind both saving and deciding. */
 export function collectHistory(scan: Scan, say: (line: string) => void) {
-  const child = fork(import.meta.filename, [], { stdio: ["ignore", "ignore", "ignore", "ipc"] });
+  const child = fork(import.meta.filename, ["--history-only"], {
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
   const closed = new Promise<void>((resolve) =>
     child.once("exit", () => resolve()).once("error", () => resolve()),
   );
@@ -28,9 +30,21 @@ export function collectHistory(scan: Scan, say: (line: string) => void) {
     if (status === "failed") say("Could not update session history. Will try again.");
   });
   child.send(scan);
-  return () => {
-    if (child.connected) child.disconnect();
-    return closed;
+  // The listener shares only its pending request count with the excerpt writer.
+  // Keep the lower-priority history scan in its own process.
+  const priority = scorePriority();
+  const ready = rerankPool()
+    ? serveScores(undefined, undefined, priority).catch(() => say(scoringFailure))
+    : Promise.resolve();
+  return {
+    ready,
+    beforeExtract: priority.beforeExtract,
+    async stop() {
+      if (child.connected) child.disconnect();
+      const stop = await ready;
+      await stop?.();
+      await closed;
+    },
   };
 }
 
@@ -59,7 +73,6 @@ export async function watchHistory(
     status: "pi-unavailable" | "done" | "failed" | "scoring-failed" | `OpenCode ${string}`,
   ) => void,
 ) {
-  setPriority(0, constants.priority.PRIORITY_LOW);
   let wake: (() => void) | undefined;
   signal.addEventListener("abort", () => wake?.(), { once: true });
   scan = { ...scan, roots: [...new Set([...scan.roots, ...searchRoots()])] };
@@ -74,9 +87,12 @@ export async function watchHistory(
       warned = true;
     },
   });
-  const stopScoring = rerankPool()
-    ? await serveScores().catch(() => report("scoring-failed"))
-    : undefined;
+  const stopScoring =
+    process.argv[2] !== "--history-only" && rerankPool()
+      ? await serveScores().catch(() => report("scoring-failed"))
+      : undefined;
+  // Start the scoring listener before lowering the history writer’s priority.
+  setPriority(0, constants.priority.PRIORITY_LOW);
   // The system says which log was written to, so a new line is read as it lands. Where it
   // cannot watch, and for what a watch misses, every log is asked about as before.
   let named = new Set<string>();

@@ -61,6 +61,7 @@ export async function saveExtracts(
   stop: AbortSignal,
   since = "",
   now = Date.now(),
+  beforeExtract?: () => Promise<void> | undefined,
 ) {
   if (await isOff(settings)) return;
   const { events } = await usage.events();
@@ -102,6 +103,7 @@ export async function saveExtracts(
         allows(session) &&
         (await isConnected(settings, { session_id: session, transcript_path: path })) &&
         !(await isOff(settings));
+      await beforeExtract?.();
       if ((await record.knows(id)) || !(await allowed())) return;
       const { parts, decisions, messages, until } = stretch;
       const text = await record.shortenExtract(parts);
