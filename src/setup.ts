@@ -1,3 +1,4 @@
+import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
 import { bytes } from "./folder-size.ts";
 import { modelsDir } from "./rerank-config.ts";
 import { offer, sharePackages } from "./rerank.ts";
@@ -474,6 +475,27 @@ async function install(
     }
     report(agent.shortName + " hook", hooksReady);
     if (installLocal && !hooksReady) return stop(hookFix);
+    if (agent.binary === "agy") {
+      const fix =
+        "Check ~/.gemini/config/mcp_config.json and ~/.gemini/antigravity-cli/settings.json";
+      try {
+        if (installLocal && !(await antigravityServer("install"))) changed = true;
+        report("Antigravity MCP", await antigravityServer("check"));
+        if (installLocal || check) {
+          if (
+            await antigravityRules(
+              check ? "check" : "install",
+              input ? (prompt) => input.ask(prompt, false, "n") : undefined,
+            )
+          )
+            changed = true;
+        }
+      } catch (error) {
+        if (!check) return stop(fix, error);
+        report("Antigravity settings", false);
+        console.error(fix + ".");
+      }
+    }
     if (agent === codex) {
       if (check) codexTrusts = await checkCodex(hooksReady);
       else if (hooksReady) {
@@ -534,15 +556,15 @@ async function install(
   return ok;
 }
 if (import.meta.main) {
-  const { values } = parseArgs({
-    options: {
-      "no-rerank": { type: "boolean" },
-      check: { type: "boolean" },
-      "search-only": { type: "boolean" },
-      "turn-off-decisions": { type: "boolean" },
-    },
-  });
   try {
+    const { values } = parseArgs({
+      options: {
+        "no-rerank": { type: "boolean" },
+        check: { type: "boolean" },
+        "search-only": { type: "boolean" },
+        "turn-off-decisions": { type: "boolean" },
+      },
+    });
     if (values["turn-off-decisions"] && !values["search-only"])
       throw new Error("Use --turn-off-decisions with --search-only.");
     if (values.check && values["search-only"])
@@ -558,7 +580,12 @@ if (import.meta.main) {
     )
       process.exitCode = 1;
   } catch (error) {
-    console.error((error as Error).message);
+    if ((error as NodeJS.ErrnoException).code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
+      console.error((error as Error).message.split("\n")[0]);
+      console.error(
+        "Usage: grovememory setup [--check | --search-only [--turn-off-decisions]] [--no-rerank]",
+      );
+    } else console.error((error as Error).message);
     process.exitCode = 1;
   }
 }

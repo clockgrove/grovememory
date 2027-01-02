@@ -20,6 +20,8 @@ For frequent searches through long histories, [better ordering](search.md#better
 
 The background service keeps your past sessions searchable. It copies what you typed, what agents said, the commands they ran and parts of the results from the logs of Claude Code, Codex, Copilot CLI and Antigravity CLI into one database, `record.sessions/history.sqlite` beside the record.
 
+Antigravity's app and IDE share the CLI's [MCP server settings](install.md#antigravity-cli). In search-only mode, clients without a conversation ID can search even if you switch off one session. The [global switch](hook.md) stops them too. With decisions enabled, unidentified Antigravity calls get nothing.
+
 For Antigravity CLI, GroveMemory checks [requests against terminal history](logs.md#antigravity-cli) before counting them as typed. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
 
 - **It stays on this computer.** None of it goes to a hosted model, the record, usage reporting or the web app. When an agent [searches it](tools.md#past-sessions), its harness can send what it found to its own model, like everything else in that session.

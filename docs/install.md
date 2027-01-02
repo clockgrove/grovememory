@@ -34,9 +34,24 @@ Then it downloads the search models (about 260 MB), adds its hooks to each agent
 
 Quit and reopen every agent that was open during setup. It picks up the hooks when it starts, and until then its sessions hear nothing.
 
-Try `grovememory session past_find blue gate` in the session with words from an earlier message. Results appear as the service reads the logs.
+In Antigravity CLI, ask it to use the MCP tool `past_find` with the query `blue gate`. In other agents try `grovememory session past_find blue gate` with words from an earlier message. Results appear as the service reads the logs.
 
 `grovememory setup --check` checks the mode you installed. If Codex runs it, let it run outside the sandbox. Run `grovememory setup` again to repair it, or after you add an agent.
+
+## Antigravity CLI
+
+Run setup in your terminal. Antigravity's sandbox can hide both the command and the history. Setup adds the local `grovememory` stdio server to [Antigravity's global MCP settings](https://antigravity.google/docs/mcp/) in `~/.gemini/config/mcp_config.json`. The app and IDE can see the same server and hooks. Only CLI transcripts get hook messages.
+
+Setup shows the missing rules and asks once whether to add them to `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`. These rules apply to the CLI. The default is no. Without a prompt setup adds none. They allow only these calls without confirmation.
+
+```text
+mcp(grovememory/past_find)
+mcp(grovememory/past_grep)
+mcp(grovememory/past_read)
+mcp(grovememory/past_typed)
+```
+
+Other calls, including `add_note`, get no such rule. `grovememory setup --check` checks the hooks and server and counts the optional rules. Rerun setup to repair a missing server or an old start command. Uninstall removes the managed server and hooks and only rules setup added. See [session switches](tools.md#connected-sessions) for the limits when the server gets no conversation ID.
 
 ## Connect sessions
 
@@ -51,7 +66,7 @@ Automatic connection with decisions waits until the log shows an interactive ses
 - **Claude Code:** type `! grovememory connect on`.
 - **Codex:** review and trust the GroveMemory hooks first, then ask Codex to run the command.
 - **GitHub Copilot CLI:** ask Copilot to run the command. With decisions on, the next prompt gets what holds.
-- **Antigravity CLI:** ask it to run the command. Setup adds [session and model call hooks](hook.md) in `~/.gemini/config/hooks.json`. The app and IDE share that file. Only the CLI is supported. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
+- **Antigravity CLI:** from your terminal use `grovememory connect on <conversation-id>`. Setup adds [session and model call hooks](hook.md) in `~/.gemini/config/hooks.json`. The app and IDE share that file. Only the CLI is supported. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as your own words.
 
 [Telling a running session](hook.md) says what a session hears and when.
 

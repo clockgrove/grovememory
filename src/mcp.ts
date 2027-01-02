@@ -253,6 +253,7 @@ function givenIn(entries: readonly Entry[], isPast = false): Given {
  * While `isOn` says no, no tool gives or saves anything.
  */
 interface ServerOptions {
+  instructions?: string;
   timeZone?: () => string | Promise<string>;
   record: MemoryRecord;
   search?: Search;
@@ -269,6 +270,7 @@ interface ServerOptions {
 }
 
 export function createServer({
+  instructions,
   timeZone,
   record,
   search,
@@ -297,8 +299,9 @@ export function createServer({
     { name: "grovememory", version: VERSION },
     {
       instructions:
+        instructions ??
         "The shared memory of what the person you work for has decided, across all their agent sessions. Before you act on a decision you remember or read in a file, check here that it still holds: they may have changed it in another session. Start with what_holds for your project, keep its cursor, and later call what_changed with it." +
-        (mine ? ` These tools show the view of ${mine} unless you name another project.` : ""),
+          (mine ? ` These tools show the view of ${mine} unless you name another project.` : ""),
     },
   );
 

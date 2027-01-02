@@ -11,7 +11,7 @@
  *
  * It runs for every event of every session, so all that is big is loaded only once it is needed.
  */
-import { antigravityInput, antigravityInstructions } from "./antigravity.ts";
+import { antigravityHelp, antigravityInput, antigravityInstructions } from "./antigravity.ts";
 import { afterTools, copilotEvents } from "./agents.ts";
 import { notMine } from "./not-mine.ts";
 import { bySaidAt } from "./order.ts";
@@ -809,7 +809,9 @@ if (import.meta.main) {
     if (child && (mode !== "search" || input.hook_event_name !== "SessionStart")) process.exit();
     if (mode === "search") {
       if (await searchHelpDue(settings, input, positionals)) {
-        console.log(JSON.stringify(output(sessionHelp(settings, true))));
+        console.log(
+          JSON.stringify(output(agy ? antigravityHelp(true) : sessionHelp(settings, true))),
+        );
       }
       process.exit();
     }
@@ -822,7 +824,7 @@ if (import.meta.main) {
         input.hook_event_name === "SessionStart" &&
         (await searchHelpDue(settings, input, positionals))
       )
-        console.log(JSON.stringify(output(sessionHelp(settings, "pending"))));
+        console.log(JSON.stringify(output(antigravityHelp("pending"))));
       process.exit();
     }
     /** Without what holds, a session still gets what is new. */
@@ -846,7 +848,7 @@ if (import.meta.main) {
       const marks = record ? await new LocalFolder(record).list("erased") : [];
       return marks.map((path) => basename(path));
     };
-    const instructions = sessionHelp(settings);
+    const instructions = agy ? antigravityHelp() : sessionHelp(settings);
     let skipped = false;
     const { hook_event_name: on } = input;
     const { liveLogs } = await import("./logs.ts");

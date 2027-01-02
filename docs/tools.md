@@ -1,6 +1,6 @@
 # The tools
 
-With [search only](install.md), use the four [past session tools](#past-sessions). The local session command and stdio return a decisions-off notice for all record tools, including `add_note`, even with a server address configured. Run `grovememory setup` and choose search with decisions to enable them.
+With [search only](install.md), use the four [past session tools](#past-sessions). Stdio lists only those four. The local session command and direct calls to unlisted decision tools still return a decisions-off notice for all record tools, including `add_note`, even with a server address configured. Run `grovememory setup` and choose search with decisions to enable them.
 
 ## Permissions
 
@@ -10,14 +10,18 @@ An explicit grant to everyone or an owner tap can share a standing permission. R
 
 ## Connected sessions
 
-Install the [hook](hook.md). Antigravity CLI, Claude Code, Codex and GitHub Copilot CLI supply the session id. Put `grovememory` on the session shell's PATH. With the default folders the shell needs no GroveMemory variables. When moving settings, set the same `GROVEMEMORY_CONFIG_DIR` for the hook and connect. The printed commands carry that setting. Both the hook and `grovememory connect on` print commands such as `grovememory session what_holds`.
+**Antigravity CLI** uses the [managed MCP server](install.md#antigravity-cli). Call `past_find` with `{"query":"blue gate"}` and `past_read` with an entry number. With decisions on, call `what_holds` and the other decision tools through MCP too. The server uses the local record.
+
+When present in the server environment, `ANTIGRAVITY_CONVERSATION_ID` identifies the caller. `ANTIGRAVITY_ROOT_CONVERSATION_ID` takes precedence for connection and switch checks. Each call rechecks those controls. The hook's conversation ID is separate. [Antigravity's MCP settings](https://antigravity.google/docs/mcp/) do not promise a conversation ID for stdio. A tool's `session` filter cannot identify the caller. Without an ID, decisions mode denies every call. Search-only mode allows the four history tools just as it does in an unidentified shell. A single session's switch cannot stop those anonymous searches. Use the global `off` file to stop all calls.
+
+**Other agents** use the [hook](hook.md). Claude Code, Codex and GitHub Copilot CLI supply the session id. Put `grovememory` on the session shell's PATH. With the default folders the shell needs no GroveMemory variables. When moving settings, set the same `GROVEMEMORY_CONFIG_DIR` for the hook and connect. The printed commands carry that setting. Both the hook and `grovememory connect on` print commands such as `grovememory session what_holds`.
 
 - **Server** - [`grovememory deploy`](deploy.md) writes the HTTPS origin to `server` in the settings folder. HTTP works on loopback for development. The command reads `session-key` there, with owner-only permissions (`chmod 600` on Unix). Keep the feeder's write key out of the session.
 - **Computer** - Without a server address, the command reads `record-dir` and, for search, `index-dir` in the same folder. Without these files the installed command uses its default record and index. To select other locations, put the full path of the existing record and the separate index in these files, one path per file without quotes. Saving a note locally needs the feeder's [model settings](settings.md) to redact names.
 
 For a single call, `GROVEMEMORY_SERVER`, `GROVEMEMORY_DIR` and `GROVEMEMORY_INDEX_DIR` override their respective files. An empty server variable selects the computer. The feeder only uses its own server variable.
 
-Skip any user or project MCP registration. Remove any existing GroveMemory registration from those settings first, since it gives tools independently of the hook. With search only, sessions connect automatically. The four past session tools also work from a terminal or an agent shell without a session id. With decisions on, `grovememory session` requires a connected session id. If you chose automatic connection in setup, it takes effect once the log shows an interactive session. Connect unattended runs by hand if needed.
+Keep Antigravity's managed server. Skip extra user or project MCP registrations. Remove any duplicate GroveMemory registration from those settings first, since it gives tools independently of the hook. With search only, sessions connect automatically. The four past session tools also work from a terminal or an agent shell without a session id. With decisions on, `grovememory session` requires a connected session id. If you chose automatic connection in setup, it takes effect once the log shows an interactive session. Connect unattended runs by hand if needed.
 
 `grovememory connect` shows the default and lists manual switches. To override the default in the current session, use one of these commands. Copies inherit the choice until switched separately.
 
@@ -83,7 +87,7 @@ Answers stay under 29,000 characters by shortening passages as needed. The answe
 
 ## Direct MCP access
 
-`grovememory stdio` serves them to one agent over stdio, from the default folders. Set `GROVEMEMORY_DIR`, `GROVEMEMORY_CONFIG_DIR`, `GROVEMEMORY_INDEX_DIR` or `GROVEMEMORY_BRIEF_DIR` only for other folders, or when you run it from a checkout. `search_memory` needs the index folder and opens the index when it is first called. Briefs need the brief folder. `GROVEMEMORY_PROJECT` names the project whose view a session gets. Each call checks the global `off` file, even without a session id, and the session switch when there is one. While off it returns only the off notice and records nothing. `createServer({ record })` in `src/mcp.ts` gives the record tools for any other transport. Only the local server adds the four history tools. The same options object can supply `timeZone`, `search`, `arbiter`, `briefs`, `own`, `usage`, `session`, `isOn`, `unavailable` (a reason to decline record calls) and `savedProject`.
+`grovememory stdio` serves them to one agent over stdio, from the default folders. Set `GROVEMEMORY_DIR`, `GROVEMEMORY_CONFIG_DIR`, `GROVEMEMORY_INDEX_DIR` or `GROVEMEMORY_BRIEF_DIR` only for other folders, or when you run it from a checkout. `search_memory` needs the index folder and opens the index when it is first called. Briefs need the brief folder. `GROVEMEMORY_PROJECT` names the project whose view a session gets. Each call checks the global `off` file, even without a session id, and the session switch when there is one. While off it returns only the off notice and records nothing. `createServer({ record })` in `src/mcp.ts` gives the record tools for any other transport. Only the local server adds the four history tools. The same options object can supply `instructions`, `timeZone`, `search`, `arbiter`, `briefs`, `own`, `usage`, `session`, `isOn`, `unavailable` (a reason to decline record calls) and `savedProject`.
 
 | Tool | What it answers |
 | --- | --- |

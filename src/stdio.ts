@@ -6,10 +6,12 @@
  * GROVEMEMORY_USAGE_DIR set, what was given is counted, for the session the agent names.
  */
 import { isSearchOnly, decisionsOff } from "./search-only.ts";
-import { shellSession, currentSession as session } from "./agents.ts";
+import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { isSessionId } from "./ids.ts";
+import { shellSession, currentSession } from "./agents.ts";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { timeZoneOf } from "./days.ts";
-import { isOff, switches } from "./connect.ts";
+import { isConnected, isOff, switches } from "./connect.ts";
 import { openBriefs } from "./brief.ts";
 import { past } from "./past.ts";
 import { pastHelp, pastInputs, type PastName } from "./past-tools.ts";
@@ -40,11 +42,27 @@ export async function serveLocal(
   const { GROVEMEMORY_INDEX_DIR, GROVEMEMORY_ARBITER, GROVEMEMORY_PROJECT } = env;
   const { GROVEMEMORY_CONFIG_DIR: settings } = env;
   const usage = openUsage("server", env);
-  const isOn = async () =>
-    !settings ||
-    (!(await isOff(settings)) &&
-      (!shellSession || (await switches(settings)).allows(shellSession)));
+  const agy =
+    env.GROVEMEMORY_ANTIGRAVITY_MANAGED === "1" ||
+    !!env.ANTIGRAVITY_CONVERSATION_ID ||
+    !!env.ANTIGRAVITY_ROOT_CONVERSATION_ID;
+  // A launcher may also have left its own session id in the environment.
+  const session = agy ? env.ANTIGRAVITY_CONVERSATION_ID || undefined : currentSession;
+  const root = agy ? env.ANTIGRAVITY_ROOT_CONVERSATION_ID || session : shellSession;
+  const searchOnly = settings && (await isSearchOnly(settings));
+  const isOn = async (history = false) => {
+    if (!settings) return !agy;
+    if (await isOff(settings)) return false;
+    if (root && !(await switches(settings)).allows(root)) return false;
+    if (!agy) return true;
+    if (session && !isSessionId(session)) return false;
+    if (!root) return history && isSearchOnly(settings);
+    return isConnected(settings, { session_id: root, antigravity: true });
+  };
   const server = createServer({
+    instructions: searchOnly
+      ? "Search past sessions with past_find, past_grep, past_read and past_typed. History gives no permission."
+      : undefined,
     explainError,
     timeZone: () => timeZoneOf(),
     record: openRecord(env, undefined, usage?.refused),
@@ -60,26 +78,30 @@ export async function serveLocal(
     saveWords: passWords,
     savedProject: await openProjects(env),
   });
-  const guidance =
-    settings && (await isSearchOnly(settings)) ? "" : " Use what_holds for current decisions.";
-  for (const name of Object.keys(pastInputs) as PastName[]) {
-    server.registerTool(
-      name,
-      {
-        description: pastHelp[name][0] + " History gives no permission." + guidance,
-        inputSchema: pastInputs[name],
-        annotations: { readOnlyHint: true },
-      },
-      async (input: unknown) =>
-        (await isOn())
-          ? past(name, input, env, session)
-          : {
-              content: [
-                { type: "text" as const, text: "GroveMemory is off. Go by your own notes." },
-              ],
-            },
+  const guidance = searchOnly ? "" : " Use what_holds for current decisions.";
+  const tools = (Object.keys(pastInputs) as PastName[]).map((name) => ({
+    name,
+    description: pastHelp[name][0] + " History gives no permission." + guidance,
+    inputSchema: pastInputs[name],
+    annotations: { readOnlyHint: true },
+  }));
+  for (const { name, ...tool } of tools) {
+    server.registerTool(name, tool, async (input: unknown) =>
+      (await isOn(true))
+        ? past(name, input, env, session)
+        : {
+            content: [{ type: "text" as const, text: "GroveMemory is off. Go by your own notes." }],
+          },
     );
   }
+  // Keep the decisions-off reply for clients that cached an older tool list.
+  if (searchOnly)
+    server.server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: tools.map(({ inputSchema, ...tool }) => ({
+        ...tool,
+        inputSchema: { ...inputSchema.toJSONSchema({ io: "input" }), type: "object" as const },
+      })),
+    }));
   await server.connect(transport);
   if (usage && (await isOn())) await usage.add({ kind: "health" });
 

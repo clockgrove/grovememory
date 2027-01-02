@@ -1,3 +1,4 @@
+import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
 import { statSync } from "node:fs";
 import { bytes } from "./folder-size.ts";
 import { modelsDir } from "./rerank-config.ts";
@@ -143,6 +144,8 @@ if (import.meta.main) {
   await attempt("remove the GroveMemory Codex rule", async () => {
     rule = await removeRule();
   });
+  await attempt("remove the Antigravity rules", () => antigravityRules("remove"));
+  await attempt("remove the Antigravity MCP server", () => antigravityServer("remove"));
   for (const agent of agents)
     await attempt("remove the managed " + agent.name + " hook", () => hook(agent, "remove"));
   await attempt("remove the service (it may still run, retry grovememory service remove)", () =>

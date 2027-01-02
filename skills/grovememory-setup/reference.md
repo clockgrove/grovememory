@@ -20,7 +20,7 @@ For a manual connection, run `grovememory connect on` in the shell of the sessio
 - **Claude Code:** the person can type `! grovememory connect on` themselves.
 - **Codex:** the person must first review and trust the GroveMemory hooks.
 - **GitHub Copilot CLI:** with decisions on, the next prompt gets what holds.
-- **Antigravity CLI:** reopen it after setup and try `grovememory session past_find blue gate`. With decisions on, a connected session gets what holds before its first model call. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
+- **Antigravity CLI:** reopen it after setup and call the MCP tool `past_find` with `{"query":"blue gate"}`. The app and IDE share `~/.gemini/config/mcp_config.json`. Setup asks before adding the four history rules to `~/.gemini/antigravity-cli/settings.json`. Uninstall removes only managed entries. With decisions on, a connected session gets what holds before its first model call. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 For another session, add its id from `/status`: `grovememory connect on <id>`. `grovememory connect` shows the default and lists sessions switched on or off manually. Disconnecting stops updates and tool access. It erases nothing.
 
