@@ -24,9 +24,11 @@ Run `grovememory session statement_history decision-id` for that one id. Tell ap
 1. Check the default and manual switches with `grovememory connect`. If the session needs a manual connection, offer `grovememory connect on`.
 2. `grovememory service status`. If it is stopped, offer `grovememory service start`.
 3. The agent must have started after `grovememory setup`. If it was open then, have the person quit and resume it. In Codex, the hooks must also be trusted.
-4. The session's shell must have its id: `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `COPILOT_AGENT_SESSION_ID`.
+4. The session's shell must have its id: `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COPILOT_AGENT_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`.
 
-The first look only sets a starting point. To test, have the person type a message in another session, then look for `told` after this session's next prompt.
+Antigravity CLI has search only for now. Check `grovememory session past_find` with words from a known session. For missing typed messages, check that the corresponding conversation and text appear in `~/.gemini/antigravity-cli/history.jsonl`.
+
+For agents with decisions, the first look only sets a starting point. To test, have the person type a message in another session, then look for `told` after this session's next prompt.
 
 ## Past session not found
 

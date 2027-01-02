@@ -6,6 +6,8 @@ license: MIT
 
 # Diagnose GroveMemory
 
+Antigravity CLI has search only for now. Expect search instructions at session start and no decision updates.
+
 1. Run `grovememory setup --check`, in Codex outside the sandbox. If a line fails, repair that first.
 2. Match the symptom, then follow its section in [reference.md](reference.md).
 

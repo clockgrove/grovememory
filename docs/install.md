@@ -4,7 +4,7 @@
 
 - **macOS or Linux**, with [Node.js](https://nodejs.org/) 26 or later and npm. GroveMemory runs in the background through launchd or a systemd user service. On Linux, setup turns on lingering for your user, so that the service goes on after you log out. If it isn't allowed to, it prints the `sudo` command to run. On minimal Debian or Ubuntu systems, install the library Node 26 needs with `sudo apt install libatomic1`.
 - **[Git](https://git-scm.com/downloads)**. For decisions, also install the **[GitHub CLI](https://cli.github.com/)**, signed in with `gh auth login`. GroveMemory uses it to see what was merged or closed.
-- **At least one agent:** [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/) or [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli). Start it once, so that it has a session log.
+- **At least one agent:** [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or Antigravity CLI (`agy`, search only for now). Start it once, so that it has a session log.
 
 ## Additional requirements for decisions
 
@@ -51,6 +51,7 @@ Automatic connection with decisions waits until the log shows an interactive ses
 - **Claude Code:** type `! grovememory connect on`.
 - **Codex:** review and trust the GroveMemory hooks first, then ask Codex to run the command.
 - **GitHub Copilot CLI:** ask Copilot to run the command. With decisions on, the next prompt gets what holds.
+- **Antigravity CLI:** ask it to run the command. Setup adds a [start hook](hook.md) in `~/.gemini/config/hooks.json`. The app and IDE share that file. Only the CLI is supported.
 
 [Telling a running session](hook.md) says what a session hears and when.
 

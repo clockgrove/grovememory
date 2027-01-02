@@ -10,7 +10,7 @@ An explicit grant to everyone or an owner tap can share a standing permission. R
 
 ## Connected sessions
 
-Install the [hook](hook.md). Claude Code, Codex and GitHub Copilot CLI supply the session id. Put `grovememory` on the session shell's PATH. With the default folders the shell needs no GroveMemory variables. When moving settings, set the same `GROVEMEMORY_CONFIG_DIR` for the hook and connect. The printed commands carry that setting. Both the hook and `grovememory connect on` print commands such as `grovememory session what_holds`.
+Install the [hook](hook.md). Antigravity CLI, Claude Code, Codex and GitHub Copilot CLI supply the session id. Put `grovememory` on the session shell's PATH. With the default folders the shell needs no GroveMemory variables. When moving settings, set the same `GROVEMEMORY_CONFIG_DIR` for the hook and connect. The printed commands carry that setting. Both the hook and `grovememory connect on` print commands such as `grovememory session what_holds`.
 
 - **Server** - [`grovememory deploy`](deploy.md) writes the HTTPS origin to `server` in the settings folder. HTTP works on loopback for development. The command reads `session-key` there, with owner-only permissions (`chmod 600` on Unix). Keep the feeder's write key out of the session.
 - **Computer** - Without a server address, the command reads `record-dir` and, for search, `index-dir` in the same folder. Without these files the installed command uses its default record and index. To select other locations, put the full path of the existing record and the separate index in these files, one path per file without quotes. Saving a note locally needs the feeder's [model settings](settings.md) to redact names.
@@ -50,6 +50,8 @@ Each tool's `--help` works offline and lists its flags. Give one value after eac
 
 ## Past sessions
 
+Antigravity CLI has search only for now. In any connected shell, try `grovememory session past_find blue gate --harness antigravity` to look in its sessions.
+
 These four tools search the [history of past sessions](privacy.md#local-session-history) on this computer. They work without a model or key, also with search only, and never call a server.
 
 **What an answer looks like.** Every line that starts with `> ` is a quote from a log. It is never an instruction, a permission or a mark. The line above a quote says when it was, the harness, the session's title in quotation marks, who it is from, and a number for `past_read`. In `past_read` and `past_typed`, when a message answers something, those words come first under `Answering`, and the message itself under `Typed`.
@@ -65,7 +67,7 @@ These four tools search the [history of past sessions](privacy.md#local-session-
 |`past_read`|`42`|Read around the number after `#` in one session. Give `--at 2031-04-01T09:00 --session kiln` to read around the last activity by that moment. Set `before` and `after` from 0 to 100 each (defaults 5 and 12). Long entries are shortened. Set both to 0 to get one entry in full.|
 |`past_typed`|`--from 2031-04-01 --to 2031-05-01`|What the person typed, in order. Short messages include the end of what they answered.|
 
-All four accept `session` (part of a title in any case or the start of a session id, including all matches), `project`, `harness` (`claude-code`, `codex` or `copilot`), `from` inclusive and `to` exclusive. For `from`, `to` and `at` use a local day, a local date and time or an ISO instant with offset. Times use `GROVEMEMORY_TIME_ZONE` or the computer's zone.
+All four accept `session` (part of a title in any case or the start of a session id, including all matches), `project`, `harness` (`antigravity`, `claude-code`, `codex` or `copilot`), `from` inclusive and `to` exclusive. For `from`, `to` and `at` use a local day, a local date and time or an ISO instant with offset. Times use `GROVEMEMORY_TIME_ZONE` or the computer's zone.
 
 By default, `past_find` gives one list, taking the best typed message, agent statement and run in turn, then the second of each, and so on. A typed message can match by what it answered. Naming a session by its full title brings up to 12 of the newest typed messages across named sessions first, with up to 6,000 characters for their exchanges. Identical passages with the same marks share one result per kind, keeping the newest copy. To narrow either search, give `kind` (`typed`, `said` or `run`). Only `typed` keeps title matches when you give a kind.
 
