@@ -125,3 +125,17 @@ test("Antigravity mode changes prompt a restart even with unchanged hooks and se
     /Quit and reopen every agent/,
   );
 });
+
+test("Antigravity installs the hook even when optional rules are malformed", async (t) => {
+  const h = await installation(t);
+  const invalid = { permissions: { allow: "other" } };
+  await write(h.file, invalid);
+  const out = h.setup("search\n", 0, false, true);
+  assert.match(out, /Antigravity MCP OK/);
+  assert.match(out, /Antigravity hook OK/);
+  assert.match(out, /Skipping optional Antigravity search rules/);
+  assert.deepEqual(await read(h.file), invalid);
+  assert.equal((await read(h.mcp)).mcpServers.grovememory.command, process.execPath);
+  await write(h.file, {});
+  assert.match(h.cli(["setup", "--check"]), /Antigravity hook OK/);
+});

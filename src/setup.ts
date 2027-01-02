@@ -466,12 +466,20 @@ async function install(
   let changed = searchOnly !== wasSearchOnly;
   for (const agent of installed) {
     if (agent.binary === "agy") {
-      const fix =
-        "Check ~/.gemini/config/mcp_config.json and ~/.gemini/antigravity-cli/settings.json";
+      const fix = "Check ~/.gemini/config/mcp_config.json.";
       try {
         if (installLocal && !(await antigravityServer("install"))) changed = true;
         report("Antigravity MCP", await antigravityServer("check"));
-        if (installLocal || check) {
+      } catch (error) {
+        if (installLocal) {
+          console.error("Skipping Antigravity.", (error as Error).message, fix);
+          continue;
+        }
+        report("Antigravity MCP", false);
+        console.error(fix);
+      }
+      if (installLocal || check) {
+        try {
           if (
             await antigravityRules(
               check ? "check" : "install",
@@ -479,14 +487,11 @@ async function install(
             )
           )
             changed = true;
+        } catch (error) {
+          if (check) report("Antigravity optional search rules", false);
+          else console.error("Skipping optional Antigravity search rules.");
+          console.error((error as Error).message);
         }
-      } catch (error) {
-        if (installLocal) {
-          console.error("Skipping Antigravity.", (error as Error).message, fix + ".");
-          continue;
-        }
-        report("Antigravity settings", false);
-        console.error(fix + ".");
       }
     }
     let hooksReady = false;
