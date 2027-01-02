@@ -1978,7 +1978,7 @@ function automatedT3(
         }
       }
       const human = prompt.typed ?? (codex && row.userTurn);
-      if (prompt.typed === undefined && !human && !helper) waiting();
+      if (prompt.pending && !human && !helper) waiting();
       if (human && !helper) input.origin = { kind: "human" };
       else return true;
     }

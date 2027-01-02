@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { connection } from "../src/connect.ts";
 import { look } from "../src/hook.ts";
 import { scanHistory } from "../src/history-store.ts";
-import { Known, messagesFrom } from "../src/logs.ts";
+import { Known, messagesAfter, messagesFrom } from "../src/logs.ts";
 import { past } from "../src/past.ts";
 import type { PastName } from "../src/past-tools.ts";
 import { testRedactor } from "./helpers/redactor.ts";
@@ -334,6 +334,37 @@ test("T3 Code search, automatic connections and news follow each native prompt a
     );
     await scan();
     assert.match(await call("past_typed"), new RegExp("delayed" + i));
+  }
+
+  for (const i of [0, 2]) {
+    const path = paths[i]!;
+    const from = (await readFile(path)).length;
+    const n = 60 + i * 3;
+    project(n, "before stop");
+    project(n + 2, "after stop");
+    await appendFile(
+      path,
+      prompt(i, n, "before stop") +
+        prompt(i, n + 1, "[Request interrupted by user]") +
+        prompt(i, n + 2, "after stop"),
+    );
+    const size = (await readFile(path)).length;
+    const batch = await messagesFrom(path, from);
+    assert.deepEqual(
+      batch.messages.map((m) => m.text),
+      ["before stop", "after stop"],
+    );
+    assert.equal(batch.end, size);
+    assert.deepEqual((await messagesFrom(path, batch.end)).messages, []);
+    let confirmed = size;
+    const news = await messagesAfter(path, from, {}, (end) => {
+      confirmed = end;
+    });
+    assert.deepEqual(
+      news.map((m) => m.text),
+      ["before stop", "after stop"],
+    );
+    assert.equal(confirmed, size);
   }
 });
 

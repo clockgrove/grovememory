@@ -27,6 +27,7 @@ export interface T3Thread {
   title: string;
   project?: string;
   through?: number;
+  latestPrompt?: number;
   prompts: Map<string, { at: number; typed: boolean }[]>;
 }
 
@@ -71,8 +72,10 @@ function read(db: DatabaseSync) {
     if (!target) continue;
     const key = digest(m.text);
     const list = target.prompts.get(key) ?? [];
+    const at = Date.parse(m.createdAt);
+    target.latestPrompt = Math.max(target.latestPrompt ?? at, at);
     list.push({
-      at: Date.parse(m.createdAt),
+      at,
       typed: m.createdBy === "user" && m.scheduledTaskId === undefined,
     });
     target.prompts.set(key, list);
@@ -141,7 +144,16 @@ export function t3Prompts() {
     const matches = thread?.prompts.get(digest(text));
     const index = matches?.findLastIndex((m) => m.at <= through) ?? -1;
     const match = matches?.[index];
-    if (!match) return { text, typed: undefined };
+    // Native interruptions have no projection. Once the thread advances
+    // past this row, stop retrying it without overriding native evidence.
+    if (!match)
+      return {
+        text,
+        typed: undefined,
+        pending:
+          Number.isFinite(through) &&
+          (thread?.latestPrompt === undefined || thread.latestPrompt <= through),
+      };
     const previous = matches?.[index - 1];
     if (
       used.has(match) ||

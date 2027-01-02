@@ -419,7 +419,7 @@ export async function visitAntigravity(
       const count = prompts.get(digest) ?? 0;
       if (count) prompts.set(digest, count - 1);
       else if (
-        prompt?.typed === undefined &&
+        (!prompt || prompt.pending) &&
         filters.decisions &&
         !awaitingHistory &&
         end > filters.decisions.from
