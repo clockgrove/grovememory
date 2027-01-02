@@ -59,7 +59,6 @@ export async function watchHistory(
     status: "pi-unavailable" | "done" | "failed" | "scoring-failed" | `OpenCode ${string}`,
   ) => void,
 ) {
-  setPriority(0, constants.priority.PRIORITY_LOW);
   let wake: (() => void) | undefined;
   signal.addEventListener("abort", () => wake?.(), { once: true });
   scan = { ...scan, roots: [...new Set([...scan.roots, ...searchRoots()])] };
@@ -77,6 +76,8 @@ export async function watchHistory(
   const stopScoring = rerankPool()
     ? await serveScores().catch(() => report("scoring-failed"))
     : undefined;
+  // Start the scoring listener before lowering the history writer’s priority.
+  setPriority(0, constants.priority.PRIORITY_LOW);
   // The system says which log was written to, so a new line is read as it lands. Where it
   // cannot watch, and for what a watch misses, every log is asked about as before.
   let named = new Set<string>();

@@ -1,3 +1,4 @@
+import { parentPort, Worker, workerData } from "node:worker_threads";
 import { once } from "node:events";
 import { chmod, mkdir, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -99,7 +100,34 @@ export function scoringService(
   return { accept, stop };
 }
 
-export async function serveScores(path = socketPath, service = scoringService()) {
+// The history writer can spend a whole batch in synchronous SQLite work. Keep
+// socket acceptance and replies independent of both that work and model loading.
+export async function serveScores(path = socketPath, service?: ReturnType<typeof scoringService>) {
+  if (service) return listen(path, service);
+  const worker = new Worker(import.meta.filename, { workerData: path });
+  const ready = Promise.withResolvers<void>();
+  const closed = new Promise<void>((resolve) => {
+    worker.once("exit", () => {
+      ready.reject(new Error("Scoring listener stopped."));
+      resolve();
+    });
+  });
+  worker.once("error", ready.reject);
+  worker.once("message", ready.resolve);
+  await ready.promise;
+  return async () => {
+    worker.postMessage("stop");
+    await closed;
+  };
+}
+
+if (import.meta.main && parentPort) {
+  const stop = await listen(workerData, scoringService());
+  parentPort.once("message", stop);
+  parentPort.postMessage("ready");
+}
+
+async function listen(path: string, service: ReturnType<typeof scoringService>) {
   const folder = dirname(path);
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await chmod(folder, 0o700);
