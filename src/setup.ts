@@ -1,3 +1,4 @@
+import { checkPiLogs, detectPi, piExtension } from "./pi-setup.ts";
 import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
 import { bytes } from "./folder-size.ts";
 import { modelsDir } from "./rerank-config.ts";
@@ -282,15 +283,19 @@ async function install(
       );
   }
   const roots = installed.map((agent) => agent.root);
-  const detected = installed.length > 0;
+  const pi = await detectPi(works);
+  if (check && !pi) console.log("Pi search extension skipped (not detected).");
+  const detected = installed.length > 0 || (pi && searchOnly);
   const prerequisites: [string, boolean, string][] = [
     ["Node 26+", Number(process.versions.node.split(".")[0]) >= 26, "npm install --global node@26"],
     ["git", git, git ? "" : installHint("git", works)],
   ];
   if (!searchOnly) prerequisites.push(["gh", gh, gh ? "" : installHint("gh", works)]);
   if (gh) prerequisites.push(["gh sign-in", works("gh", "auth", "status"), "gh auth login"]);
-  const missingLogs =
-    "Start Antigravity CLI, Claude Code, Codex or GitHub Copilot CLI once to create session logs.";
+  const missingLogs = searchOnly
+    ? "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI or Pi once to create session logs."
+    : "Start Antigravity CLI, Claude Code, Codex or GitHub Copilot CLI once to create session logs." +
+      (pi ? " Pi supports search only. Run grovememory setup --search-only." : "");
   if (!check) {
     const blocked = prerequisites.filter(([, ready]) => !ready);
     for (const [name, , fix] of blocked) {
@@ -513,6 +518,19 @@ async function install(
           console.log("Review and trust the GroveMemory hooks in Codex when prompted.");
       }
     }
+  }
+  if (pi) {
+    const fix = "Check the Pi extensions folder";
+    let ready = false;
+    try {
+      if (installLocal && !(await piExtension("install", settings))) changed = true;
+      if (check && !(await checkPiLogs())) ok = false;
+      ready = await piExtension("check", settings);
+    } catch (error) {
+      console.error((error as Error).message);
+    }
+    report("Pi search extension", ready);
+    if (installLocal && !ready) return stop(fix);
   }
   let serviceReady = false;
   const command =
