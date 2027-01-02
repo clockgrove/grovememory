@@ -43,9 +43,17 @@ To count as typed, a `USER_EXPLICIT` / `USER_INPUT` request must match the conve
 
 The reader opens `conversation_summaries.db` for titles and folders and `conversations/<conversation>.db` for the original session of a fork. Both databases are read-only and optional.
 
+## Pi
+
+Pi has **search only**. GroveMemory reads version 3 JSONL files under `~/.pi/agent/sessions`. `PI_CODING_AGENT_DIR` moves the agent directory. `PI_CODING_AGENT_SESSION_DIR` or Pi's `sessionDir` setting can move the sessions separately. GroveMemory reports unknown formats and leaves session files untouched.
+
+Search includes every branch of the session tree, reading shared messages once. A fork counts as a copy of its original. The project comes from the working directory, and the first message supplies the title when the session has no name. You can find replies, tool calls and results. A command you entered with `!` appears as run.
+
+System and extension messages do not count as typed. With the [extension](install.md#pi) loaded, Pi records a note for unattended runs (`pi -p` and `--mode json`) so their prompts stay out of what you typed. **Older unattended runs look like typed messages** because Pi itself records no difference. The same applies if you disable the extension.
+
 ## Local session history
 
-The service scans Antigravity CLI, Claude Code, Codex and Copilot CLI for [local session history](privacy.md#local-session-history) at low priority. With search only, the feeder runs the scan itself. With decisions on, it starts a separate process for the scan. At startup it lists logs from all harnesses together and reads the most recently changed first. Half the available logical cores, rounded down to between one and six readers, share the first fill. One writer commits batches so you can search recent sessions while older logs are still being read. The store reports how many logs remain and the time since which coverage is complete.
+The service scans Antigravity CLI, Claude Code, Codex, Copilot CLI and Pi for [local session history](privacy.md#local-session-history) at low priority. With search only, the feeder runs the scan itself. With decisions on, it starts a separate process for the scan. At startup it lists logs from all harnesses together and reads the most recently changed first. Half the available logical cores, rounded down to between one and six readers, share the first fill. One writer commits batches so you can search recent sessions while older logs are still being read. The store reports how many logs remain and the time since which coverage is complete.
 
 The service watches for new and growing logs, including helpers and compressed rollouts. These go ahead of older work. One reader stays on after the first fill. To catch missed changes and retry unreadable files, the service checks all logs again after 100 times the time spent listing and checking them, with a minimum wait of 30 seconds. Reading entries does not count toward that interval.
 

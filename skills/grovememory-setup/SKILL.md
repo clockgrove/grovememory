@@ -7,6 +7,8 @@ compatibility: Node.js 26 or later, on macOS or Linux
 
 # Set up GroveMemory
 
+Pi has search only. Setup adds a Pi extension that teaches new sessions to search. Reopen Pi after setup.
+
 Run setup from a terminal. Setup installs the local `grovememory` MCP server and offers four optional rules for past session searches without prompts (default no). It installs `SessionStart` and `PreInvocation` hooks for Antigravity CLI (`agy`). Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 | To | Run |

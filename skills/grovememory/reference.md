@@ -2,6 +2,8 @@
 
 In Antigravity CLI call the named MCP tools directly. For example, give `past_find` the input `{"query":"blue gate"}`. Use MCP for decisions too.
 
+Pi has search only. In its shell use the past session commands below, such as `grovememory session past_find blue gate`.
+
 Run these in the connected session's shell in Claude Code, Codex or GitHub Copilot CLI. Replace the sample ids, cursors and subjects.
 
 ## what_holds
@@ -52,7 +54,7 @@ grovememory session past_read --at 2031-04-01T17:00:00Z
 grovememory session past_typed --session orchard --from 2031-04-01 --to 2031-04-02
 ```
 
-Use the number after `#` as `entry`. With `at` alone, check running calls first, then follow their entry numbers for context. All four accept `harness` (`antigravity`, `claude-code`, `codex` or `copilot`), `session` (title fragment or id prefix), `project`, `from` inclusive and `to` exclusive. Times without a zone are local.
+Use the number after `#` as `entry`. With `at` alone, check running calls first, then follow their entry numbers for context. All four accept `harness` (`antigravity`, `claude-code`, `codex`, `copilot` or `pi`), `session` (title fragment or id prefix), `project`, `from` inclusive and `to` exclusive. Times without a zone are local.
 
 ## add_note
 
