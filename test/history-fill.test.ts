@@ -620,6 +620,29 @@ test("a missing session, a vanished log and a denied open do not lose later rows
   assert.equal(count(scan.record), 2);
 });
 
+test("only the first pass says how many logs are left", async (t) => {
+  const h = await home(t);
+  const scan = h.scan("record", { readers: 1 });
+  const names = Array.from({ length: 40 }, (_, n) => `s${n}`);
+  const write = (n: number) =>
+    names.map((name) => typed(name, `${name}-${n}`, n, "word ".repeat(12_000)));
+  const paths = await Promise.all(write(1).map((text, n) => h.claude(`p/${names[n]}`, text)));
+  let left: number[] = [];
+  const fill = new HistoryFill(scan, () => {
+    using db = new DatabaseSync(historyFile(scan.record), { readOnly: true });
+    left.push(historyProgress(db)!.left);
+  });
+  t.after(() => fill.close());
+  await fill.pass();
+  assert.ok(left.length > 1 && left[0]! > 0);
+  assert.equal(left.at(-1), 0);
+  left = [];
+  await Promise.all(write(2).map((text, n) => appendFile(paths[n]!, text)));
+  await fill.pass();
+  assert.ok(left.length > 1);
+  assert.deepEqual(new Set(left), new Set([0]));
+});
+
 test("new and growing logs take the next reader before the oldest log", async (t) => {
   const h = await home(t);
   const oldest = await h.claude("p/old", typed("s1", "old", 1, "word oldest"));

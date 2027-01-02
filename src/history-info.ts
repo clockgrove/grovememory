@@ -21,7 +21,7 @@ export function historyRunning(record: string) {
 
 /** What the tools and the check of the setup say while the store is being filled. */
 export interface Progress {
-  /** Logs still to read in this pass. */
+  /** Logs still to read in the service's first pass, and none after it. */
   left: number;
   logs: number;
   /** Every log that changed at or after this moment has been read. */
