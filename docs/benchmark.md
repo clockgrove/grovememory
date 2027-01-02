@@ -153,6 +153,7 @@ Claude Sonnet 5.6 got 120 of the questions, drawn at random, and could search as
 
 - **With a strong model, `grep` finds as much.** In the first 8 the two are level in all three tests. GroveMemory's lead is 2.5 points for one agent's sessions (-0.8 to 6.7), -1.7 for two agents' (-6.7 to 3.3) and -2.5 over ten months (-6.7 to 1.7). Only in the first test did it put the right message first more often, by 5.0 points (1.7 to 9.2).
 - **GroveMemory reads less.** In the later two tests Sonnet took in about 40% less text with it. Over ten months a question took 9 seconds, and 24 with the shell, side by side on our busy computer.
+- **Which questions they miss:** in the first test GroveMemory alone missed 1, the shell alone 4 and both 1. For two agents, with the shell told where to look, it was 5, 3 and 2, and over ten months 5, 2 and 2. So one of them finds 118 or 119 of the 120. That says little about using both: two runs of the shell, told and not told, also reach 118 together.
 - For the second test we rewrote a random half of the sessions as Codex logs, as only 15 of the questions have their answer in the set's own Codex sessions alone.
 - All logs were still there. Claude Code [deletes its own after 30 days](https://code.claude.com/docs/en/settings-reference#cleanupperioddays) unless you change that, and a shell can't search what is gone.
 - We didn't run the other tools this way.
