@@ -1,0 +1,120 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+
+const id = z.string().min(1);
+const provider = z.object({
+  appThreadId: id,
+  nativeThreadRef: z.object({ nativeId: id.nullable() }).nullish(),
+});
+const thread = z.object({ id, title: z.string(), projectId: id.optional() });
+const project = z.object({ id, title: id.optional(), name: id.optional() });
+const message = z.object({
+  threadId: id,
+  role: z.literal("user"),
+  text: z.string(),
+  createdAt: z.iso.datetime({ offset: true }),
+  createdBy: z.enum(["user", "agent", "system"]),
+  creationSource: z.enum(["web", "mobile", "mcp", "provider", "server"]),
+  scheduledTaskId: id.optional(),
+});
+
+export interface T3Thread {
+  title: string;
+  project?: string;
+  prompts: Map<string, { at: number; typed: boolean }[]>;
+}
+
+const digest = (text: string) => createHash("sha256").update(text.trim()).digest("hex");
+
+function read(db: DatabaseSync) {
+  db.exec("BEGIN");
+  function* rows(table: string) {
+    for (const row of db
+      .prepare("SELECT payload_json FROM orchestration_v2_projection_" + table)
+      .iterate())
+      yield JSON.parse(String(row.payload_json));
+  }
+  const projects = new Map<string, string>();
+  if (
+    db
+      .prepare("SELECT 1 FROM sqlite_schema WHERE name='orchestration_v2_projection_projects'")
+      .get()
+  )
+    for (const row of rows("projects")) {
+      const { id, title, name } = project.parse(row);
+      if (title || name) projects.set(id, (title ?? name)!);
+    }
+  const threads = new Map<string, T3Thread>();
+  for (const row of rows("threads")) {
+    const { id, title, projectId } = thread.parse(row);
+    threads.set(id, { title, project: projects.get(projectId ?? ""), prompts: new Map() });
+  }
+  const sessions = new Map<string, T3Thread>();
+  for (const row of rows("provider_threads")) {
+    const { appThreadId, nativeThreadRef } = provider.parse(row);
+    const target = threads.get(appThreadId);
+    const native = nativeThreadRef?.nativeId;
+    if (!target || !native) continue;
+    if (sessions.has(native) && sessions.get(native) !== target)
+      throw new Error("ambiguous session");
+    sessions.set(native, target);
+  }
+  for (const row of rows("messages")) {
+    if (row.role === "assistant" || row.role === "system") continue;
+    const m = message.parse(row);
+    const target = threads.get(m.threadId);
+    if (!target) continue;
+    const key = digest(m.text);
+    const list = target.prompts.get(key) ?? [];
+    list.push({
+      at: Date.parse(m.createdAt),
+      typed: m.createdBy === "user" && m.scheduledTaskId === undefined,
+    });
+    target.prompts.set(key, list);
+  }
+  for (const target of threads.values())
+    for (const list of target.prompts.values()) list.sort((a, b) => a.at - b.at);
+  return sessions;
+}
+
+export function t3(): { sessions: Map<string, T3Thread>; problem?: string } {
+  const path = join(
+    process.env.T3CODE_HOME || join(homedir(), ".t3"),
+    "userdata",
+    "statev2.sqlite",
+  );
+  try {
+    if (!existsSync(path))
+      return { sessions: new Map(), problem: "database missing or inaccessible" };
+    using db = new DatabaseSync(path, { readOnly: true, timeout: 0 });
+    return { sessions: read(db) };
+  } catch (error) {
+    const problem =
+      error instanceof Error && /locked|busy/i.test(error.message)
+        ? "database locked"
+        : error instanceof Error && /malformed|not a database/i.test(error.message)
+          ? "database damaged"
+          : "unreadable database or unknown projection format";
+    return { sessions: new Map(), problem };
+  }
+}
+
+// T3 Code 0.1.18 withMessageSenderNote. A leading command bypasses the wrapper.
+const note =
+  /^\[T3 Code: (?:the agent in T3 thread "(?:[^"\\]|\\.)*"(?: on linked environment "(?:[^"\\]|\\.)*")? sent this message, not the user\.|scheduled task "(?:[^"\\]|\\.)*" sent this prompt, not the user typing in this chat\.|this message came through T3 Code's tools, not from the user typing in this chat\.)\](?:\r?\n\r?\n|$)/;
+
+export function t3Prompt(thread: T3Thread | undefined, raw: string, time: number) {
+  const text = raw.replace(note, "");
+  if (text !== raw) return { text, typed: false };
+  // A thread may switch providers. Never consume a prompt just because it
+  // comes next in that thread. Its projection precedes its native log row.
+  const matches = thread?.prompts.get(digest(text));
+  const index = matches?.findLastIndex((m) => m.at <= time) ?? -1;
+  const match = matches?.[index];
+  const typed = match && matches?.[index - 1]?.at !== match.at ? match.typed : undefined;
+  return { text, typed };
+}

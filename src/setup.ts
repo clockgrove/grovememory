@@ -1,3 +1,4 @@
+import { t3 } from "./t3.ts";
 import { hasOpenCode, openCodeInstructions } from "./opencode-setup.ts";
 import { openCodeRoot, openCodeProblem } from "./opencode.ts";
 import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
@@ -182,6 +183,7 @@ export async function setup(
   turnOffDecisions = false,
 ) {
   const input = !check && process.stdin.isTTY ? questions() : undefined;
+  if (check) console.log("T3 Code: " + (t3().problem ?? "local database readable"));
   try {
     if (input && !mode) {
       while (!mode) {
