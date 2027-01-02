@@ -416,6 +416,9 @@ async function prepare(
     ) {
       terminal ??= new (await import("./antigravity-entries.ts")).TerminalLook(last.terminal);
       from = await terminal.from(path, from);
+      // Only Antigravity retains told IDs across compactions. Other sessions
+      // must keep terminal retries inside the context they can replay.
+      if (!antigravity) from = Math.max(from, last.context[path] ?? 0);
     }
     const backlog = last.waiting?.[path];
     const read = async (offset: number, owed?: Set<string>) => {

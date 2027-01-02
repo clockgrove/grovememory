@@ -303,9 +303,9 @@ test("Antigravity terminal history wakes the saver without transcript growth", {
 test("Antigravity hook advances past unmatched logs and wakes only on new evidence", async (t) => {
   const { root, brain, log } = await logs(t);
   await mkdir(brain);
-  const check = async () => {
+  const check = async (source?: "compact") => {
     const news = await look(
-      { session_id: "gate", hook_event_name: "UserPromptSubmit" },
+      { session_id: "gate", hook_event_name: source ? "SessionStart" : "UserPromptSubmit", source },
       [brain],
       root,
       async () => testRedactor(),
@@ -346,4 +346,11 @@ test("Antigravity hook advances past unmatched logs and wakes only on new eviden
   assert.doesNotMatch(next, /Script|Helper|Expanded|Add mint/);
   assert.deepEqual((await state()).terminal.retry, { [script]: 0, [bed]: 0 });
   assert.equal(await check(), "");
+
+  assert.match(await check("compact"), /Add mint/);
+  assert.doesNotMatch(await check("compact"), /Add mint/);
+  await log("bed", request(4, "Add sage"), ["Add sage"]);
+  const fresh = await check();
+  assert.match(fresh, /Add sage/);
+  assert.doesNotMatch(fresh, /Add mint/);
 });
