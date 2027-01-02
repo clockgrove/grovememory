@@ -7,15 +7,11 @@ compatibility: Node.js 26 or later, on macOS or Linux
 
 # Set up GroveMemory
 
-T3 Code needs no extra setup for Claude Code, Codex or Antigravity CLI. With decisions and automatic connections on, the first confirmed prompt from the person connects that agent's session.
+Run setup from a terminal, and have the person start new sessions afterwards. Setup finds the agents by itself. Some differ:
 
-OpenCode has search only. Setup adds a local instructions file. Start a fresh session after setup. Skip connection and decision steps for OpenCode.
-
-Pi has search only. Setup adds a Pi extension that teaches new sessions to search. Reopen Pi after setup.
-
-Pi Roam has search only. Setup adds instructions to `~/.config/pi/AGENTS.md` without hooks. Start a new Pi Roam session to read them.
-
-Run setup from a terminal. Setup installs the local `grovememory` MCP server and offers four optional rules for past session searches without prompts (default no). It installs `SessionStart` and `PreInvocation` hooks for Antigravity CLI (`agy`). Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
+- **Antigravity CLI (`agy`):** setup installs the local `grovememory` MCP server and the `SessionStart` and `PreInvocation` hooks. It offers four optional rules for past session searches without prompts (default no). Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
+- **T3 Code** needs no setup of its own for Claude Code, Codex or Antigravity CLI. With decisions and automatic connections on, the person's first confirmed prompt there connects that agent's session.
+- **OpenCode, Pi and Pi Roam** have search only, so skip decision steps there. OpenCode gets a local instructions file and needs no connection, Pi an extension, and Pi Roam instructions in `~/.config/pi/AGENTS.md`.
 
 | To | Run |
 | --- | --- |
