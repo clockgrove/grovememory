@@ -3,13 +3,13 @@ import { isSearchOnly, decisionsOff } from "./search-only.ts";
 import { localRecord, recordPathError, setting } from "./local-settings.ts";
 import { stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { isPast, pastInputs } from "./past-tools.ts";
+import { SessionError, SetupError } from "./failure.ts";
+import { isPast } from "./past-tools.ts";
 import { past } from "./past.ts";
 import { outside, writable, writeFailure } from "./sandbox.ts";
 import { projectName } from "./items.ts";
 import { openProjects } from "./open.ts";
 import { readSecret } from "./models.ts";
-import { sessionHelp } from "./session-help.ts";
 
 const { GROVEMEMORY_SERVER: override } = process.env;
 
@@ -38,53 +38,31 @@ function connectionFailure(error: unknown): boolean {
 export async function call(
   folder: string,
   id: string,
-  given: string[],
+  name: string,
+  args: Record<string, unknown>,
+  help: () => string,
   home?: string,
   prepared?: PastScan,
 ) {
-  const [name, json = "{}", ...extra] = given;
   function fail(message: string) {
     console.error(message);
     process.exitCode = 1;
   }
-  if (!name) return fail(sessionHelp(folder, await isSearchOnly(folder)));
-  const inputs = isPast(name) ? pastInputs : (await import("./mcp.ts")).toolInputs();
-  const tool = JSON.stringify(name);
-  const schema = Object.entries(inputs).find(([key]) => key === name)?.[1];
-  if (!schema) return fail(`Unknown GroveMemory tool ${tool}.`);
-  if (extra.length) return fail(`Give ${tool} only one JSON argument, in quotes.`);
-  let args;
-  try {
-    args = JSON.parse(json);
-  } catch {
-    return fail(`Invalid JSON argument for ${tool}.`);
-  }
-  if (!args || typeof args !== "object" || Array.isArray(args))
-    return fail(`Give ${tool} a JSON object as its argument.`);
-  if (name === "add_note") args.session = id;
-  const checked = schema.safeParse(args);
-  if (!checked.success) {
-    const issue = checked.error.issues[0];
-    if (!issue) return fail(`Invalid arguments for ${tool}.`);
-    const field = issue.path[0];
-    return fail(
-      `Invalid argument${field ? " " + String(field) : ""} for ${tool}. ${issue.message}`,
-    );
-  }
-
   if (isPast(name)) {
     const { record } = await localRecord(folder, home);
     if (!record) return fail(recordPathError);
     const result = await past(
       name,
-      checked.data,
+      args,
       { ...process.env, GROVEMEMORY_DIR: record },
       id,
       undefined,
       prepared,
+      (error) =>
+        error instanceof SessionError ? error.recovery : "Could not read session history.",
     );
     const text = result.content[0]!.text;
-    if (result.isError) return fail(text);
+    if (result.isError) return fail(text + "\n" + help());
     console.log(text);
     return;
   }
@@ -99,6 +77,7 @@ export async function call(
   let unreachable: string | undefined;
   let closeLocal: (() => Promise<void>) | undefined;
   let key: string | undefined;
+  let recovery: string | undefined;
   try {
     if (address) {
       const url = new URL("/mcp", address);
@@ -168,7 +147,15 @@ export async function call(
       const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
       const [caller, server] = InMemoryTransport.createLinkedPair();
       const { serveLocal } = await import("./stdio.ts");
-      closeLocal = await serveLocal(server, env, (error) => writeFailure(error, target || folder));
+      closeLocal = await serveLocal(server, env, (error) => {
+        recovery =
+          error instanceof SessionError
+            ? error.recovery
+            : error instanceof SetupError
+              ? error.message
+              : writeFailure(error, target || folder);
+        return recovery;
+      });
       await client.connect(caller);
     }
     // A cold local search downloads the models and indexes the record before answering.
@@ -177,13 +164,11 @@ export async function call(
       undefined,
       address ? undefined : { timeout: 60 * 60 * 1000 },
     );
+    if (result.isError) return fail((recovery ?? "GroveMemory refused the call.") + "\n" + help());
     const content = result.content as { text: string }[];
     const answer = content.map((part) => part.text).join("\n");
     if (key && answer.includes(key)) throw new Error();
-    if (result.isError) {
-      console.error(answer);
-      process.exitCode = 1;
-    } else console.log(answer);
+    console.log(answer);
   } catch (error) {
     if (!unreachable) throw error;
     fail(outside(unreachable));

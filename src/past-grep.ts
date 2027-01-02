@@ -1,3 +1,4 @@
+import { SessionError } from "./failure.ts";
 import { availableParallelism } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { Worker, parentPort, workerData } from "node:worker_threads";
@@ -139,7 +140,7 @@ export async function grep(
   const timer = setTimeout(
     () =>
       timeout.reject(
-        new Error(
+        new SessionError(
           "Regular expression took too long. Narrow the time range or simplify the pattern.",
         ),
       ),
@@ -158,7 +159,9 @@ export async function grep(
           new Promise<T>((resolve, reject) => {
             worker.once("message", resolve);
             worker.once("error", reject);
-            worker.once("exit", () => reject(new Error("Regular expression search stopped.")));
+            worker.once("exit", () =>
+              reject(new SessionError("Regular expression search stopped.")),
+            );
             send?.(worker, i);
           }),
       );
@@ -200,6 +203,14 @@ export async function grep(
       hits: hits.slice(-take),
       count: results.reduce((n, p) => n + p.count, 0),
     };
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    // V8 includes the entire input before its syntax diagnosis.
+    const prefix = `Invalid regular expression: /${options.pattern}/${options.flags}: `;
+    const detail = error.message.startsWith(prefix)
+      ? ": " + error.message.slice(prefix.length)
+      : ".";
+    throw new SessionError(error.message, "Invalid regular expression" + detail);
   } finally {
     clearTimeout(timer);
     if (!reuse) await pool[Symbol.asyncDispose]();

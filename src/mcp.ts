@@ -20,7 +20,7 @@ import { digest, SEARCH_MODEL } from "./hits.ts";
 import type { Brief, Briefs } from "./brief.ts";
 import { type Item, projectName } from "./items.ts";
 import { cursorOf, cut, itemsAt, PAGE_CHARACTERS, pageOf } from "./paging.ts";
-import { kindOf, RefusedArgument } from "./failure.ts";
+import { kindOf, RefusedArgument, SessionError } from "./failure.ts";
 import type { MemoryRecord } from "./record.ts";
 import type { Usage } from "./usage.ts";
 import { VERSION } from "./version.ts";
@@ -283,7 +283,7 @@ export function createServer({
   saveWords,
   explainError,
 }: ServerOptions): McpServer {
-  if (own !== undefined && !projectName(own)) throw new Error("Give the project's name.");
+  if (own !== undefined && !projectName(own)) throw new SessionError("Give the project's name.");
   /** The project whose view a call gets. Undefined is every project. */
   const viewed = (asked = own) =>
     asked === undefined || asked === EVERY ? undefined : savedProject(projectName(asked));
@@ -407,7 +407,7 @@ export function createServer({
     expected?: string,
   ) => {
     if (!briefs)
-      throw new Error(
+      throw new SessionError(
         "Briefs are not available: this server has no folder for them. Leave `show` out.",
       );
     if (project === undefined)
@@ -541,7 +541,7 @@ export function createServer({
     },
     counted("search_memory", async ({ query, project, once }, from) => {
       if (!search)
-        throw new Error(
+        throw new SessionError(
           "Search is not available: this server has no search index. This says nothing about what is on record. Read every page of what_holds instead.",
         );
       const items = await record.items();
@@ -617,7 +617,7 @@ export function createServer({
           `The note was not saved. With its session, model and project it takes ${length} characters, and the most is ${PAGE_CHARACTERS}, which is what one answer can show.`,
         );
       if (!(await record.add({ kind: "note", id, saidAt, session, basis, text, ...from })))
-        throw new Error("The note was not saved. Try again.");
+        throw new SessionError("The note was not saved. Try again.");
       return {
         content: [
           {

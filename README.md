@@ -91,7 +91,7 @@ Quit and reopen any agent that was open during setup. Then connect the sessions 
 | GitHub Copilot CLI | Ask it to run `grovememory connect on` |
 | Any other MCP client | Add `grovememory stdio` as an [MCP server](docs/tools.md#direct-mcp-access). The client can ask and search, but isn't told about new decisions by itself, and nothing is learned from what you type there |
 
-For search only, ask the session to find a phrase from an earlier conversation with `past_find`. With decisions on, ask any connected session: "What did I decide about publishing?"
+For search only, try `grovememory session past_find blue gate` with words from an earlier conversation. Use `grovememory session past_read 42` with a result number for context. With decisions on, ask any connected session: "What did I decide about publishing?"
 
 ## How it works
 

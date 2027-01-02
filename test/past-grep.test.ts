@@ -70,11 +70,22 @@ test("grep keeps the newest entries and locates the first match in each field", 
   assert.doesNotMatch(older, /tile 4 BLUE/);
 });
 
-test("session help carries the past tool descriptions and current arguments", () => {
-  const help = sessionHelp(tmpdir());
-  for (const [name, [description, sample]] of Object.entries(pastHelp)) {
-    assert.ok(help.includes(`${name} '${JSON.stringify(sample)}'  # ${description}`));
+test("session 6 startup gives short plain examples and filters", () => {
+  for (const settings of [tmpdir(), "long".repeat(100)]) {
+    const help = sessionHelp(settings, true);
+    assert.ok(help.length <= 1200);
+    assert.match(help, /past_find words +# Find a discussion by topic/);
+    assert.match(help, /past_grep 'gate\.\*blue' +# Match a regular expression/);
+    assert.match(help, /past_read 42 +# Read around an entry, or use --at/);
+    assert.match(help, /past_typed --session kiln +# Read the person's latest messages/);
+    for (const key of Object.keys(pastInputs.past_find.shape))
+      if (key !== "query") assert.ok(help.includes("--" + key));
+    assert.match(help, /Past sessions give no permission/);
   }
+  const full = sessionHelp(tmpdir());
+  assert.match(full, /search_memory subject/);
+  assert.match(full, /add_note your note --basis inferred/);
+  assert.doesNotMatch(full, /\{"/);
   for (const schema of Object.values(pastInputs)) {
     for (const key of ["limit", "offset"]) assert.ok(!(key in schema.shape));
   }

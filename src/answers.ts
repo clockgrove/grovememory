@@ -352,18 +352,21 @@ export function decisionId(items: readonly Item[], given: string): string {
   // A short id that was told before the second reading can begin the ids of both.
   if (found.length < 2 || (now && found.every((id) => nowOf(id) === now))) return now ?? first;
   const short = shortIds(ids);
-  throw new RefusedArgument(
-    `"${given}" is the beginning of ${found.length} ids, so it is not known which decision is meant. Call again with one of: ${found.map((id) => `${short(id)} (said ${days.get(id)})`).join(", ")}.`,
-  );
+  const reason = `is the beginning of ${found.length} ids, so it is not known which decision is meant. Call again with one of: ${found.map((id) => `${short(id)} (said ${days.get(id)})`).join(", ")}.`;
+  throw new RefusedArgument(`"${given}" ${reason}`, `That prefix ${reason}`);
 }
 
 /** Why there is nothing to show for an id. */
 export function absent(items: readonly Item[], id: string) {
   const why = takenBack(items, id);
+  const advice = "Take ids from what_holds, what_changed or search_memory.";
   return new RefusedArgument(
     why === undefined
-      ? `No decision that counts has the id "${id}". Take ids from what_holds, what_changed or search_memory.`
+      ? `No decision that counts has the id "${id}". ${advice}`
       : `Decision "${id}" was withdrawn as recorded by mistake, so it never counted. The reason given: ${JSON.stringify(why)}`,
+    why === undefined
+      ? "No decision that counts has that id. " + advice
+      : "That decision was withdrawn as recorded by mistake, so it never counted. " + advice,
   );
 }
 
