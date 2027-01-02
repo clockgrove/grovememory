@@ -4,7 +4,7 @@
 
 - **macOS or Linux**, with [Node.js](https://nodejs.org/) 26 or later and npm. GroveMemory runs in the background through launchd or a systemd user service. On Linux, setup turns on lingering for your user, so that the service goes on after you log out. If it isn't allowed to, it prints the `sudo` command to run. On minimal Debian or Ubuntu systems, install the library Node 26 needs with `sudo apt install libatomic1`.
 - **[Git](https://git-scm.com/downloads)**. For decisions, also install the **[GitHub CLI](https://cli.github.com/)**, signed in with `gh auth login`. GroveMemory uses it to see what was merged or closed.
-- **At least one agent:** [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli), Antigravity CLI (`agy`), [OpenCode](#opencode) (search only) or [Pi](#pi) (search only). Start it once, so that it has a session log.
+- **At least one agent:** [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli/), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli), Antigravity CLI (`agy`), [OpenCode](#opencode) (search only), [Pi](#pi) (search only) or [Pi Roam](#pi-roam) (search only). Start it once, so that it has a session log.
 
 ## Additional requirements for decisions
 
@@ -20,7 +20,7 @@ grovememory setup
 
 The global package includes everything for local session search. For offline setup use `grovememory setup --search-only --no-rerank`. You can ignore npm's notice about install scripts. GroveMemory works without them.
 
-Choose **search only** by typing `search`. For the same installation without a terminal run `grovememory setup --search-only`. It installs hooks and runs a service that indexes [past sessions](privacy.md#local-session-history) on this computer. The service makes no network requests. Search uses no hosted models, so there is nothing to pay for. It needs no GitHub sign-in, model key, model download, start date or spending limit.
+Choose **search only** by typing `search`. For the same installation without a terminal run `grovememory setup --search-only`. It configures your agents and runs a service that indexes [past sessions](privacy.md#local-session-history) on this computer. The service makes no network requests. Search uses no hosted models, so there is nothing to pay for. It needs no GitHub sign-in, model key, model download, start date or spending limit.
 
 On Apple silicon or Linux with an NVIDIA card, both modes offer [better ordering](search.md#better-ordering-for-past_find) for `past_find`. The optional downloads default to yes even without a terminal. Decline or pass `--no-rerank` to skip them. You can run `grovememory rerank on` later.
 
@@ -30,7 +30,7 @@ To enable decisions now or later, run `grovememory setup` and type `decisions`. 
 2. **How far back to read.** Choose **now** to skip old messages. For older ones it shows the price first.
 3. **The most it may spend in a day.** Reading stops at that limit and goes on the next day.
 
-Then it downloads the search models (about 260 MB), adds hooks to agents that support decisions and starts the background service. For Codex, it also offers to [allow session tools outside the sandbox](hook.md) without asking each time. The default is no.
+Then it downloads the search models (about 260 MB), configures your agents, adds hooks to those that support decisions and starts the background service. For Codex, it also offers to [allow session tools outside the sandbox](hook.md) without asking each time. The default is no.
 
 Quit and reopen every agent that was open during setup. It picks up the hooks or extension when it starts, and until then its sessions hear nothing.
 
@@ -71,6 +71,14 @@ mcp(grovememory/past_typed)
 
 Other calls, including `add_note`, get no such rule. `grovememory setup --check` checks the hooks and server and counts the optional rules. Rerun setup to repair a missing server or an old start command. Uninstall removes the managed server and hooks and only rules setup added. See [session switches](tools.md#connected-sessions) for the limits when the server gets no conversation ID.
 
+## Pi Roam
+
+Pi Roam has search only. If it is your only agent, run `grovememory setup --search-only`. Decisions require logs from another supported agent. Setup finds local Pis and adds a marked block to `~/.config/pi/AGENTS.md`. If the file is a symbolic link, setup updates its target. The commands include your custom settings directory if you use one. Start a new session to read it. There are no Pi Roam hooks, decision capture or automatic updates.
+
+In Pi Roam's shell, run `GROVEMEMORY_PI_ROAM=1 grovememory session past_find blue gate --harness pi-roam`. The four past tools work without a session id even with decisions on.
+
+Run `grovememory setup --check` to check the instructions. If Pi Roam ignores the file, check that the group cannot write it. Rerun setup to restore missing instructions. Uninstall removes only the managed block from your file.
+
 ## Connect sessions
 
 **Search only** connects sessions automatically. The four [past session tools](tools.md#past-sessions) also work in a shell without a session id, including your own terminal.
@@ -105,7 +113,7 @@ Update the plugin in your agent's plugin manager. If you added the [web app](web
 
 If you added the optional web app, [remove it](web-app.md#remove-it) first: Cloudflare goes on charging for it until you do.
 
-1. **The service, hooks and optional Codex rule:** `grovememory uninstall`. Your memory stays on the computer. To erase it too, add `--delete-record`.
+1. **The service, hooks, Pi extension, OpenCode and Pi Roam instructions and optional Codex rule:** `grovememory uninstall`. Your memory stays on the computer. To erase it too, add `--delete-record`.
 2. **The plugin,** and the marketplace it came from:
    - Claude Code: `/plugin uninstall grovememory@grovememory`, then `/plugin marketplace remove grovememory`
    - Codex: `codex plugin remove grovememory@grovememory`, then `codex plugin marketplace remove grovememory`

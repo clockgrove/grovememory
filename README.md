@@ -90,6 +90,8 @@ Both modes offer [better ordering for session search](docs/search.md#better-orde
 
 `grovememory uninstall` removes it again.
 
+**[Pi Roam](docs/install.md#pi-roam) has search only.** Start a new Pi Roam session after setup. In Pi Roam's shell, run `GROVEMEMORY_PI_ROAM=1 grovememory session past_find blue gate --harness pi-roam`. The four past tools work without a session id even with decisions on.
+
 Quit and reopen Claude Code, Codex, GitHub Copilot CLI, Antigravity CLI, OpenCode or Pi after setup. In Codex, review and trust the GroveMemory hooks.
 
 - **Search only** connects sessions automatically. Even in your own terminal, try `grovememory session past_find blue gate` with words you remember. Use `grovememory session past_read 42` with a result number for context.

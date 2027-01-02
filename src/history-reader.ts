@@ -8,6 +8,8 @@ import type { T3Thread } from "./t3.ts";
  * only while those rules still hold.
  */
 import { openCodeFailure, visitOpenCode, type Watermark } from "./opencode.ts";
+import type { PiJob } from "./pi-roam.ts";
+import { visitPi } from "./pi-roam-entries.ts";
 import { hash } from "./history-info.ts";
 export { hash } from "./history-info.ts";
 import { stat } from "node:fs/promises";
@@ -63,9 +65,11 @@ export interface Job {
   job: number;
   path: string;
   details?: Details;
+  pi?: PiJob;
   watermark?: Watermark;
   kind:
     | "opencode"
+    | "pi-roam"
     | "antigravity"
     | "claude-code"
     | "codex"
@@ -161,6 +165,7 @@ export type FromReader =
       watermark?: Watermark;
     }
   | { type: "dropped"; job: number }
+  | { type: "skipped"; job: number }
   | { type: "failed"; job: number; problem?: `OpenCode ${string}` };
 
 /** How much text a reader holds before it hands it over. It bounds a reader's memory, not speed. */
@@ -633,6 +638,12 @@ export function serve(port: MessagePort) {
           });
         },
       );
+    } else if (job.kind === "pi-roam") {
+      const names = await visitPi(job.path, job.pi!, sink);
+      for (const [session, { value, at }] of names) {
+        if (allowed(session, Infinity) && allowed(session, at))
+          titles.set(session, { value, ord: new Date(at).toISOString() });
+      }
     } else if (job.kind === "antigravity") {
       await visitAntigravity(job.path, job.details!, sink, filters);
     } else if (job.kind === "claude-code") {
@@ -722,6 +733,7 @@ export function serve(port: MessagePort) {
           // A file failure belongs to this stamp. Settings failures still stop the pass.
           const { path, code, syscall } = error as NodeJS.ErrnoException;
           const ready = await settings.catch(() => undefined);
+          if (ready && job.pi) return port.postMessage({ type: "skipped", job: job.job });
           if (ready && job.kind === "opencode")
             port.postMessage({ type: "failed", job: job.job, problem: openCodeFailure(error) });
           else if (

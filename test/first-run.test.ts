@@ -25,6 +25,7 @@ test("setup reports each missing part once in an empty home", () => {
     "Claude logs and Claude hook skipped (not detected).",
     "Codex logs and Codex hook skipped (not detected).",
     "Copilot logs and Copilot hook skipped (not detected).",
+    "Pi Roam search block skipped (not detected).",
     "Node 26+ OK",
     "git is missing or invalid, so see https://git-scm.com/downloads.",
     "gh is missing or invalid, so see https://cli.github.com/.",

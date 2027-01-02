@@ -32,6 +32,7 @@ import { requestedWords, saveWords } from "./search-words.ts";
 import { createSender } from "./sending.ts";
 import { LocalFolder, privateWrites, repairModes } from "./storage.ts";
 import { openServer } from "./sync.ts";
+import { piWarning } from "./pi-roam.ts";
 import { watchLogs } from "./watch.ts";
 export { oneAtATime, type Options } from "./feed-run.ts";
 export { DaySpending } from "./spending.ts";
@@ -240,7 +241,8 @@ if (import.meta.main) {
       },
       stop.signal,
       (status) => {
-        if (status.startsWith("OpenCode ")) console.error(status);
+        if (status === "pi-unavailable") console.error(piWarning);
+        else if (status.startsWith("OpenCode ")) console.error(status);
         else if (status === "scoring-failed") console.error(scoringFailure);
         else if (status === "failed")
           console.error("Could not update session history. Will try again.");

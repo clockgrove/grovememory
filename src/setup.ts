@@ -1,6 +1,7 @@
 import { t3 } from "./t3.ts";
 import { hasOpenCode, openCodeInstructions } from "./opencode-setup.ts";
 import { openCodeRoot, openCodeProblem } from "./opencode.ts";
+import { piDetected, piInstructions } from "./pi-roam-setup.ts";
 import { checkPiLogs, detectPi, piExtension } from "./pi-setup.ts";
 import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
 import { bytes } from "./folder-size.ts";
@@ -297,7 +298,9 @@ async function install(
   const openCode = (await hasOpenCode(root)) || works("opencode", "--version");
   const roots = openCode ? [...decisionRoots, root] : decisionRoots;
   const pi = await detectPi(works);
-  const detected = roots.length > 0 || (pi && searchOnly);
+  const piRoam = await piDetected(works);
+  if (check && !piRoam) console.log("Pi Roam search block skipped (not detected).");
+  const detected = roots.length > 0 || (searchOnly && (pi || piRoam));
   const prerequisites: [string, boolean, string][] = [
     ["Node 26+", Number(process.versions.node.split(".")[0]) >= 26, "npm install --global node@26"],
     ["git", git, git ? "" : installHint("git", works)],
@@ -305,9 +308,10 @@ async function install(
   if (!searchOnly) prerequisites.push(["gh", gh, gh ? "" : installHint("gh", works)]);
   if (gh) prerequisites.push(["gh sign-in", works("gh", "auth", "status"), "gh auth login"]);
   const missingLogs = searchOnly
-    ? "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI, OpenCode or Pi once to create session logs."
+    ? "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI, OpenCode, Pi or Pi Roam once to create session logs."
     : "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI or OpenCode once to create session logs." +
-      (pi ? " Pi supports search only. Run grovememory setup --search-only." : "");
+      (pi ? " Pi supports search only. Run grovememory setup --search-only." : "") +
+      (piRoam ? " Pi Roam has search only. Run grovememory setup --search-only." : "");
   if (!check) {
     const blocked = prerequisites.filter(([, ready]) => !ready);
     for (const [name, , fix] of blocked) {
@@ -562,6 +566,15 @@ async function install(
     }
     report("Pi search extension", ready);
     if (installLocal && !ready) return stop(fix);
+  }
+  if (piRoam) {
+    try {
+      if (installLocal && !(await piInstructions("install"))) changed = true;
+      report("Pi Roam search block", await piInstructions("check"));
+    } catch (error) {
+      console.error((error as Error).message);
+      report("Pi Roam search block", false);
+    }
   }
   let serviceReady = false;
   const command =
