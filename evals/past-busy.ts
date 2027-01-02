@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
 import { Worker, parentPort, workerData } from "node:worker_threads";
 import { connect } from "../src/connect.ts";
@@ -72,6 +73,12 @@ if (parentPort) {
       );
     });
     await new Ready(record).make(initial);
+    const obsolete = process.argv.includes("--obsolete");
+    if (obsolete) {
+      using db = new DatabaseSync(join(record, "holding.db"));
+      assert.ok(db.prepare("SELECT 1 FROM past").get());
+      db.exec("PRAGMA application_id = 0");
+    }
     const worker = new Worker(import.meta.filename, { workerData: record });
     try {
       const [first] = await once(worker, "message");
@@ -81,19 +88,21 @@ if (parentPort) {
       const env = { GROVEMEMORY_DIR: record, GROVEMEMORY_CONFIG_DIR: settings };
       for (let i = 0; i < 20; i++) {
         // Start just ahead of a publication, including on machines with fast storage.
-        const next = Math.max(0, Math.ceil((Date.now() + 27 - first) / interval));
-        await wait(first + next * interval - 27 - Date.now());
+        const lead = obsolete ? 150 : 27;
+        const next = Math.max(0, Math.ceil((Date.now() + lead - first) / interval));
+        await wait(first + next * interval - lead - Date.now());
         const start = performance.now();
         const result = await past("past_find", { query: "blue" }, env, "kiln");
         times.push(Math.round(performance.now() - start));
         assert.match(result.content[0]!.text, /blue glaze/);
       }
-      times.sort((a, b) => a - b);
+      const sorted = times.toSorted((a, b) => a - b);
       console.log({
+        obsolete,
         writes,
         times,
-        medianMs: (times[9]! + times[10]!) / 2,
-        slowestMs: times.at(-1),
+        medianMs: (sorted[9]! + sorted[10]!) / 2,
+        slowestMs: sorted.at(-1),
       });
     } finally {
       await worker.terminate();
