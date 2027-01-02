@@ -81,8 +81,8 @@ if (parentPort) {
       const env = { GROVEMEMORY_DIR: record, GROVEMEMORY_CONFIG_DIR: settings };
       for (let i = 0; i < 20; i++) {
         // Start just ahead of a publication, including on machines with fast storage.
-        const next = Math.max(0, Math.ceil((Date.now() + 50 - first) / interval));
-        await wait(first + next * interval - 50 - Date.now());
+        const next = Math.max(0, Math.ceil((Date.now() + 27 - first) / interval));
+        await wait(first + next * interval - 27 - Date.now());
         const start = performance.now();
         const result = await past("past_find", { query: "blue" }, env, "kiln");
         times.push(Math.round(performance.now() - start));
