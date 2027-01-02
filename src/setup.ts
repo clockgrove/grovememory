@@ -183,7 +183,6 @@ export async function setup(
   turnOffDecisions = false,
 ) {
   const input = !check && process.stdin.isTTY ? questions() : undefined;
-  if (check) console.log("T3 Code: " + (t3().problem ?? "local database readable"));
   try {
     if (input && !mode) {
       while (!mode) {
@@ -285,6 +284,13 @@ async function install(
         agent.shortName + " logs and " + agent.shortName + " hook skipped (not detected).",
       );
   }
+  if (
+    check &&
+    (installed.some((agent) => agent.harness !== "copilot") ||
+      process.env.T3CODE_HOME ||
+      (await stat(join(homedir(), ".t3")).catch(() => false)))
+  )
+    console.log("T3 Code: " + (t3().problem ?? "local database readable"));
   const decisionRoots = installed.map((agent) => agent.root);
   const root = openCodeRoot();
   const openCode = (await hasOpenCode(root)) || works("opencode", "--version");
