@@ -14,6 +14,7 @@ export async function batch(
   root: string,
   during: () => void | Promise<void>,
   onPiece?: () => void,
+  beforeExtract?: () => Promise<void>,
 ) {
   const session = "kiln";
   const receivedAt = day(29);
@@ -83,6 +84,7 @@ export async function batch(
     new AbortController().signal,
     "",
     Date.parse(receivedAt),
+    beforeExtract,
   );
   assert.equal(calls, expected.length);
   assert.deepEqual(

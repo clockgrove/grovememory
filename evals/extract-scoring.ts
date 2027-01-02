@@ -1,6 +1,6 @@
 /** Count new excerpts started during one warm score, with the device time held constant. */
 import assert from "node:assert/strict";
-import { fork } from "node:child_process";
+import { Worker, parentPort, workerData } from "node:worker_threads";
 import { once } from "node:events";
 import { mkdtempDisposable } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,16 +8,17 @@ import { join } from "node:path";
 import { duplexPair } from "node:stream";
 import { setTimeout as wait } from "node:timers/promises";
 import { scoreTexts } from "../src/rerank-client.ts";
-import { scoringService } from "../src/rerank-service.ts";
+import { scoringService, scorePriority } from "../src/rerank-service.ts";
 import { batch } from "../test/helpers/extract-batch.ts";
 
-if (process.send) {
+if (parentPort) {
+  const port = parentPort;
   let warm = false;
   const service = scoringService(
     async () => ({
       async score() {
         if (warm) {
-          process.send!("started");
+          port.postMessage("started");
           await wait(350);
         }
         warm = true;
@@ -27,6 +28,7 @@ if (process.send) {
     }),
     () => true,
     async () => {},
+    scorePriority(workerData),
   );
   const query = () =>
     scoreTexts("blue", ["glaze"], () => {
@@ -35,16 +37,17 @@ if (process.send) {
       return client;
     });
   assert.deepEqual(await query(), [1]);
-  process.send("ready");
-  await once(process, "message");
+  port.postMessage("ready");
+  await once(port, "message");
   const start = performance.now();
   assert.deepEqual(await query(), [1]);
-  process.send(performance.now() - start);
+  port.postMessage(performance.now() - start);
   await service.stop();
 } else {
   for (let i = 0; i < 3; i++) {
     await using root = await mkdtempDisposable(join(tmpdir(), "extract-score-"));
-    const child = fork(import.meta.filename);
+    const priority = scorePriority();
+    const child = new Worker(import.meta.filename, { workerData: priority.count });
     await once(child, "message");
     let pending = false,
       overlap = 0;
@@ -52,7 +55,7 @@ if (process.send) {
     await batch(
       root.path,
       async () => {
-        child.send("score");
+        child.postMessage("score");
         await once(child, "message");
         pending = true;
         child.once("message", (ms: number) => {
@@ -63,6 +66,7 @@ if (process.send) {
       () => {
         if (pending) overlap++;
       },
+      priority.beforeExtract,
     );
     console.log({ overlap, scoreMs: await done.promise });
   }
