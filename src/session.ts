@@ -38,12 +38,12 @@ function prepare(record: string | undefined): (PastScan & { close(): void }) | u
 export async function runSession(args: string[], home?: string) {
   try {
     const [name, ...tokens] = args;
-    if (name && !isTool(name)) {
+    const parsed = name && isTool(name) ? await sessionArguments(name, tokens, session) : undefined;
+    if (name && !parsed) {
       console.error(unknownTool);
       process.exitCode = 1;
       return;
     }
-    const parsed = name ? await sessionArguments(name, tokens, session) : undefined;
     if (parsed && "usage" in parsed) {
       console.log(parsed.usage);
       return;
