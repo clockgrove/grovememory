@@ -1,3 +1,4 @@
+import { piDetected, piInstructions } from "./pi-roam-setup.ts";
 import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
 import { bytes } from "./folder-size.ts";
 import { modelsDir } from "./rerank-config.ts";
@@ -282,7 +283,9 @@ async function install(
       );
   }
   const roots = installed.map((agent) => agent.root);
-  const detected = installed.length > 0;
+  const pi = await piDetected(works);
+  if (check && !pi) console.log("Pi Roam search block skipped (not detected).");
+  const detected = installed.length > 0 || pi;
   const prerequisites: [string, boolean, string][] = [
     ["Node 26+", Number(process.versions.node.split(".")[0]) >= 26, "npm install --global node@26"],
     ["git", git, git ? "" : installHint("git", works)],
@@ -290,7 +293,7 @@ async function install(
   if (!searchOnly) prerequisites.push(["gh", gh, gh ? "" : installHint("gh", works)]);
   if (gh) prerequisites.push(["gh sign-in", works("gh", "auth", "status"), "gh auth login"]);
   const missingLogs =
-    "Start Antigravity CLI, Claude Code, Codex or GitHub Copilot CLI once to create session logs.";
+    "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI or Pi Roam once to create session logs.";
   if (!check) {
     const blocked = prerequisites.filter(([, ready]) => !ready);
     for (const [name, , fix] of blocked) {
@@ -512,6 +515,15 @@ async function install(
         if (!codexTrusts)
           console.log("Review and trust the GroveMemory hooks in Codex when prompted.");
       }
+    }
+  }
+  if (pi) {
+    try {
+      if (installLocal && !(await piInstructions("install"))) changed = true;
+      report("Pi Roam search block", await piInstructions("check"));
+    } catch (error) {
+      console.error((error as Error).message);
+      report("Pi Roam search block", false);
     }
   }
   let serviceReady = false;

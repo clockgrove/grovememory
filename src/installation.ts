@@ -23,6 +23,7 @@ export const environment = Object.fromEntries(
     "GH_CONFIG_DIR",
     "CODEX_HOME",
     "COPILOT_HOME",
+    "XDG_DATA_HOME",
   ].flatMap((name) => (process.env[name] ? [[name, process.env[name]!]] : [])),
 );
 

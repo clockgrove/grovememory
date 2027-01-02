@@ -1,3 +1,4 @@
+import { piInstructions } from "./pi-roam-setup.ts";
 import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
 import { statSync } from "node:fs";
 import { bytes } from "./folder-size.ts";
@@ -144,6 +145,7 @@ if (import.meta.main) {
   await attempt("remove the GroveMemory Codex rule", async () => {
     rule = await removeRule();
   });
+  await attempt("remove Pi Roam search instructions", () => piInstructions("remove"));
   await attempt("remove the Antigravity rules", () => antigravityRules("remove"));
   await attempt("remove the Antigravity MCP server", () => antigravityServer("remove"));
   for (const agent of agents)
