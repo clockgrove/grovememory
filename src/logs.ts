@@ -441,6 +441,8 @@ export async function scanLogs(
         if (!any) throw noLogs(folder);
       } else if (!(await scan(cwd, "root"))) skipped.add(folder);
     } catch (error) {
+      // Pi may have been installed before its first session. The watcher still waits for it.
+      if (folder === piRoot && (error as NodeJS.ErrnoException).code === "ENOENT") continue;
       if (Array.isArray(source) || !unavailableFolder(error)) throw error;
       complete = false;
       firstError ??= error;

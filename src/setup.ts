@@ -284,7 +284,6 @@ async function install(
   }
   const roots = installed.map((agent) => agent.root);
   const pi = await detectPi(works);
-  if (check && !pi) console.log("Pi search extension skipped (not detected).");
   const detected = installed.length > 0 || (pi && searchOnly);
   const prerequisites: [string, boolean, string][] = [
     ["Node 26+", Number(process.versions.node.split(".")[0]) >= 26, "npm install --global node@26"],
