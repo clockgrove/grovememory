@@ -23,15 +23,15 @@ export async function checkPiLogs() {
 }
 
 const marker = "// Installed by grovememory setup.";
-function template(help: string, legacy = false) {
+function template(help: string) {
   return `${marker}
 export default function grovememory(pi) {
   pi.on("input", (event, ctx) => {
-    if (${legacy ? 'ctx.mode === "tui"' : '(ctx.mode === "tui" || ctx.mode === "rpc")'} && event.source === "extension")
+    if ((ctx.mode === "tui" || ctx.mode === "rpc") && event.source === "extension")
       pi.appendEntry("grovememory-unattended", { mode: ctx.mode, source: event.source });
   });
   pi.on("before_agent_start", (event, ctx) => {
-    if (${legacy ? 'ctx.mode !== "tui"' : 'ctx.mode === "print" || ctx.mode === "json"'})
+    if (ctx.mode === "print" || ctx.mode === "json")
       pi.appendEntry("grovememory-unattended", { mode: ctx.mode });
     return { systemPrompt: event.systemPrompt + "\\n\\n" + ${JSON.stringify(help)} };
   });
@@ -46,15 +46,7 @@ function signed(body: string) {
 function installed(text: string) {
   if (!text.startsWith(marker + "\n")) return false;
   const end = text.lastIndexOf("// grovememory sha256 ");
-  if (end >= 0) return text === signed(text.slice(0, end));
-  // The original unsigned template varied only in its JSON string literal.
-  const literal = /return \{ systemPrompt: event.systemPrompt .*? \+ (".*") \};/.exec(text)?.[1];
-  if (!literal) return false;
-  try {
-    return text === template(JSON.parse(literal), true);
-  } catch {
-    return false;
-  }
+  return end >= 0 && text === signed(text.slice(0, end));
 }
 
 export async function piExtension(mode: "check" | "install" | "remove", settings: string) {

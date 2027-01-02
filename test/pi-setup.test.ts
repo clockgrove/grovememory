@@ -135,18 +135,13 @@ test("Pi extension upgrades and uninstalls across settings folders and preserves
   const generated = await readFile(path, "utf8");
   assert.equal(await piExtension("remove", h.settings), true);
   assert.equal(existsSync(path), false);
-  const legacy = generated
-    .split("// grovememory sha256 ")[0]!
-    .replace('(ctx.mode === "tui" || ctx.mode === "rpc")', 'ctx.mode === "tui"')
-    .replace('ctx.mode === "print" || ctx.mode === "json"', 'ctx.mode !== "tui"')
-    .replace("Pi has search only.", "Earlier help.");
-  await writeFile(path, legacy);
-  await piExtension("install", h.settings);
-  assert.equal(await piExtension("check", h.settings), true);
-  await writeFile(path, generated + "// local\n");
-  assert.equal(await piExtension("remove", other), false);
-  await assert.rejects(piExtension("install", other), /edited/);
-  assert.equal(await readFile(path, "utf8"), generated + "// local\n");
+  const unsigned = generated.split("// grovememory sha256 ")[0]!;
+  for (const edited of [unsigned, generated + "// local\n"]) {
+    await writeFile(path, edited);
+    assert.equal(await piExtension("remove", other), false);
+    await assert.rejects(piExtension("install", other), /edited/);
+    assert.equal(await readFile(path, "utf8"), edited);
+  }
 });
 
 test("Pi shell lets nested decision agents use their own sessions", async (t) => {
