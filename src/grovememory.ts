@@ -30,7 +30,7 @@ const commands = {
   reread: "[--apply] [--max-usd <dollars>] <id>...   Reconsider selected messages",
   rerank: "on [--yes] | off [--remove]   Order past_find results on the graphics card",
   service: "status|stop|start|remove   Manage the feeder service",
-  session: "<tool> [<JSON>]   Call a tool from a connected session",
+  session: "<tool> [words] [--flag value] | <tool> <JSON>   Call a tool from a connected session",
   setup: "[--check | --search-only] [--no-rerank]   Install or check the local memory",
   status: "  Show local search ordering and timing",
   stdio: "  Serve MCP tools over standard input and output",
@@ -51,7 +51,7 @@ export async function main([name, ...args]: string[], platform: NodeJS.Platform)
       "Unknown command. Use deploy for Cloudflare or setup for local memory. Run grovememory --help.",
     );
     process.exitCode = 1;
-  } else if (args.includes("--help")) {
+  } else if (name === "session" ? args[0] === "--help" : args.includes("--help")) {
     console.log(`Usage: grovememory ${name} ${commands[name as keyof typeof commands]}`);
   } else if (platform === "win32" && managesService) {
     console.error("Windows is not supported yet.");

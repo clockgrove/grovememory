@@ -315,6 +315,28 @@ test("past 6 permission text stays in its audience on every path", async (t) => 
   }
 });
 
+test("plain and JSON calls read the same local history", async (t) => {
+  const { env, settings } = await setup(t);
+  await connect(settings, "kiln", true);
+  function run(name: string, ...args: string[]) {
+    const result = spawnSync(process.execPath, ["src/grovememory.ts", "session", name, ...args], {
+      env: { ...env, CLAUDE_CODE_SESSION_ID: "kiln" },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  }
+  const found = run("past_find", "blue", "glaze");
+  assert.match(found, /blue glaze/);
+  assert.equal(found, run("past_find", '{"query":"blue glaze"}'));
+  assert.equal(run("past_grep", "--", "--help"), run("past_grep", '{"pattern":"--help"}'));
+  assert.equal(
+    run("past_read", "42", "--before", "0", "--after", "0"),
+    run("past_read", '{"entry":42,"before":0,"after":0}'),
+  );
+  assert.equal(run("past_typed", "--session", "kiln"), run("past_typed", '{"session":"kiln"}'));
+});
+
 test("past 7 local stdio and session CLI, server settings and switches", async (t) => {
   const { env, settings, file } = await setup(t);
   await connect(settings, "kiln", true);

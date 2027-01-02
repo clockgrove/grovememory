@@ -61,11 +61,27 @@ test("same folder gives only the connected session guidance and local tools", as
   const held = run("gate", "session", "what_holds");
   assert.equal(held.status, 0);
   assert.match(held.stdout, /\[green\]/);
-  assert.deepEqual(run("gate", "session", "what_holds", "{}", "{}"), {
-    status: 1,
-    stdout: "",
-    stderr: 'Give "what_holds" only one JSON argument, in quotes.\n',
-  });
+  const history = run("gate", "session", "statement_history", "green");
+  assert.equal(history.status, 0, history.stderr);
+  const cursor = /^Cursor: (.+)$/m.exec(history.stdout)?.[1];
+  assert.ok(cursor);
+  assert.deepEqual(
+    history,
+    run("gate", "session", "statement_history", JSON.stringify({ id: "green", cursor })),
+  );
+  const missing = run("gate", "session", "statement_history", "private-marker");
+  assert.equal(missing.status, 1);
+  assert.doesNotMatch(missing.stderr, /private-marker/);
+  assert.match(missing.stderr, /Example: grovememory session statement_history/);
+  const extra = run("gate", "session", "what_holds", "{}", "{}");
+  assert.equal(extra.status, 1);
+  assert.equal(extra.stdout, "");
+  assert.match(
+    extra.stderr,
+    /^Invalid JSON arguments. Give one quoted JSON object without extra arguments\./,
+  );
+  assert.match(extra.stderr, /Example: grovememory session what_holds --project kiln/);
+  assert.match(extra.stderr, /--cursor/);
   assert.deepEqual(await readdir(cwd), []);
   const quiet = (id: string, why: RegExp) => {
     assert.deepEqual(run(id, "hook", logs), { status: 0, stdout: "", stderr: "" });

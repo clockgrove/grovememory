@@ -1,6 +1,7 @@
 /** One tool call from a connected session. Never take the session id from an argument. */
 import { shellAgent, shellSession as session } from "./agents.ts";
 import { isConnected, isOff, switches } from "./connect.ts";
+import { isTool, sessionArguments, unknownTool } from "./session-arguments.ts";
 import { localRecord } from "./local-settings.ts";
 import { privateWrites } from "./storage.ts";
 import { Worker } from "node:worker_threads";
@@ -36,6 +37,17 @@ function prepare(record: string | undefined): (PastScan & { close(): void }) | u
 
 export async function runSession(args: string[], home?: string) {
   try {
+    const [name, ...tokens] = args;
+    if (name && !isTool(name)) {
+      console.error(unknownTool);
+      process.exitCode = 1;
+      return;
+    }
+    const parsed = name ? await sessionArguments(name, tokens, session) : undefined;
+    if (parsed && "usage" in parsed) {
+      console.log(parsed.usage);
+      return;
+    }
     if (!settings || !session || !(await isConnected(settings, { session_id: session }))) {
       const { toolCommand } = await import("./session-help.ts");
       const command = settings ? toolCommand("connect", settings) : "grovememory connect";
@@ -47,13 +59,25 @@ export async function runSession(args: string[], home?: string) {
       console.error("The person switched GroveMemory off for this session.");
       process.exitCode = 1;
     } else {
-      const { record } = args[0]?.startsWith("past_")
+      if (!name || !parsed) {
+        const { sessionHelp } = await import("./session-help.ts");
+        const { isSearchOnly } = await import("./search-only.ts");
+        console.error(sessionHelp(settings, await isSearchOnly(settings)));
+        process.exitCode = 1;
+        return;
+      }
+      if ("error" in parsed) {
+        console.error(parsed.error);
+        process.exitCode = 1;
+        return;
+      }
+      const { record } = name.startsWith("past_")
         ? await localRecord(settings, home)
         : { record: undefined };
       const pending = prepare(record);
       try {
         const { call } = await import("./session-call.ts");
-        await call(settings, session, args, home, pending);
+        await call(settings, session, name, parsed.args, parsed.help, home, pending);
       } finally {
         pending?.close();
       }
