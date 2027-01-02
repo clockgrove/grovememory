@@ -17,7 +17,7 @@ import type { Item } from "../src/items.ts";
 import { measureNow, rate } from "./measure.ts";
 import { Meter } from "../src/meter.ts";
 import { type Models, openModels } from "../src/models.ts";
-import { citedIn } from "../src/noticed.ts";
+import { citedIn } from "../src/citations.ts";
 import { CORRECTED, COUNTED, CROSSED } from "./practice.ts";
 import type { MemorySearch } from "../src/search.ts";
 import { Event, type NewEvent, Usage } from "../src/usage.ts";
