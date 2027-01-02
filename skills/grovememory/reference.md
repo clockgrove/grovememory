@@ -2,7 +2,7 @@
 
 In Antigravity CLI call the named MCP tools directly. For example, give `past_find` the input `{"query":"blue gate"}`. Use MCP for decisions too.
 
-Pi has search only. In its shell use the past session commands below, such as `grovememory session past_find blue gate`.
+Pi has search only. In its shell, use the commands under [Past sessions](#past-sessions).
 
 Run these in the connected session's shell in Claude Code, Codex or GitHub Copilot CLI. Replace the sample ids, cursors and subjects.
 
