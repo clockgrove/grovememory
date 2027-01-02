@@ -47,7 +47,7 @@ The reader opens `conversation_summaries.db` for titles and folders and `convers
 
 OpenCode has search only. The service opens `$XDG_DATA_HOME/opencode/opencode.db` (default `~/.local/share/opencode/opencode.db`) read-only, including committed changes in the live WAL. It saves progress locally by part row and update time so it can pick up new entries and completed calls. It reports missing, busy or unrecognized databases and tries again on a later scan. A populated `session_message` table is an unknown format.
 
-History uses the session title and project directory. It omits synthetic text added by OpenCode or plugins and the task sent to a helper. A command entered with `!` appears as a run with its result. An unattended `opencode run` message looks typed because OpenCode records no difference. A child belongs to its parent. For a title ending in `(fork #1)` or another fork number, GroveMemory compares the opening messages and timestamps in the same directory and indexes the shared prefix once.
+History uses the session title and project directory. It omits synthetic text added by OpenCode or plugins and the task sent to a helper. A command entered with `!` appears as a run with its result. An unattended `opencode run` message looks typed because OpenCode records no difference. A child belongs to its parent. To recognize forks even after a rename, GroveMemory compares the opening messages and timestamps in the same directory and indexes the shared prefix once.
 
 ## Local session history
 

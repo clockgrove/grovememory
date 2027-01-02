@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -25,13 +25,13 @@ function fixture(t: TestContext) {
   const record = join(settings, "record");
   const env = { GROVEMEMORY_DIR: record, GROVEMEMORY_CONFIG_DIR: settings };
   const problems: string[] = [];
-  const scan = () =>
+  const scan = (decisionsSince: string | false = false, extra: string[] = []) =>
     scanHistory({
       settings,
       record,
-      roots: [root],
+      roots: [root, ...extra],
       readers: 1,
-      decisionsSince: false,
+      decisionsSince,
       report: (problem) => problems.push(problem),
     });
   const call = async (name: PastName, args: object = {}) => {
@@ -83,7 +83,8 @@ test("OpenCode history attributes messages, commands and results across helpers 
   session("bud", "Winter crops", 0);
   session("bee", "Pollination", 5, "bud");
   session("twig", "Winter crops (fork #1)", 8);
-  for (const id of ["bud", "twig"]) {
+  session("leaf", "Renamed branch", 10);
+  for (const id of ["bud", "twig", "leaf"]) {
     part(id, 1, "user", text("choose seedlings"));
     part(id, 2, "assistant", text("Check the soil"));
   }
@@ -99,6 +100,8 @@ test("OpenCode history attributes messages, commands and results across helpers 
   part("bee", 6, "user", text("helper assignment"));
   part("bee", 7, "assistant", text("bees arrived"));
   part("twig", 9, "user", text("plant bulbs"));
+  part("leaf", 9, "user", text("plant bulbs"));
+  part("leaf", 12, "user", text("plant trees"));
   const unchanged = () => [readFileSync(path), readFileSync(path + "-wal")];
   const before = unchanged();
   await scan();
@@ -110,13 +113,17 @@ test("OpenCode history attributes messages, commands and results across helpers 
       ...tool,
       state: { ...tool.state, status: "completed", output: "orange petals" },
     }),
-    at(10),
+    at(13),
   );
   part("bud", 11, "assistant", text("Finished planting"));
   await scan();
+  assert.equal((await call("past_typed")).match(/choose seedlings/g)?.length, 1);
+  // Decisions for other agents must never hide search-only prompts.
+  await scan("");
   const typed = await call("past_typed");
   assert.match(typed, /opencode "Winter crops"/);
   assert.match(typed, /plant bulbs/);
+  assert.match(typed, /plant trees/);
   assert.equal(typed.match(/choose seedlings/g)?.length, 1);
   assert.doesNotMatch(typed, /injected|wrapper|assignment|marigold|bees/);
   const found = await call("past_find", { query: "seedlings", project: "orchard" });
@@ -142,6 +149,10 @@ test("OpenCode history attributes messages, commands and results across helpers 
   assert.equal(
     history.prepare("SELECT count(*) n FROM entries WHERE body='Check the soil'").get()?.n,
     1,
+  );
+  assert.equal(
+    history.prepare("SELECT value FROM meta WHERE name=?").get("copy/s" + hash("leaf"))?.value,
+    "s" + hash("twig"),
   );
   const shell = (name: string) =>
     spawnSync(process.execPath, ["src/session.ts", name, "--harness", "opencode"], {
@@ -174,4 +185,39 @@ test("OpenCode reports unavailable and unknown databases and leaves a closed WAL
   assert.deepEqual(readFileSync(path), before);
   assert.deepEqual(readdirSync(root), ["opencode.db"]);
   assert.equal(problems.length, 3);
+});
+
+test("OpenCode reports invalid results while other logs advance and retries after repair", async (t) => {
+  const { path, root, scan, problems, call } = fixture(t);
+  const logs = join(root, "garden");
+  mkdirSync(logs);
+  writeFileSync(
+    join(logs, "gate.jsonl"),
+    JSON.stringify({
+      type: "user",
+      uuid: "seed",
+      origin: { kind: "human" },
+      sessionId: "gate",
+      timestamp: "2021-02-03T09:00:00.000Z",
+      message: { role: "user", content: "Count robins" },
+    }) + "\n",
+  );
+  using db = new DatabaseSync(path);
+  db.exec(
+    schema +
+      `
+    INSERT INTO session VALUES('bud',NULL,'/garden','Plants','1.19.6',1,1);
+    INSERT INTO message VALUES('m','bud',1,1,'{"role":"assistant"}');
+    INSERT INTO part VALUES('p','m','bud',1,1,'{"type":"tool","tool":"bash","state":{"status":"completed","output":{}}}');
+  `,
+  );
+  for (let i = 0; i < 2; i++) await scan(false, [join(root, "*")]);
+  assert.deepEqual(
+    problems,
+    Array(2).fill("OpenCode database is unreadable or has an unknown format."),
+  );
+  assert.match(await call("past_typed", { harness: "claude-code" }), /Count robins/);
+  db.exec("UPDATE part SET data=json_set(data,'$.state.output','marigold')");
+  await scan();
+  assert.match(await call("past_grep", { pattern: "marigold" }), /marigold/);
 });

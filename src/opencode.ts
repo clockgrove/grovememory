@@ -51,11 +51,15 @@ export function openCodeProblem(root: string): `OpenCode ${string}` | undefined 
   try {
     snapshot(openCodeDatabase(root)).close();
   } catch (error) {
-    const { code, errcode, message } = error as NodeJS.ErrnoException & { errcode: number };
-    if (code === "ENOENT") return "OpenCode database is missing.";
-    if (errcode === 5 || errcode === 6 || message === "busy") return "OpenCode database is busy.";
-    return "OpenCode database is unreadable or has an unknown format.";
+    return openCodeFailure(error);
   }
+}
+
+export function openCodeFailure(error: unknown): `OpenCode ${string}` {
+  const { code, errcode, message } = error as NodeJS.ErrnoException & { errcode: number };
+  if (code === "ENOENT") return "OpenCode database is missing.";
+  if (errcode === 5 || errcode === 6 || message === "busy") return "OpenCode database is busy.";
+  return "OpenCode database is unreadable or has an unknown format.";
 }
 
 export function openCodeStamp(path: string) {
@@ -69,6 +73,7 @@ export function openCodeStamp(path: string) {
 }
 
 type Session = {
+  first: number | null;
   id: string;
   title: string;
   directory: string;
@@ -107,7 +112,7 @@ const iso = (time: number) => new Date(time).toISOString();
 
 // The fork has fresh ids. Compare the prefix in message order, ignoring ids,
 // and keep the longest match when more than one branch has the same opening.
-function copied(db: DatabaseSync, session: Session) {
+function copied(db: DatabaseSync, session: Session, candidates: Session[]) {
   const ordered = db.prepare(parts + " WHERE p.session_id=? ORDER BY m.time_created,m.id,p.id");
   const signature = (row: Row) => {
     const p = JSON.parse(row.data) as Part;
@@ -123,21 +128,11 @@ function copied(db: DatabaseSync, session: Session) {
     ]);
   };
   let best: string | undefined;
-
-  const candidates = db.prepare(`SELECT id FROM session WHERE directory=? AND
-    (time_created,id)<(?,?) AND EXISTS
-    (SELECT 1 FROM message WHERE session_id=session.id AND time_created=
-      (SELECT min(time_created) FROM message WHERE session_id=?))
-    ORDER BY time_created DESC,id DESC`);
   let prefix: string[] = [];
   const branch = db.prepare(ordered.sourceSQL);
-  for (const { id } of candidates.iterate(
-    session.directory,
-    session.time_created,
-    session.id,
-    session.id,
-  )) {
-    const original = ordered.iterate(String(id));
+  for (const { id } of candidates) {
+    if (id === session.id) break;
+    const original = ordered.iterate(id);
     const match: string[] = [];
     try {
       for (const row of branch.iterate(session.id)) {
@@ -148,9 +143,9 @@ function copied(db: DatabaseSync, session: Session) {
     } finally {
       original.return?.();
     }
-    if (match.length > prefix.length) {
+    if (match.length && match.length >= prefix.length) {
       prefix = match;
-      best = String(id);
+      best = id;
     }
   }
   return { of: best, ids: new Set(prefix) };
@@ -167,12 +162,23 @@ export async function visitOpenCode(
 ) {
   using db = snapshot(path);
   const sessions = new Map<string, Session>();
+  // Titles are editable. Only compare content for sessions with the same opening time.
+  const openings = new Map<string, Session[]>();
+  const opening = (s: Session) => JSON.stringify([s.directory, s.first]);
   let latest = 0;
   for (const row of db
-    .prepare("SELECT id,title,directory,parent_id,time_created,time_updated FROM session")
+    .prepare(
+      `SELECT id,title,directory,parent_id,time_created,time_updated,
+        (SELECT min(time_created) FROM message WHERE session_id=session.id) AS first
+       FROM session ORDER BY time_created,id`,
+    )
     .iterate()) {
     const session = row as Session;
     sessions.set(session.id, session);
+    const key = opening(session);
+    const group = openings.get(key) ?? [];
+    group.push(session);
+    openings.set(key, group);
     latest = Math.max(latest, session.time_updated);
     if (session.parent_id) link(session.id, session.parent_id, false);
   }
@@ -190,10 +196,11 @@ export async function visitOpenCode(
     updated = Math.max(updated, row.time_updated);
     const session = sessions.get(row.session_id);
     if (!session) continue;
-    if (/\(fork #\d+\)$/.test(session.title)) {
+    const candidates = openings.get(opening(session))!;
+    if (candidates[0] !== session) {
       let fork = forks.get(session.id);
       if (!fork) {
-        fork = copied(db, session);
+        fork = copied(db, session, candidates);
         forks.set(session.id, fork);
         if (fork.of) link(session.id, fork.of, true);
       }
@@ -221,6 +228,7 @@ export async function visitOpenCode(
         await sink.entry({ ...source, at: iso(row.at), kind: "said", text: part.text });
     } else if (row.role === "assistant" && part.type === "tool" && part.tool && part.state) {
       const state = part.state;
+      if (typeof (state.output ?? state.error ?? "") !== "string") throw new Error("unknown");
       await sink.entry({
         ...source,
         at: iso(state.time?.start ?? row.time_created),

@@ -11,7 +11,13 @@
  * - What was erased or removed has its id in `removed` and never comes back.
  * - A batch is written only while the rules it was read under still hold.
  */
-import { isOpenCodeRoot, openCodeDatabase, openCodeProblem, openCodeStamp } from "./opencode.ts";
+import {
+  openCodeFailure,
+  isOpenCodeRoot,
+  openCodeDatabase,
+  openCodeProblem,
+  openCodeStamp,
+} from "./opencode.ts";
 import { hash, historyFile, historyFolder, serviceFile, type Progress } from "./history-info.ts";
 export {
   historyFile,
@@ -903,7 +909,7 @@ export class HistoryFill {
           ...openCodeStamp(path),
         });
       } catch (error) {
-        if (!unavailableFolder(error)) throw error;
+        (this.#scan.report ?? console.error)(openCodeFailure(error));
       }
     }
     const brains = new Map<string, Promise<Map<string, Details>>>();
@@ -1275,6 +1281,10 @@ export class HistoryFill {
       };
       if (message.type === "failed") {
         end();
+        if (message.problem) {
+          (this.#scan.report ?? console.error)(message.problem);
+          return;
+        }
         throw new Error("Could not read session history.");
       }
       if (message.type === "dropped") {

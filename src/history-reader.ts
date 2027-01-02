@@ -6,7 +6,7 @@
  * It reads under the rules it was given and names them on every batch. The writer takes a batch
  * only while those rules still hold.
  */
-import { visitOpenCode, type Watermark } from "./opencode.ts";
+import { openCodeFailure, visitOpenCode, type Watermark } from "./opencode.ts";
 import { hash } from "./history-info.ts";
 export { hash } from "./history-info.ts";
 import { stat } from "node:fs/promises";
@@ -157,7 +157,7 @@ export type FromReader =
       watermark?: Watermark;
     }
   | { type: "dropped"; job: number }
-  | { type: "failed"; job: number };
+  | { type: "failed"; job: number; problem?: `OpenCode ${string}` };
 
 /** How much text a reader holds before it hands it over. It bounds a reader's memory, not speed. */
 const BATCH = 4 << 20;
@@ -706,7 +706,9 @@ export function serve(port: MessagePort) {
           // A file failure belongs to this stamp. Settings failures still stop the pass.
           const { path, code, syscall } = error as NodeJS.ErrnoException;
           const ready = await settings.catch(() => undefined);
-          if (
+          if (ready && job.kind === "opencode")
+            port.postMessage({ type: "failed", job: job.job, problem: openCodeFailure(error) });
+          else if (
             ready &&
             (path === job.path ||
               (path && path === job.events) ||
