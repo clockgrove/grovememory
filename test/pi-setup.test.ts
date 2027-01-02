@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { piExtension } from "../src/pi-setup.ts";
 import { scanHistory } from "../src/history-store.ts";
 import { home } from "./helpers/setup.ts";
 
@@ -68,7 +69,7 @@ test("Pi alone gets search instructions and marks unattended inputs without chan
   h.cli(["connect", "on"]);
   assert.match(h.cli(["session", "what_holds"], 1), /Pi has search only/);
   assert.match(h.cli(["session", "past_typed", "--harness", "pi"]), /pi "try ochre"/);
-  await writeFile(join(folder, "later.jsonl"), '{"type":"session","version":4}\n');
+  await writeFile(join(h.root, "kiln", "later.jsonl"), '{"type":"session","version":4}\n');
   assert.match(h.cli(["setup", "--check"], 1), /Skipping unknown Pi session format: .*later.jsonl/);
   const load = (await import(pathToFileURL(installed).href)).default;
   type Handler = (event: Record<string, string>, ctx: { mode: string }) => { systemPrompt: string };
@@ -86,6 +87,8 @@ test("Pi alone gets search instructions and marks unattended inputs without chan
   for (const tool of ["past_find", "past_grep", "past_read", "past_typed"])
     assert.ok(systemPrompt.includes("grovememory session " + tool));
   assert.doesNotMatch(systemPrompt, /what_holds|add_note|search_memory/);
+  input({ source: "interactive" }, { mode: "rpc" });
+  start({ systemPrompt: "Keep this." }, { mode: "rpc" });
   assert.deepEqual(entries, []);
   input({ source: "extension" }, { mode: "tui" });
   for (const mode of ["print", "json"]) start({ systemPrompt: "Keep this." }, { mode });
@@ -113,4 +116,49 @@ test("Pi from PATH uses the configured agent directory and leaves edited extensi
   assert.match(h.cli(setup, 1), /Leaving an existing or edited Pi extension alone/);
   h.cli(["uninstall"]);
   assert.equal(await readFile(installed, "utf8"), "// mine");
+});
+
+test("Pi extension upgrades and uninstalls across settings folders and preserves edits", async (t) => {
+  const h = await home(t, false);
+  const old = process.env;
+  const agent = join(h.root, "agent");
+  process.env = { ...old, PI_CODING_AGENT_DIR: agent };
+  t.after(() => {
+    process.env = old;
+  });
+  const path = join(agent, "extensions", "grovememory.ts");
+  const other = join(h.root, "other");
+  await piExtension("install", h.settings);
+  assert.equal(await piExtension("check", other), false);
+  await piExtension("install", other);
+  assert.equal(await piExtension("check", other), true);
+  const generated = await readFile(path, "utf8");
+  assert.equal(await piExtension("remove", h.settings), true);
+  assert.equal(existsSync(path), false);
+  const legacy = generated
+    .split("// grovememory sha256 ")[0]!
+    .replace('(ctx.mode === "tui" || ctx.mode === "rpc")', 'ctx.mode === "tui"')
+    .replace('ctx.mode === "print" || ctx.mode === "json"', 'ctx.mode !== "tui"')
+    .replace("Pi has search only.", "Earlier help.");
+  await writeFile(path, legacy);
+  await piExtension("install", h.settings);
+  assert.equal(await piExtension("check", h.settings), true);
+  await writeFile(path, generated + "// local\n");
+  assert.equal(await piExtension("remove", other), false);
+  await assert.rejects(piExtension("install", other), /edited/);
+  assert.equal(await readFile(path, "utf8"), generated + "// local\n");
+});
+
+test("Pi shell lets nested decision agents use their own sessions", async (t) => {
+  const h = await home(t, false);
+  Object.assign(h.env, { PI_SESSION_ID: "outer" });
+  for (const [variable, name] of [
+    ["CLAUDE_CODE_SESSION_ID", "Claude Code"],
+    ["CODEX_THREAD_ID", "Codex"],
+    ["COPILOT_AGENT_SESSION_ID", "GitHub Copilot CLI"],
+  ] as const) {
+    Object.assign(h.env, { [variable]: "inner" });
+    assert.ok(h.cli(["session", "what_holds"], 1).includes("on in " + name + "."));
+    Reflect.deleteProperty(h.env, variable);
+  }
 });

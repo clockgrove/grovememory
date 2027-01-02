@@ -4,7 +4,21 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
-export const pi = { name: "Pi", harness: "pi", binary: "pi", session: "PI_SESSION_ID" };
+export const pi = {
+  name: "Pi",
+  harness: "pi",
+  binary: "pi",
+  session: "PI_SESSION_ID",
+  searchOnly: true,
+  environment: ["PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR"],
+  root: piSessions,
+  transcript: piTranscript,
+  matches: (row: Header) => row?.type === "session",
+  header: piHeader,
+  copy: piCopy,
+  visit: async (...args: Parameters<typeof import("./pi-entries.ts").visitPi>) =>
+    (await import("./pi-entries.ts")).visitPi(...args),
+} as const;
 
 function expand(path: string) {
   return path === "~"
@@ -30,10 +44,15 @@ export function piSessions() {
   return join(home, "sessions");
 }
 
+export function piPatterns(file: string) {
+  return [file, "*/" + file];
+}
+
 export async function piTranscript(session: string) {
   if (!isSessionId(session)) return;
   const cwd = piSessions();
-  for await (const file of glob("*/*_" + session + ".jsonl", { cwd })) return join(cwd, file);
+  for await (const file of glob(piPatterns("*_" + session + ".jsonl"), { cwd }))
+    return join(cwd, file);
 }
 
 type Header = {

@@ -1,4 +1,4 @@
-import { piSessions } from "./pi.ts";
+import { searchAgents } from "./agents.ts";
 /**
  * The store of past sessions: one SQLite file with a word index, filled from the session logs.
  *
@@ -875,7 +875,7 @@ export class HistoryFill {
     named?: string[],
   ): Promise<Listing> {
     const { roots } = this.#scan;
-    const piRoot = piSessions();
+    const extra = new Map(searchAgents.map((agent) => [agent.root(), agent.harness]));
     const readers = new Map<string, "codex" | "copilot">();
     const files = named ?? (await scanLogs({ roots }, undefined, true, true, readers)).files;
     const found: Candidate[] = [];
@@ -943,23 +943,21 @@ export class HistoryFill {
       ) {
         const detected = await historyHeader(
           path,
-          dirname(dirname(path)) === piRoot ? "pi" : readers.get(path),
+          extra.get(dirname(path)) ?? extra.get(dirname(dirname(path))) ?? readers.get(path),
         ).catch(() => undefined);
         // Checkpoint only the stamp. A changed log must go through header discovery again.
         if (!detected) {
           found.push({ ...one, kind: "unreadable" });
           return;
         }
-        if (detected.harness === "pi") {
-          found.push({ ...one, kind: "pi" });
+        if (detected.harness !== "codex" && detected.harness !== "copilot") {
+          found.push({ ...one, kind: detected.harness });
           return;
         }
-        if (detected.harness !== "claude-code") {
-          const { harness, header } = detected;
-          readers.set(path, harness);
-          if (header.session && header.parentSession)
-            links.push(["s" + hash(header.session), "s" + hash(header.parentSession)]);
-        }
+        const { harness, header } = detected;
+        readers.set(path, harness);
+        if (header.session && header.parentSession)
+          links.push(["s" + hash(header.session), "s" + hash(header.parentSession)]);
       }
       found.push({ ...one, kind: readers.get(path) ?? "claude-code" });
     });

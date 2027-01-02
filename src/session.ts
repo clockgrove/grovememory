@@ -1,5 +1,5 @@
 /** One tool call from the shell. Never take the session id from an argument. */
-import { pi } from "./pi.ts";
+
 import { antigravity } from "./antigravity.ts";
 import { shellAgent, shellSession, currentSession as session } from "./agents.ts";
 import { isConnected, isOff, switches } from "./connect.ts";
@@ -53,8 +53,8 @@ export async function runSession(args: string[], home?: string) {
       console.log(parsed.usage);
       return;
     }
-    if (shellAgent === pi && name && !isPast(name)) {
-      console.error("Pi has search only.");
+    if (shellAgent?.searchOnly && name && !isPast(name)) {
+      console.error(shellAgent.name + " has search only.");
       process.exitCode = 1;
       return;
     }
@@ -80,7 +80,9 @@ export async function runSession(args: string[], home?: string) {
     } else {
       if (!name || !parsed) {
         const { sessionHelp } = await import("./session-help.ts");
-        console.error(sessionHelp(settings, shellAgent === pi || (await isSearchOnly(settings))));
+        console.error(
+          sessionHelp(settings, shellAgent?.searchOnly || (await isSearchOnly(settings))),
+        );
         process.exitCode = 1;
         return;
       }

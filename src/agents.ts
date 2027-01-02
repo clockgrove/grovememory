@@ -109,8 +109,15 @@ export function readerFor(first: FirstRow) {
   }
 }
 export const afterTools = (event: string) => agents.some((agent) => agent.afterTools === event);
-export const shellAgents: Pick<Agent, "name" | "binary" | "session" | "rootSession" | "harness">[] =
-  [pi, ...agents];
+export const searchAgents = [pi];
+export type SearchHarness = (typeof searchAgents)[number]["harness"];
+export const searchRoots = () => searchAgents.map((agent) => agent.root());
+type ShellAgent = Pick<Agent, "name" | "binary" | "session" | "rootSession" | "harness"> & {
+  searchOnly?: boolean;
+  transcript?: (session: string) => Promise<string | undefined>;
+};
+// A decision agent launched from a search-only shell inherits its session variable.
+export const shellAgents: ShellAgent[] = [...agents, ...searchAgents];
 export const shellAgent = shellAgents.find((agent) => process.env[agent.session]);
 // Connection controls follow the root. Permission checks use the caller itself.
 export const currentSession = shellAgent && process.env[shellAgent.session];

@@ -8,7 +8,8 @@ import { historyFile, scanHistory } from "../src/history-store.ts";
 import { copyIn } from "../src/logs.ts";
 import type { PastName } from "../src/past-tools.ts";
 import { past } from "../src/past.ts";
-import { piSessions } from "../src/pi.ts";
+import { shellAgents } from "../src/agents.ts";
+import { piSessions, piTranscript } from "../src/pi.ts";
 
 const at = (n: number) => new Date(Date.UTC(2031, 2, 1, 0, 0, n)).toISOString();
 const header = (id: string, n = 0, extra: object = {}) =>
@@ -71,7 +72,7 @@ test("Pi history searches every branch, joins results, separates unattended prom
   );
   assert.deepEqual(await copyIn(fork), { session: "leaf", of: "bud", until: at(9) });
   const scan = () =>
-    scanHistory({ record, settings, roots: [root], readers: 1, decisionsSince: false });
+    scanHistory({ record, settings, roots: [root], readers: 1, decisionsSince: at(0) });
   await scan();
   const more =
     ["print", "json", "tui"]
@@ -98,6 +99,7 @@ test("Pi history searches every branch, joins results, separates unattended prom
   const typed = await call("past_typed");
   assert.match(typed, /pi "Winter crops"/);
   assert.match(typed, /pi "fork request"/);
+  assert.match(typed, /Answering .*\n> Inspecting soil\nTyped:\n> fork request/);
   assert.doesNotMatch(typed, /system text|script |extension text|echo tulip/);
   assert.match(
     await call("past_find", { query: "seedlings", project: "terrace" }),
@@ -163,4 +165,77 @@ test("Pi session folders honor overrides and unknown versions are reported witho
   assert.equal(await readFile(path, "utf8"), body);
   using db = new DatabaseSync(historyFile(record), { readOnly: true });
   assert.equal(db.prepare("SELECT count(*) AS n FROM entries").get()?.n, 0);
+});
+
+test("Pi indexes a flat fork without its original and follows the branch being answered", async (t) => {
+  const settings = await mkdtemp(join(tmpdir(), "pi-"));
+  t.after(() => rm(settings, { recursive: true, force: true }));
+  const root = join(settings, "flat");
+  const old = process.env;
+  process.env = { ...old, PI_CODING_AGENT_SESSION_DIR: root };
+  t.after(() => {
+    process.env = old;
+  });
+  await mkdir(root);
+  const path = join(root, "2031-03-01_leaf.jsonl");
+  const record = join(settings, "record");
+  await writeFile(
+    path,
+    header("leaf", 4, { parentSession: "/orchard/2031-02-01_bud.jsonl" }) +
+      message(1, 0, "user", "before the fork") +
+      message(2, 1, "assistant", "Shall I plant ochre?") +
+      message(3, 1, "assistant", "Another branch") +
+      message(5, 2, "user", "yes"),
+  );
+  assert.equal(await piTranscript("leaf"), path);
+  await scanHistory({ settings, record, roots: [root], readers: 1 });
+  using db = new DatabaseSync(historyFile(record), { readOnly: true });
+  assert.deepEqual(
+    db
+      .prepare("SELECT body FROM entries ORDER BY at")
+      .all()
+      .map((r) => r.body),
+    ["before the fork", "Shall I plant ochre?", "Another branch", "yes"],
+  );
+  const reply = db.prepare("SELECT answering,answeringAt FROM entries WHERE body='yes'").get();
+  assert.equal(reply?.answering, "Shall I plant ochre?");
+  assert.equal(reply?.answeringAt, at(2));
+});
+
+test("Pi strips expanded file and skill blocks from typed prompts and titles", async (t) => {
+  const settings = await mkdtemp(join(tmpdir(), "pi-"));
+  t.after(() => rm(settings, { recursive: true, force: true }));
+  const record = join(settings, "record");
+  const root = join(settings, "logs");
+  await mkdir(root);
+  const file = '<file name="plants.md">\nprivate notes\n</file>\n';
+  const skill =
+    '<skill name="garden" location="/garden/SKILL.md">\nprivate instructions\n</skill>\n';
+  await writeFile(
+    join(root, "2031-03-01_bud.jsonl"),
+    header("bud") +
+      message(1, 0, "user", [text(file), text(skill + "choose bulbs")]) +
+      message(2, 1, "user", file) +
+      message(3, 2, "user", file + "show planting time"),
+  );
+  await scanHistory({ settings, record, roots: [root], readers: 1, decisionsSince: at(0) });
+  const response = await past(
+    "past_typed",
+    { harness: "pi" },
+    { GROVEMEMORY_DIR: record, GROVEMEMORY_CONFIG_DIR: settings },
+    "other",
+  );
+  const result = response.content[0]!.text;
+  assert.match(result, /pi "choose bulbs"/);
+  assert.match(result, /show planting time/);
+  assert.doesNotMatch(result, /private|<file|<skill/);
+});
+
+test("Pi follows the decision agents in sorted shell lookup", () => {
+  const names = shellAgents.map((agent) => agent.harness);
+  assert.deepEqual(names, [...new Set(names)].sort());
+  assert.deepEqual(
+    shellAgents.filter((agent) => agent.searchOnly).map((agent) => agent.harness),
+    ["pi"],
+  );
 });

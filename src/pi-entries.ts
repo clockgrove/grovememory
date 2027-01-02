@@ -3,7 +3,7 @@ import { piHeader, piCopy } from "./pi.ts";
 import { hash } from "./history-info.ts";
 import type { Sink } from "./history.ts";
 import { projectName } from "./items.ts";
-import { lines, repositoryAt } from "./logs.ts";
+import { answeringOf, lines, repositoryAt } from "./logs.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: Pi message parts and extension data vary by role.
 type Row = any;
@@ -23,6 +23,14 @@ function body(content: Row) {
     .join("\n");
 }
 
+// Pi expands attachments and skills into leading blocks in the user message.
+function prompt(text: string) {
+  return text.replace(
+    /^(?:<(file|skill) name="[^"]*"(?: location="[^"]*")?>[\s\S]*?<\/\1>\s*)+/,
+    "",
+  );
+}
+
 export async function visitPi(
   path: string,
   sink: Sink & { title(session: string, value: string, time: number): void },
@@ -30,7 +38,8 @@ export async function visitPi(
 ) {
   let session = "";
   let project = "";
-  let forked = NaN;
+  let copy: ReturnType<typeof piCopy>;
+  const replies = new Map<string, { session: string; at: string; text: string; model?: string }>();
   let first = true;
   let named = false;
   const marked = new Set<string>();
@@ -50,8 +59,7 @@ export async function visitPi(
       project = projectName(
         override ?? (row.cwd === homedir() ? "" : ((await repositoryAt(row.cwd)) ?? row.cwd)),
       );
-      const copy = piCopy(row);
-      if (copy) forked = Date.parse(copy.until);
+      copy = piCopy(row);
       continue;
     }
     const time = Date.parse(row?.timestamp);
@@ -60,6 +68,8 @@ export async function visitPi(
     const at = new Date(time).toISOString();
     // The file already lists every branch. Carry the marker down its own branch only.
     const unattended = marked.has(row.parentId);
+    const reply = replies.get(row.parentId);
+    if (reply && row.message?.role !== "user") replies.set(row.id, reply);
     if (row.type !== "message") {
       if (unattended || (row.type === "custom" && row.customType === "grovememory-unattended"))
         marked.add(row.id);
@@ -78,28 +88,48 @@ export async function visitPi(
     const message = row.message;
     if (!message) continue;
     if (unattended && message.role !== "user") marked.add(row.id);
-    // A fork preserves the ids and timestamps of entries before its new header.
-    if (time < forked) continue;
-    const id = "pi-" + hash(JSON.stringify([session, row.id, at]));
-    const source = { id, session, harness: "pi", at, ...(project && { project }) };
-    const text = body(message.content);
+    // Submit the same identity from either file. The store coalesces duplicates
+    // and can still index the original's rows when only the fork survives.
+    const owner = copy && at < copy.until ? copy.of : session;
+    const id = "pi-" + hash(JSON.stringify([owner, row.id, at]));
+    const source = { id, session: owner, harness: "pi", at, ...(project && { project }) };
+    const raw = body(message.content);
+    const text = message.role === "user" ? prompt(raw) : raw;
     if (message.role === "user" && text) {
-      const automated = unattended || filters.notMine(text);
+      const automated =
+        unattended || filters.notMine(raw) || (raw !== text && filters.notMine(text));
       if (
+        owner === session &&
         first &&
         !named &&
         filters.allows(session, time) &&
         filters.acceptsContext(session, project, at)
       )
         sink.title(session, text, time);
-      first = false;
+      if (owner === session) first = false;
+      const context =
+        !automated &&
+        reply &&
+        filters.allows(reply.session, Date.parse(reply.at)) &&
+        filters.acceptsContext(reply.session, project, reply.at)
+          ? reply
+          : undefined;
       await sink.entry(
         automated
           ? { ...source, kind: "message", unattended: true, text }
-          : { ...source, kind: "typed", text },
+          : { ...source, kind: "typed", text, ...(context && answeringOf(context)) },
+        context && context.session !== owner ? { answeringSession: context.session } : undefined,
       );
     } else if (message.role === "assistant") {
-      if (text) await sink.entry({ ...source, kind: "said", text });
+      if (text) {
+        replies.set(row.id, {
+          session: owner,
+          at,
+          text,
+          ...(typeof message.model === "string" && { model: message.model }),
+        });
+        await sink.entry({ ...source, kind: "said", text });
+      }
       if (!Array.isArray(message.content)) continue;
       for (const part of message.content) {
         if (
@@ -121,7 +151,8 @@ export async function visitPi(
       }
     } else if (message.role === "toolResult") {
       const call = calls.get(message.toolCallId);
-      if (call) await sink.result(call, { session, project, at, text, failed: !!message.isError });
+      if (call)
+        await sink.result(call, { session: owner, project, at, text, failed: !!message.isError });
     } else if (message.role === "bashExecution" && typeof message.command === "string") {
       await sink.entry({
         ...source,
@@ -131,7 +162,7 @@ export async function visitPi(
         running: true,
       });
       await sink.result(id, {
-        session,
+        session: owner,
         project,
         at,
         text: typeof message.output === "string" ? message.output : "",

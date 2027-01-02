@@ -10,7 +10,7 @@ import {
   watch,
 } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { piSessions } from "./pi.ts";
+import { searchRoots } from "./agents.ts";
 import { terminalChanges } from "./antigravity-entries.ts";
 import { logChild, type LogLevel, unavailableFolder } from "./logs.ts";
 
@@ -89,7 +89,7 @@ export function watchLogs(
     let folder = given;
     try {
       if (
-        level === "pi" ||
+        level === "history-root" ||
         level === "root" ||
         level === "projects" ||
         level === "brain" ||
@@ -139,10 +139,10 @@ export function watchLogs(
       }
     }
   }
-  const piRoot = history ? piSessions() : undefined;
+  const extra = history ? searchRoots() : [];
   for (const given of folders) {
     const level = basename(given);
-    if (given === piRoot) visit(given, "pi", false);
+    if (extra.includes(given)) visit(given, "history-root", false);
     else if (level === "*") visit(dirname(given), "projects", false);
     else
       visit(

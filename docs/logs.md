@@ -45,11 +45,11 @@ The reader opens `conversation_summaries.db` for titles and folders and `convers
 
 ## Pi
 
-Pi has **search only**. GroveMemory reads version 3 JSONL files under `~/.pi/agent/sessions`. `PI_CODING_AGENT_DIR` moves the agent directory. `PI_CODING_AGENT_SESSION_DIR` or Pi's `sessionDir` setting can move the sessions separately. GroveMemory reports unknown formats and leaves session files untouched.
+Pi has **search only**. GroveMemory reads version 3 JSONL files under `~/.pi/agent/sessions`. `PI_CODING_AGENT_DIR` moves the agent directory. `PI_CODING_AGENT_SESSION_DIR` or Pi's `sessionDir` setting can move the sessions separately. GroveMemory checks both the folder itself and its project subfolders. GroveMemory reports unknown formats and leaves session files untouched.
 
-Search includes every branch of the session tree, reading shared messages once. A fork counts as a copy of its original. The project comes from the working directory, and the first message supplies the title when the session has no name. You can find replies, tool calls and results. A command you entered with `!` appears as run.
+Search includes every branch of the session tree, reading shared messages once. A fork counts as a copy of its original. Copied messages remain searchable even if only the fork survives. A short reply includes what the agent said on that branch. The project comes from the working directory, and the first message supplies the title when the session has no name. You can find replies, tool calls and results. A command you entered with `!` appears as run.
 
-System and extension messages do not count as typed. With the [extension](install.md#pi) loaded, Pi records a note for unattended runs (`pi -p` and `--mode json`) so their prompts stay out of what you typed. **Older unattended runs look like typed messages** because Pi itself records no difference. The same applies if you disable the extension.
+System and extension messages, expanded skill instructions and attached file contents do not count as typed. Requests from RPC clients count as interactive. With the [extension](install.md#pi) loaded, Pi records a note for unattended runs (`pi -p` and `--mode json`) so their prompts stay out of what you typed. **Older unattended runs look like typed messages** because Pi itself records no difference. The same applies if you disable the extension.
 
 ## Local session history
 

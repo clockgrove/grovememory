@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { quote } from "./session-help.ts";
-import { type Agent, copilotEvents } from "./agents.ts";
+import { type Agent, copilotEvents, searchAgents } from "./agents.ts";
 
 export const settings = process.env.GROVEMEMORY_CONFIG_DIR!;
 export const cli = join(import.meta.dirname, "grovememory" + extname(import.meta.filename));
@@ -23,8 +23,7 @@ export const environment = Object.fromEntries(
     "GH_CONFIG_DIR",
     "CODEX_HOME",
     "COPILOT_HOME",
-    "PI_CODING_AGENT_DIR",
-    "PI_CODING_AGENT_SESSION_DIR",
+    ...searchAgents.flatMap((agent) => agent.environment),
   ].flatMap((name) => (process.env[name] ? [[name, process.env[name]!]] : [])),
 );
 

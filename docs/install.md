@@ -40,9 +40,9 @@ In Antigravity CLI, ask it to use the MCP tool `past_find` with the query `blue 
 
 ## Pi
 
-Pi has **search only**. Setup looks for the `pi` command, agent directory or sessions folder. It installs `extensions/grovememory.ts` in Pi's agent directory (default `~/.pi/agent`). It leaves your settings alone. Start a new Pi session with extensions enabled so the model gets search instructions. Pi supplies `PI_SESSION_ID` to shell commands.
+Pi has **search only**. Setup looks for the `pi` command, agent directory or sessions folder. It installs `extensions/grovememory.ts` in Pi's agent directory (default `~/.pi/agent`). It leaves your settings alone. Start a new Pi session with extensions enabled so the model gets search instructions. Pi supplies `PI_SESSION_ID` to shell commands. If a decision agent also supplies its session variable, that agent takes precedence.
 
-With decisions enabled for other agents, use `! grovememory connect on` to connect a Pi session for search. Run `grovememory setup --check` to check the extension and report unsupported Pi session files. `grovememory uninstall` removes the extension if unchanged. Setup and uninstall leave other files at that path alone. See [Pi logs](logs.md#pi) for custom session folders and how unattended runs appear.
+With decisions enabled for other agents, use `! grovememory connect on` to connect a Pi session for search. Run `grovememory setup --check` to check the extension and report unsupported Pi session files. `grovememory uninstall` removes the extension if unchanged. Setup refreshes an unchanged extension when instructions or settings paths change. Setup and uninstall leave edited files at that path alone. See [Pi logs](logs.md#pi) for custom session folders and how unattended runs appear.
 
 ## Antigravity CLI
 

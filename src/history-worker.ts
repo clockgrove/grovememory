@@ -1,4 +1,4 @@
-import { piSessions } from "./pi.ts";
+import { searchRoots } from "./agents.ts";
 import { fork } from "node:child_process";
 import { watchLogs } from "./watch.ts";
 import { constants, setPriority } from "node:os";
@@ -57,7 +57,7 @@ export async function watchHistory(
   setPriority(0, constants.priority.PRIORITY_LOW);
   let wake: (() => void) | undefined;
   signal.addEventListener("abort", () => wake?.(), { once: true });
-  scan = { ...scan, roots: [...new Set([...scan.roots, piSessions()])] };
+  scan = { ...scan, roots: [...new Set([...scan.roots, ...searchRoots()])] };
   const fill = new HistoryFill({ ...scan, service: true });
   const stopScoring = rerankPool()
     ? await serveScores().catch(() => report("scoring-failed"))
