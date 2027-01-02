@@ -11,6 +11,7 @@ export { hash } from "./history-info.ts";
 import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type MessagePort, parentPort } from "node:worker_threads";
+import { conversation, visitAntigravity, type Details } from "./antigravity-entries.ts";
 import { visitClaude } from "./claude-entries.ts";
 import { codexPart, codexTitles } from "./codex-entries.ts";
 import { switches } from "./connect.ts";
@@ -57,7 +58,15 @@ export interface Rules {
 export interface Job {
   job: number;
   path: string;
-  kind: "claude-code" | "codex" | "copilot" | "codex-titles" | "copilot-title" | "unreadable";
+  details?: Details;
+  kind:
+    | "antigravity"
+    | "claude-code"
+    | "codex"
+    | "copilot"
+    | "codex-titles"
+    | "copilot-title"
+    | "unreadable";
   /** For a title: the log beside it, and when the file changed. */
   events?: string;
   modified?: number;
@@ -398,7 +407,8 @@ export function serve(port: MessagePort) {
           const completion =
             run && memoryCall(run.name, run.input, run.harness)
               ? "omit"
-              : run?.name === "AskUserQuestion"
+              : run?.name === "AskUserQuestion" ||
+                  (run?.harness === "antigravity" && run.name === "ask_question")
                 ? "dialog"
                 : run?.harness === "codex" && run.name === "exec"
                   ? "exec"
@@ -586,7 +596,9 @@ export function serve(port: MessagePort) {
       lastAt,
       titles: titleCount,
     });
-    if (job.kind === "claude-code") {
+    if (job.kind === "antigravity") {
+      await visitAntigravity(job.path, job.details!, sink, filters);
+    } else if (job.kind === "claude-code") {
       await visitClaude([job.path], filters, sink, {
         ended(at, resume) {
           ended = { at, state: state(resume) };
@@ -606,6 +618,17 @@ export function serve(port: MessagePort) {
     }
     for (const call of open.values()) raw.push(call.item);
     open.clear();
+    if (lastAt && job.details?.title && job.kind === "antigravity") {
+      const { session } = conversation(job.path)!;
+      if (allowed(session, Infinity) && allowed(session, Date.parse(lastAt)))
+        raw.push({
+          t: "title",
+          s: keyOf("s", session),
+          harness: job.kind,
+          title: await clean(job.details.title),
+          ord: lastAt,
+        });
+    }
     for (const [session, { value, ord }] of titles)
       raw.push({
         t: "title",

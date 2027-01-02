@@ -89,6 +89,7 @@ export function watchLogs(
       if (
         level === "root" ||
         level === "projects" ||
+        level === "brain" ||
         level === "sessions" ||
         level === "session-state"
       )
@@ -128,7 +129,12 @@ export function watchLogs(
   for (const given of folders) {
     const level = basename(given);
     if (level === "*") visit(dirname(given), "projects", false);
-    else visit(given, level === "sessions" || level === "session-state" ? level : "root", false);
+    else
+      visit(
+        given,
+        level === "brain" || level === "sessions" || level === "session-state" ? level : "root",
+        false,
+      );
   }
   return () => {
     clearTimeout(retry);

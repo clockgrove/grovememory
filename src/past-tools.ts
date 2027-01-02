@@ -4,13 +4,14 @@ const moment = z
   .string()
   .min(1)
   .describe("Local YYYY-MM-DD, local YYYY-MM-DDTHH:mm or ISO timestamp with offset");
+export const harnesses = ["antigravity", "claude-code", "codex", "copilot"] as const;
 const filters = {
   session: z
     .string()
     .optional()
     .describe("Part of a title in any case or the start of a session id"),
   project: z.string().optional(),
-  harness: z.enum(["claude-code", "codex", "copilot"]).optional(),
+  harness: z.enum(harnesses).optional(),
   from: moment.optional().describe("Inclusive start, local or with offset"),
   to: moment.optional().describe("Exclusive end, local or with offset"),
 };

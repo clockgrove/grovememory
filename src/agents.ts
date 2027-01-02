@@ -1,3 +1,4 @@
+import { antigravity } from "./antigravity.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CodexLog } from "./codex-logs.ts";
@@ -15,7 +16,7 @@ export interface Agent {
   marker: string;
   name: string;
   session: string;
-  afterTools: string;
+  afterTools?: string;
   additionalContextLimit?: number;
   /** Return a translator for logs that need one. The original Claude rows pass through. */
   reader: (first: FirstRow) => Pick<CodexLog | CopilotLog, "row"> | undefined;
@@ -94,7 +95,7 @@ const copilot: Agent = {
     first?.type === "session.start" ? new CopilotLog(first.data, first.timestamp) : undefined,
 };
 
-export const agents = [claude, codex, copilot];
+export const agents = [antigravity, claude, codex, copilot];
 export function readerFor(first: FirstRow) {
   for (const agent of agents) {
     const reader = agent.reader(first);

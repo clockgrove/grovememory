@@ -9,6 +9,7 @@ import { type LongMessage, messageText, opening } from "./long-message.ts";
 import { isSessionId } from "./ids.ts";
 import { CopilotLog, unattendedPrompt } from "./copilot-logs.ts";
 import { CodexLog } from "./codex-logs.ts";
+import { antigravityChild } from "./antigravity.ts";
 import { agents, readerFor } from "./agents.ts";
 import { inOrder } from "./order.ts";
 import { git } from "./git.ts";
@@ -270,6 +271,10 @@ export const unavailableFolder = (error: unknown) =>
 const projectLogs = ["*.jsonl", "*/remote-control/*.jsonl"];
 // A root may itself be a project, so its children can also be session folders.
 export type LogLevel =
+  | "brain"
+  | "conversation"
+  | "generated"
+  | "transcripts"
   | "projects"
   | "root"
   | "project"
@@ -284,6 +289,13 @@ export type LogLevel =
   | "helpers"
   | "workflows";
 export function logChild(level: LogLevel, name: string, history = false) {
+  if (
+    level === "brain" ||
+    level === "conversation" ||
+    level === "generated" ||
+    level === "transcripts"
+  )
+    return antigravityChild(level, name, history);
   if (level === "helpers" && name === "workflows") return "workflows";
   if (level === "helpers") return /^agent-.*\.jsonl$/.test(name) ? "log" : undefined;
   if (level === "workflows") return "helpers"; // a folder for each run
@@ -348,7 +360,7 @@ export async function scanLogs(
       const child =
         archives && (level === "day" || level === "root") && entry.name.endsWith(".jsonl.zst")
           ? "log"
-          : logChild(level, entry.name);
+          : logChild(level, entry.name, level === "brain" && includeHelpers);
       if (!child) continue;
       const path = join(folder, entry.name);
       try {
@@ -382,7 +394,11 @@ export async function scanLogs(
       }
       const cwd = await realpath(folder);
       const level = basename(folder);
-      if (level === "sessions" || level === "session-state") {
+      if (
+        level === "sessions" ||
+        level === "session-state" ||
+        (level === "brain" && !Array.isArray(source))
+      ) {
         await scan(cwd, level);
         watchingProjects = true;
       } else if (Array.isArray(source)) {
@@ -429,7 +445,7 @@ const addressOf = (url: string) =>
   )?.[1];
 
 /** The address of the repository a folder is in, or its folder. A home folder is nobody's project. */
-async function repositoryAt(folder: string): Promise<string | undefined> {
+export async function repositoryAt(folder: string): Promise<string | undefined> {
   // Most folders in old logs are gone. Asking Git about one starts a process to learn the same.
   if (!(await stat(folder).catch(() => undefined))?.isDirectory()) return undefined;
   const shared = (
@@ -1969,6 +1985,11 @@ async function timeAt(parent: string, end: number) {
 export async function copiedInto(
   path: string,
 ): Promise<{ copy: CopyOf | undefined; own: boolean }> {
+  if (basename(path) === "transcript_full.jsonl") {
+    const { antigravityCopy } = await import("./antigravity-entries.ts");
+    const result = await antigravityCopy(path);
+    if (result) return result;
+  }
   let copy: CopyOf | undefined;
   let marker: { of: string; until: string } | undefined;
   let pilot: string | undefined;

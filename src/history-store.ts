@@ -35,6 +35,7 @@ import { availableParallelism } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
+import { AntigravityIndex, conversation, type Details } from "./antigravity-entries.ts";
 import { scriptFailed } from "./history.ts";
 import {
   SETTINGS,
@@ -774,6 +775,7 @@ const checkpointReader = (kind: Job["kind"]) =>
   kind === "codex" || kind === "copilot" ? kind : null;
 
 interface Candidate {
+  details?: Details;
   path: string;
   key: string;
   stamp: string;
@@ -822,6 +824,7 @@ function settingsStampSync(settings: string) {
 export class HistoryFill {
   readonly #scan: Scan;
   #writer: Writer | undefined;
+  readonly #antigravity = new AntigravityIndex();
   #pool: Slot[] = [];
   #version = 0;
   #rules: Rules | undefined;
@@ -861,6 +864,7 @@ export class HistoryFill {
     const readers = new Map<string, "codex" | "copilot">();
     const files = named ?? (await scanLogs({ roots }, undefined, true, true, readers)).files;
     const found: Candidate[] = [];
+    const brains = new Map<string, Promise<Map<string, Details>>>();
     const links: [string, string][] = [];
     async function each<T>(all: T[], work: (one: T) => Promise<void>) {
       let next = 0;
@@ -885,6 +889,21 @@ export class HistoryFill {
       const info = await stat(path, { bigint: true });
       if (!info.isFile()) return;
       const one = { path, key: hash(path), ...stamped(info) };
+      const agy = conversation(path);
+      if (agy) {
+        const { brain, session } = agy;
+        let index = brains.get(brain);
+        if (!index) brains.set(brain, (index = this.#antigravity.load(brain)));
+        const details = (await index).get(session) ?? { prompts: [] };
+        if (details.parent) links.push(["s" + hash(session), "s" + hash(details.parent)]);
+        found.push({
+          ...one,
+          kind: "antigravity",
+          details,
+          stamp: one.stamp + "/" + hash(JSON.stringify(details)),
+        });
+        return;
+      }
       if (named && basename(path) === "workspace.yaml") {
         found.push({ ...one, kind: "copilot-title", events: join(dirname(path), "events.jsonl") });
         return;
@@ -1167,6 +1186,7 @@ export class HistoryFill {
           path: candidate.path,
           kind: candidate.kind,
           modified: candidate.modified,
+          ...(candidate.details && { details: candidate.details }),
           ...(candidate.events && { events: candidate.events }),
         };
         // A Claude log that only grew is read on from where it was read to.
