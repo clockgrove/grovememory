@@ -1,11 +1,15 @@
-import { agents } from "./agents.ts";
+import { shellAgents } from "./agents.ts";
 import { z } from "zod";
 
 const moment = z
   .string()
   .min(1)
   .describe("Local YYYY-MM-DD, local YYYY-MM-DDTHH:mm or ISO timestamp with offset");
-export const harnesses = [...agents.map((agent) => agent.harness), "opencode", "pi-roam"].sort();
+export const harnesses = [
+  ...shellAgents.map((agent) => agent.harness),
+  "opencode",
+  "pi-roam",
+].sort();
 const filters = {
   session: z
     .string()

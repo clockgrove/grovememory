@@ -21,6 +21,19 @@ async function installation(t: TestContext) {
 
 const install = ["setup", "--search-only", "--no-rerank"];
 
+test("Pi and OpenCode can be installed, checked and removed together", async (t) => {
+  const h = await installation(t);
+  const agent = join(h.root, ".pi", "agent");
+  await mkdir(agent, { recursive: true });
+  h.cli(install);
+  const check = h.cli(["setup", "--check"]);
+  assert.match(check, /OpenCode instructions OK/);
+  assert.match(check, /Pi search extension OK/);
+  h.cli(["uninstall"]);
+  for (const file of [join(agent, "extensions/grovememory.ts"), join(h.settings, "opencode.md")])
+    await assert.rejects(readFile(file), { code: "ENOENT" });
+});
+
 test("OpenCode alone gets local search instructions without any startup code or plugin", async (t) => {
   const h = await installation(t);
   assert.match(h.cli(install), /OpenCode instructions OK/);
@@ -65,8 +78,9 @@ test("OpenCode keeps JSONC comments, other instructions and later edits", async 
   assert.equal(await readFile(file, "utf8"), original.replace("night", "day"));
 });
 
-test("OpenCode and Pi Roam get search instructions and stay out of the decisions preview", async (t) => {
+test("OpenCode, Pi and Pi Roam get search instructions and stay out of the decisions preview", async (t) => {
   const h = await installation(t);
+  await mkdir(join(h.root, ".pi", "agent"), { recursive: true });
   const pis =
     process.platform === "darwin" ? "Library/Application Support/Pi/pis" : ".local/share/pi/pis";
   await mkdir(join(h.root, pis, "orchard"), { recursive: true });
@@ -86,6 +100,7 @@ test("OpenCode and Pi Roam get search instructions and stay out of the decisions
   );
   const out = h.setup("made-up\neverything\n3\n");
   assert.match(out, /Everything - 1 new messages/);
+  assert.match(out, /Pi search extension OK/);
   assert.match(out, /Pi Roam search block OK/);
   assert.match(out, /OpenCode instructions OK/);
   assert.match(await readFile(h.unit, "utf8"), /\.local\/share\/opencode/);

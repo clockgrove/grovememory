@@ -28,6 +28,8 @@ Run `grovememory session statement_history decision-id` for that one id. Tell ap
 3. The agent must have started after `grovememory setup`. If it was open then, have the person quit and resume it. In Codex, the hooks must also be trusted.
 4. The session's shell must have its id: `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COPILOT_AGENT_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`.
 
+Pi has search only. Check `PI_SESSION_ID` in its shell and run `grovememory setup --check` for the extension. For missing sessions, check `PI_CODING_AGENT_SESSION_DIR`, the `sessionDir` setting and the default `sessions` folder under `PI_CODING_AGENT_DIR` (default `~/.pi/agent`). Older unattended prompts look typed because Pi records no difference without the extension.
+
 For Antigravity CLI, check `SessionStart` and `PreInvocation` in `~/.gemini/config/hooks.json`. A connected main conversation gets news before model calls when decisions are on. Check `grovememory` in `~/.gemini/config/mcp_config.json` and try the MCP tool `past_find` with words from a known session. Rerun setup for a missing server or to approve CLI search rules. Without a conversation ID, MCP denies calls with decisions on. In search-only mode only the global switch stops unidentified calls. For missing typed messages, check that the corresponding conversation and text appear in `~/.gemini/antigravity-cli/history.jsonl`. Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
 
 For agents with decisions, the first look only sets a starting point. To test, have the person type a message in another session, then look for `told` after this session's next prompt.

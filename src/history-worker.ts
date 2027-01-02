@@ -1,4 +1,5 @@
 import { piRoot, piWarning } from "./pi-roam.ts";
+import { searchRoots } from "./agents.ts";
 import { fork } from "node:child_process";
 import { watchLogs } from "./watch.ts";
 import { constants, setPriority } from "node:os";
@@ -22,6 +23,7 @@ export function collectHistory(scan: Scan, say: (line: string) => void) {
   child.on("message", (status) => {
     if (typeof status === "string" && status.startsWith("OpenCode ")) say(status);
     if (status === "pi-unavailable") say(piWarning);
+    if (typeof status === "object" && status && "warning" in status) say(String(status.warning));
     if (status === "scoring-failed") say(scoringFailure);
     if (status === "failed") say("Could not update session history. Will try again.");
   });
@@ -60,6 +62,7 @@ export async function watchHistory(
   setPriority(0, constants.priority.PRIORITY_LOW);
   let wake: (() => void) | undefined;
   signal.addEventListener("abort", () => wake?.(), { once: true });
+  scan = { ...scan, roots: [...new Set([...scan.roots, ...searchRoots()])] };
   let warned = false;
   const fill = new HistoryFill({
     piRoot: piRoot(),

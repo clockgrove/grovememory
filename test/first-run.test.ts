@@ -30,7 +30,7 @@ test("setup reports each missing part once in an empty home", () => {
     "git is missing or invalid, so see https://git-scm.com/downloads.",
     "gh is missing or invalid, so see https://cli.github.com/.",
     "Models key (0600) is missing.",
-    "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI, OpenCode or Pi Roam once to create session logs.",
+    "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI or OpenCode once to create session logs.",
     "History has no start time or import choice.",
     "Daily spending limit is missing or invalid.",
     "Daily judging limit $0.50 OK",

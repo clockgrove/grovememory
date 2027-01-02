@@ -15,6 +15,7 @@ import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type MessagePort, parentPort } from "node:worker_threads";
 import { conversation, visitAntigravity, type Details } from "./antigravity-entries.ts";
+import { searchAgents, type SearchHarness } from "./agents.ts";
 import { visitClaude } from "./claude-entries.ts";
 import { codexPart, codexTitles } from "./codex-entries.ts";
 import { switches } from "./connect.ts";
@@ -71,6 +72,7 @@ export interface Job {
     | "claude-code"
     | "codex"
     | "copilot"
+    | SearchHarness
     | "codex-titles"
     | "copilot-title"
     | "unreadable";
@@ -647,6 +649,9 @@ export function serve(port: MessagePort) {
         },
         ...(job.resume && job.start && { start: job.start, from: job.start, resume: job.resume }),
       });
+    } else if (job.kind !== "codex" && job.kind !== "copilot") {
+      const agent = searchAgents.find((agent) => agent.harness === job.kind)!;
+      await agent.visit(job.path, sink, filters);
     } else {
       const part = job.kind === "codex" ? codexPart(job.path, sink) : copilotPart(job.path, sink);
       const onHelper = (session: string, parent: string) =>

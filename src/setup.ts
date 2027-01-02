@@ -1,6 +1,7 @@
 import { hasOpenCode, openCodeInstructions } from "./opencode-setup.ts";
 import { openCodeRoot, openCodeProblem } from "./opencode.ts";
 import { piDetected, piInstructions } from "./pi-roam-setup.ts";
+import { checkPiLogs, detectPi, piExtension } from "./pi-setup.ts";
 import { antigravityRules, antigravityServer } from "./antigravity-setup.ts";
 import { bytes } from "./folder-size.ts";
 import { modelsDir } from "./rerank-config.ts";
@@ -288,18 +289,21 @@ async function install(
   const root = openCodeRoot();
   const openCode = (await hasOpenCode(root)) || works("opencode", "--version");
   const roots = openCode ? [...decisionRoots, root] : decisionRoots;
-  const pi = await piDetected(works);
-  if (check && !pi) console.log("Pi Roam search block skipped (not detected).");
-  const detected = roots.length > 0 || (searchOnly && pi);
+  const pi = await detectPi(works);
+  const piRoam = await piDetected(works);
+  if (check && !piRoam) console.log("Pi Roam search block skipped (not detected).");
+  const detected = roots.length > 0 || (searchOnly && (pi || piRoam));
   const prerequisites: [string, boolean, string][] = [
     ["Node 26+", Number(process.versions.node.split(".")[0]) >= 26, "npm install --global node@26"],
     ["git", git, git ? "" : installHint("git", works)],
   ];
   if (!searchOnly) prerequisites.push(["gh", gh, gh ? "" : installHint("gh", works)]);
   if (gh) prerequisites.push(["gh sign-in", works("gh", "auth", "status"), "gh auth login"]);
-  const missingLogs = pi
-    ? "Pi Roam has search only. Run grovememory setup --search-only or start an agent that supports decisions."
-    : "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI, OpenCode or Pi Roam once to create session logs.";
+  const missingLogs = searchOnly
+    ? "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI, OpenCode, Pi or Pi Roam once to create session logs."
+    : "Start Antigravity CLI, Claude Code, Codex, GitHub Copilot CLI or OpenCode once to create session logs." +
+      (pi ? " Pi supports search only. Run grovememory setup --search-only." : "") +
+      (piRoam ? " Pi Roam has search only. Run grovememory setup --search-only." : "");
   if (!check) {
     const blocked = prerequisites.filter(([, ready]) => !ready);
     for (const [name, , fix] of blocked) {
@@ -543,6 +547,19 @@ async function install(
     }
   }
   if (pi) {
+    const fix = "Check the Pi extensions folder";
+    let ready = false;
+    try {
+      if (installLocal && !(await piExtension("install", settings))) changed = true;
+      if (check && !(await checkPiLogs())) ok = false;
+      ready = await piExtension("check", settings);
+    } catch (error) {
+      console.error((error as Error).message);
+    }
+    report("Pi search extension", ready);
+    if (installLocal && !ready) return stop(fix);
+  }
+  if (piRoam) {
     try {
       if (installLocal && !(await piInstructions("install"))) changed = true;
       report("Pi Roam search block", await piInstructions("check"));
