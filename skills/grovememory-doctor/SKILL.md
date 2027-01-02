@@ -23,6 +23,10 @@ license: MIT
 
 `grovememory connect` shows the default and only the sessions switched by hand. A missing id can be connected. Search only connects automatically and past tools work even without a session id. With decisions, automatic connection needs a yes in setup and log evidence of an interactive session. No answer means manual connection, as do unattended runs. Check for an inherited `connect off`, a page switch or the global `off` file before suggesting a change.
 
+## In T3 Code
+
+With Claude Code, Codex or Antigravity CLI, check the T3 Code line in `grovememory setup --check`. A missing database is normal without T3 Code. Check `T3CODE_HOME` if the person moved it. Search can show unconfirmed prompts as messages until the next scan with a readable database.
+
 ## In Codex
 
 - `grovememory setup --check` also shows whether the hooks are trusted. Without that, sessions in Codex hear nothing. The person trusts them under `/hooks`.

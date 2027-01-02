@@ -107,6 +107,8 @@ Every agent here can search the past sessions of all the others.
 | [Pi](docs/install.md#pi) | Yes | No | |
 | [Pi Roam](docs/install.md#pi-roam) | Yes | No | With decisions on, a search command you type there yourself needs `GROVEMEMORY_PI_ROAM=1` in front |
 
+**[T3 Code](docs/logs.md#t3-code)** needs no extra setup. What you type there counts as it does in the terminal of the agent it runs: Claude Code, Codex or Antigravity CLI. Prompts from agents and scheduled tasks don't count as yours.
+
 ## How it works
 
 1. **It reads** what you type to your agents, and takes out known secrets on your computer. A model then takes out names.

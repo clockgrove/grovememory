@@ -1,3 +1,4 @@
+import { t3 } from "./t3.ts";
 import { hasOpenCode, openCodeInstructions } from "./opencode-setup.ts";
 import { openCodeRoot, openCodeProblem } from "./opencode.ts";
 import { piDetected, piInstructions } from "./pi-roam-setup.ts";
@@ -285,6 +286,13 @@ async function install(
         agent.shortName + " logs and " + agent.shortName + " hook skipped (not detected).",
       );
   }
+  if (
+    check &&
+    (installed.some((agent) => agent.harness !== "copilot") ||
+      process.env.T3CODE_HOME ||
+      (await stat(join(homedir(), ".t3")).catch(() => false)))
+  )
+    console.log("T3 Code: " + (t3().problem ?? "local database readable"));
   const decisionRoots = installed.map((agent) => agent.root);
   const root = openCodeRoot();
   const openCode = (await hasOpenCode(root)) || works("opencode", "--version");

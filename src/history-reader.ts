@@ -1,3 +1,4 @@
+import type { T3Thread } from "./t3.ts";
 /**
  * Reads one log at a time for the store, in a thread of its own: finds the entries, leaves out what
  * the switches, the limits and the helpers' parents say, and redacts the rest. What it sends to
@@ -60,6 +61,7 @@ export interface Rules {
 }
 
 export interface Job {
+  projection?: { session: string; thread: T3Thread };
   job: number;
   path: string;
   details?: Details;
@@ -160,6 +162,7 @@ export type FromReader =
       version: number;
       at?: number;
       state?: ReaderState;
+      through?: number;
       watermark?: Watermark;
     }
   | { type: "dropped"; job: number }
@@ -594,7 +597,9 @@ export function serve(port: MessagePort) {
         await push({ t: "result", id, result, s, p }, result.text.length);
       },
     };
+    const projection = job.projection;
     const filters = {
+      t3Sessions: new Map(projection ? [[projection.session, projection.thread]] : []),
       projects: under.projects,
       withoutTerminal: under.withoutTerminal,
       known,
@@ -665,7 +670,14 @@ export function serve(port: MessagePort) {
     }
     for (const call of open.values()) raw.push(call.item);
     open.clear();
-    if (lastAt && job.details?.title && job.kind === "antigravity") {
+    if (
+      lastAt &&
+      projection?.thread.title &&
+      allowed(projection.session, Infinity) &&
+      allowed(projection.session, Date.parse(lastAt))
+    ) {
+      titles.set(projection.session, { value: projection.thread.title, ord: lastAt + "/t3" });
+    } else if (lastAt && job.details?.title && job.kind === "antigravity") {
       const { session } = conversation(job.path)!;
       if (allowed(session, Infinity) && allowed(session, Date.parse(lastAt)))
         raw.push({
@@ -690,6 +702,7 @@ export function serve(port: MessagePort) {
       stamp,
       job: job.job,
       version,
+      ...(projection && { through: projection.thread.through }),
       ...(watermark && { watermark }),
       ...(ended && { at: ended.at, state: ended.state }),
     });

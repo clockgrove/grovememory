@@ -10,6 +10,7 @@ compatibility: Node.js 26 or later, on macOS or Linux
 Run setup from a terminal, and have the person start new sessions afterwards. Setup finds the agents by itself. Some differ:
 
 - **Antigravity CLI (`agy`):** setup installs the local `grovememory` MCP server and the `SessionStart` and `PreInvocation` hooks. It offers four optional rules for past session searches without prompts (default no). Antigravity CLI doesn't mark pasted text, so GroveMemory can read a paste as the person's own words.
+- **T3 Code** needs no setup of its own for Claude Code, Codex or Antigravity CLI. With decisions and automatic connections on, the person's first confirmed prompt there connects that agent's session.
 - **OpenCode, Pi and Pi Roam** have search only, so skip decision steps there. OpenCode gets a local instructions file and needs no connection, Pi an extension, and Pi Roam instructions in `~/.config/pi/AGENTS.md`.
 
 | To | Run |

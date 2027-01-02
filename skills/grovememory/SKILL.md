@@ -12,6 +12,7 @@ Run `grovememory session` with a tool, words and flags, such as `grovememory ses
 
 - **Antigravity CLI:** use the `grovememory` MCP tools directly, including decision tools. Start a history search with `past_find` and a `query`. The sandbox may hide shell commands. With decisions on, an unidentified MCP session cannot call the tools.
 - **OpenCode and Pi** have search only. Use the four past session commands in their shell. OpenCode needs no connection.
+- **T3 Code** runs other agents. Its sessions are under Claude Code, Codex or Antigravity CLI, and one thread can span several. Messages from agents and scheduled tasks can appear in `past_read`, so use `past_typed` for the person's words.
 - **Pi Roam** has search only. Prefix each history command with `GROVEMEMORY_PI_ROAM=1` to search without a connection even when decisions are on.
 
 Be careful with what counts as the person's words. Antigravity CLI doesn't mark pasted text, so a paste can be recorded as typed. Prompts of an unattended `opencode run` and older unattended Pi prompts can look typed too. In Pi Roam only messages from the Pi owner count as typed.

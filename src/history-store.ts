@@ -1,4 +1,5 @@
 import { searchAgents } from "./agents.ts";
+import { t3, type T3Thread } from "./t3.ts";
 /**
  * The store of past sessions: one SQLite file with a word index, filled from the session logs.
  *
@@ -564,7 +565,10 @@ class Writer {
     if (this.#q.replaced!.get(ask.id)) return 0;
     if (item?.kind === "message" && ask.kind === "typed") item = undefined;
     if (!item) return ask.result ? 3 : 1;
-    if (item.kind === "typed" && ask.kind !== "typed" && !log.pi) return 0;
+    if (item.kind === "typed" && ask.kind !== "typed" && !log.pi)
+      return log.projection && ask.kind === "message" && log.key === this.keyOf.get(item.log)
+        ? 1
+        : 0;
     const refresh = log.refresh && log.key === this.keyOf.get(item.log);
     return (
       (refresh || this.#lower(log, item.log) ? 1 : 0) |
@@ -705,9 +709,13 @@ class Writer {
     if (this.#gone(id) || q.replaced!.get(id)) return;
     let item = this.#item(id);
     // Claude can report an SDK prompt as a message before identifying the person's words.
+    // A recovered T3 projection can also identify a scheduled prompt
+    // previously attributed to a user turn by the native log.
     if (
       (item?.kind === "message" && op.kind === "typed") ||
-      (item?.kind === "typed" && op.harness === "pi-roam" && op.kind === "message")
+      (item?.kind === "typed" &&
+        op.kind === "message" &&
+        (op.harness === "pi-roam" || (item.log === log.n && log.projected)))
     ) {
       this.#drop(id);
       item = undefined;
@@ -758,12 +766,7 @@ class Writer {
       );
       return;
     }
-    if (
-      this.#lower(log, item.log) ||
-      (log.n === item.log &&
-        text &&
-        (op.harness === "antigravity" || op.harness === "opencode" || op.harness === "pi-roam"))
-    ) {
+    if (this.#lower(log, item.log) || (log.n === item.log && text)) {
       if (!text) throw new Changed();
       const s = this.#session(op.harness, op.s, text.session);
       q.move!.run(
@@ -801,12 +804,28 @@ class Writer {
     this.#q.progress!.run(JSON.stringify(progress));
   }
 }
-type LogRef = { n: number; key: string };
+type LogRef = { n: number; key: string; projected?: boolean };
 
 const checkpointReader = (kind: Job["kind"]) =>
   kind === "codex" || kind === "copilot" ? kind : null;
 
+// Only projected prompts already in range of this native log can change
+// an earlier classification. A later turn may belong to another provider.
+function revision(thread: T3Thread, through: number) {
+  const prompts = [];
+  for (const [key, list] of thread.prompts) {
+    const prior = list.filter((prompt) => prompt.at <= through);
+    if (prior.length) prompts.push([key, prior]);
+  }
+  return through + ":" + hash(JSON.stringify([thread.title, thread.project, prompts]));
+}
+
+function checkpointTime(previous?: string | null) {
+  return Number(previous?.match(/\/(\d+):[^/]+$/)?.[1] ?? 0);
+}
+
 interface Candidate {
+  projection?: Job["projection"];
   refresh?: boolean;
   details?: Details;
   pi?: Job["pi"];
@@ -948,6 +967,10 @@ export class HistoryFill {
         }),
       );
     }
+    const sessions = t3().sessions;
+    // Checkpoint only hashes. Several native sessions may use one app thread.
+    const projections = new Map<string, NonNullable<Job["projection"]>>();
+    for (const [session, thread] of sessions) projections.set(hash(session), { session, thread });
     // A helper's log can come before its parent's, and a parent's log can be gone. So the header
     // of every changed log is read before any entry: it says which harness wrote a log that is in
     // a folder of no known kind, and which session a helper was started by.
@@ -962,13 +985,16 @@ export class HistoryFill {
         if (!index) brains.set(brain, (index = this.#antigravity.load(brain)));
         const details = (await index).get(session) ?? { prompts: [] };
         if (details.parent) links.push(["s" + hash(session), "s" + hash(details.parent)]);
-        // Re-request redacted entries from the same log only when its workspace
-        // or helper status changes, not on every appended step.
-        const metadata = "/" + hash(JSON.stringify([details.workspace, details.parent]));
+        const projection = projections.get(hash(session));
         const previous = writer?.logs.get(one.key)?.stamp;
+        const metadata =
+          "/" +
+          hash(JSON.stringify([details.workspace, details.parent])) +
+          (projection ? "/" + revision(projection.thread, checkpointTime(previous)) : "");
         found.push({
           ...one,
           kind: "antigravity",
+          ...(projection && { projection }),
           details,
           refresh: !!previous && !previous.endsWith(metadata),
           stamp: one.stamp + "/" + hash(JSON.stringify(details)) + metadata,
@@ -984,9 +1010,15 @@ export class HistoryFill {
         return;
       }
       const saved = writer?.logs.get(one.key);
-      if (saved?.stamp === one.stamp) {
+      const [native, prior] = saved?.stamp?.split("/").slice(5) ?? [];
+      let key = native;
+      const discover =
+        (sessions.size && !native) ||
+        (native === "?" && saved?.stamp?.split("/")[2] !== String(one.size));
+      if (!discover && saved?.stamp?.split("/").slice(0, 5).join("/") === one.stamp) {
         if (saved.reader === "codex" || saved.reader === "copilot") readers.set(path, saved.reader);
       } else if (
+        discover ||
         !saved?.resume ||
         saved.stamp?.split("/").slice(0, 2).join("/") !==
           one.stamp.split("/").slice(0, 2).join("/") ||
@@ -1001,16 +1033,35 @@ export class HistoryFill {
           found.push({ ...one, kind: "unreadable" });
           return;
         }
-        if (detected.harness !== "codex" && detected.harness !== "copilot") {
+        if (detected.harness === "claude-code") {
+          key =
+            detected.t3 === undefined
+              ? "?"
+              : detected.t3 && detected.session
+                ? hash(detected.session)
+                : undefined;
+        } else if (detected.harness === "codex" || detected.harness === "copilot") {
+          const { harness, header } = detected;
+          key =
+            harness === "codex" && header.t3 && header.session ? hash(header.session) : undefined;
+          readers.set(path, harness);
+          if (header.session && header.parentSession)
+            links.push(["s" + hash(header.session), "s" + hash(header.parentSession)]);
+        } else {
           found.push({ ...one, kind: detected.harness });
           return;
         }
-        const { harness, header } = detected;
-        readers.set(path, harness);
-        if (header.session && header.parentSession)
-          links.push(["s" + hash(header.session), "s" + hash(header.parentSession)]);
       }
-      found.push({ ...one, kind: readers.get(path) ?? "claude-code" });
+      const projection = key && projections.get(key);
+      const current = projection
+        ? revision(projection.thread, checkpointTime(saved?.stamp))
+        : undefined;
+      if (key || sessions.size || native) one.stamp += "/" + (key || "-") + "/" + (current ?? "-");
+      found.push({
+        ...one,
+        kind: readers.get(path) ?? "claude-code",
+        ...(projection && { projection, refresh: prior !== current }),
+      });
     });
     const titles = new Map<string, Pick<Candidate, "path" | "kind" | "events">>();
     if (!named)
@@ -1277,6 +1328,7 @@ export class HistoryFill {
           path: candidate.path,
           kind: candidate.kind,
           modified: candidate.modified,
+          ...(candidate.projection && { projection: candidate.projection }),
           ...(candidate.pi && { pi: candidate.pi }),
           ...(candidate.details && { details: candidate.details }),
           ...(candidate.events && { events: candidate.events }),
@@ -1292,7 +1344,7 @@ export class HistoryFill {
             candidate.stamp.split("/").slice(0, 2).join("/")
         )
           job.watermark = JSON.parse(resume);
-        if (candidate.kind === "claude-code" && resume) {
+        if (candidate.kind === "claude-code" && resume && !candidate.refresh) {
           const { at, guard, dev, ino, state } = JSON.parse(resume) as Resumed;
           const [device, inode] = candidate.stamp.split("/");
           if (
@@ -1355,7 +1407,7 @@ export class HistoryFill {
           needs: message.asks.map((ask) => writer.wants(ask, job.candidate)),
         });
       } else if (message.type === "ops") {
-        const log = writer.log(job.candidate.key);
+        const log = { ...writer.log(job.candidate.key), projected: !!job.candidate.projection };
         tx!.stamps.add(message.stamp);
         // A helper's parent that was not known before: nothing that was read without it is
         // written. The link is kept, and this log and those in flight are read again.
@@ -1378,7 +1430,7 @@ export class HistoryFill {
       } else {
         end();
         if (job.version === -1) return void queue.unshift(job.candidate);
-        const log = writer.log(job.candidate.key);
+        const log = { ...writer.log(job.candidate.key), projected: !!job.candidate.projection };
         tx!.stamps.add(message.stamp);
         if (message.watermark) job.resume = JSON.stringify(message.watermark);
         if (message.at !== undefined && message.state) {
@@ -1393,7 +1445,16 @@ export class HistoryFill {
             state: message.state,
           } satisfies Resumed);
         }
-        const { kind } = job.candidate;
+        const { kind, projection } = job.candidate;
+        if (projection && message.through !== undefined) {
+          const through = Math.max(
+            message.through,
+            job.job.start ? checkpointTime(job.candidate.stamp) : 0,
+          );
+          job.candidate.stamp =
+            job.candidate.stamp.slice(0, job.candidate.stamp.lastIndexOf("/") + 1) +
+            revision(projection.thread, through);
+        }
         if (!writer.again.has(log.n))
           writer.checkpoint(log, job.candidate.stamp, job.resume ?? null, checkpointReader(kind));
         tx!.ended.push(job);
