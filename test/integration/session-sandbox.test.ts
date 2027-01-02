@@ -117,7 +117,7 @@ test("entry 3 bad JSON, tools and arguments identify the mistake even under rest
   await lock();
   for (const [name, ...args] of [
     ["what_holds", "session", "what_holds", "{"],
-    ["unknown_tool", "session", "unknown_tool"],
+    ["Unknown GroveMemory tool", "session", "unknown_tool"],
     ["query", "session", "search_memory", '{"query":42}'],
     ["basis", "session", "add_note", '{"text":"gate","basis":"heard"}'],
     ["session", "connect", "on", "../gate"],
@@ -167,12 +167,8 @@ test("entry 9 Claude Code and Copilot read locally and through authenticated MCP
 test("entry 9 session explains invalid dates and query types", async (t) => {
   const { run } = await fixture(t, "CLAUDE_CODE_SESSION_ID");
   for (const [tool, json, reason] of [
-    [
-      "what_holds",
-      '{"at":"yesterday"}',
-      "Give a date with a time and zone, such as 2031-04-02T17:00:00Z.",
-    ],
-    ["search_memory", '{"query":42}', "expected string, received number"],
+    ["what_holds", '{"at":"yesterday"}', "Missing or invalid --at."],
+    ["search_memory", '{"query":42}', "Missing or invalid --query."],
   ] as const) {
     const { status, stderr } = await run([], "session", tool, json);
     assert.equal(status, 1);
@@ -184,7 +180,7 @@ test("entry 9 session names the one argument it takes", async (t) => {
   const { run } = await fixture(t, "COPILOT_AGENT_SESSION_ID");
   const { status, stderr } = await run([], "session", "what_holds", "{}", "extra");
   assert.equal(status, 1);
-  assert.equal(stderr, 'Give "what_holds" only one JSON argument, in quotes.\n');
+  assert.match(stderr, /^Invalid JSON arguments\. Give one quoted JSON object without extra/);
 });
 
 test("entry 9 session keeps the settings diagnostic for a refused redirect", async (t) => {

@@ -207,8 +207,8 @@ importers:
         specifier: 2.6.12
         version: 2.6.12
       '@clockgrove/groveindex':
-        specifier: 1.8.1
-        version: 1.8.1(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)
+        specifier: 1.9.1
+        version: 1.9.1(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)
       '@cloudflare/workers-types':
         specifier: 5.20261223.1
         version: 5.20261223.1
@@ -441,8 +441,8 @@ packages:
       sherpa-onnx-node:
         optional: true
 
-  '@clockgrove/groveindex@1.8.1':
-    resolution: {integrity: sha512-ujtK0BHJAVykwsQvuVvMIk/Qq+IMNNqsZ3MWJ8Kd+dcISxf2NZvd2e63cRjHuuE11eUwJokNZLEtzTT+SVkvbQ==}
+  '@clockgrove/groveindex@1.9.1':
+    resolution: {integrity: sha512-mW9yDATtMJdG6OEx5Rn/xsd4/DH/dlsTxmA00/C+neci5pBxSKGxI8ZujZCQNvlVpo90wlD536ebuyJyLbUv+w==}
     engines: {node: '>=26'}
     hasBin: true
     peerDependencies:
@@ -3064,7 +3064,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@clockgrove/groveindex@1.8.1(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)':
+  '@clockgrove/groveindex@1.9.1(@ai-sdk/gateway@4.0.180(zod@4.6.7))(@aws-sdk/credential-provider-ini@3.974.2)(@aws-sdk/credential-provider-node@3.973.2)(@types/node@24.19.5)(ai@7.1.20(zod@4.6.7))(supports-color@10.2.2)':
     dependencies:
       '@aws-sdk/client-s3': 3.1196.0
       '@aws-sdk/lib-storage': 3.1196.0
