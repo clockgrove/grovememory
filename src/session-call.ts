@@ -3,7 +3,7 @@ import { isSearchOnly, decisionsOff } from "./search-only.ts";
 import { localRecord, recordPathError, setting } from "./local-settings.ts";
 import { stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { RefusedArgument } from "./failure.ts";
+import { RefusedArgument, SetupError } from "./failure.ts";
 import { isPast } from "./past-tools.ts";
 import { past } from "./past.ts";
 import { outside, writable, writeFailure } from "./sandbox.ts";
@@ -148,11 +148,13 @@ export async function call(
       closeLocal = await serveLocal(server, env, (error) => {
         // History refusals can quote a supplied id or a withdrawn decision.
         recovery =
-          error instanceof RefusedArgument && name !== "statement_history"
+          error instanceof SetupError ||
+          (error instanceof RefusedArgument && name !== "statement_history")
             ? error.message
             : writeFailure(error, target || folder);
         if (name === "search_memory" && !index)
-          recovery = "Search is not available. Read every page of what_holds instead.";
+          recovery =
+            "Search is not available: this server has no search index. Read every page of what_holds instead.";
         return recovery;
       });
       await client.connect(caller);
