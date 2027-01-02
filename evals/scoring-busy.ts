@@ -8,7 +8,6 @@ import { duplexPair } from "node:stream";
 import { setTimeout as wait } from "node:timers/promises";
 import { Worker, parentPort } from "node:worker_threads";
 import { connect } from "../src/connect.ts";
-import { scanHistory } from "../src/history-store.ts";
 import { scoreTexts } from "../src/rerank-client.ts";
 import { scoringService } from "../src/rerank-service.ts";
 import { day } from "../test/helpers/items.ts";
@@ -56,6 +55,7 @@ if (parentPort) {
   parentPort.postMessage("ready");
   parentPort.postMessage(await result);
 } else {
+  const { scanHistory } = await import("../src/history-store.ts");
   console.log("rest", await probe(wait(500)));
   for (const separate of [false, true, false, true, false, true]) {
     const root = await mkdtemp(join(tmpdir(), "scoring-"));
