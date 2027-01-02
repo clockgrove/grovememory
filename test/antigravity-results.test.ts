@@ -28,6 +28,17 @@ test("Antigravity timestamps are outside tool output and picked answers", async 
     { type: "ASK_QUESTION", content: `${created}\r\n${completed}\r\nA1: Tulips` },
     { type: "GENERIC", content: `${created}\n${completed}` },
     { type: "GENERIC", content: "Created At: dawn\nCompleted At: sunset" },
+    {
+      type: "PLANNER_RESPONSE",
+      tool_calls: [
+        { name: "call_mcp_tool", args: { ServerName: "grovememory", ToolName: "past_find" } },
+        { name: "mcp_grovememory_past_read" },
+        { name: "call_mcp_tool", args: { ServerName: "garden", ToolName: "past_find" } },
+      ],
+    },
+    { type: "GENERIC", content: "copied search" },
+    { type: "GENERIC", content: "copied context" },
+    { type: "GENERIC", content: "garden result" },
   ];
   await writeFile(
     join(folder, "transcript_full.jsonl"),
@@ -45,6 +56,13 @@ test("Antigravity timestamps are outside tool output and picked answers", async 
   );
   await scanHistory({ settings, roots: [brain], record, readers: 1 });
   using db = new DatabaseSync(historyFile(record), { readOnly: true });
+  assert.deepEqual(
+    db
+      .prepare("SELECT result FROM entries WHERE result LIKE 'copied%' OR result = 'garden result'")
+      .all()
+      .map((r) => r.result),
+    ["garden result"],
+  );
   assert.deepEqual(
     db
       .prepare("SELECT result FROM entries WHERE name='inspect' ORDER BY rowid")

@@ -19,7 +19,7 @@ async function document<T>(file: string, schema: z.ZodType<T>) {
   const original = await read(path);
   let data: T;
   try {
-    data = schema.parse(JSON.parse(original ?? "{}"));
+    data = schema.parse(JSON.parse(original?.trim() || "{}"));
   } catch {
     throw new Error("Invalid settings in " + file);
   }
@@ -78,6 +78,7 @@ export async function antigravityRules(
   mode: "install" | "check" | "remove",
   ask?: (prompt: string) => Promise<string>,
 ) {
+  if (mode === "install" && !ask) return;
   const receipt = join(settings, "antigravity-rules.json");
   const saved = await read(receipt);
   if (mode === "remove" && !saved) return;

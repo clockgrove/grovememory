@@ -18,6 +18,7 @@ The [installed CLI](../README.md#quick-start) defaults to `~/.grovememory`. To m
 | File | What it holds |
 | --- | --- |
 | `ai-gateway-key`, `openrouter-key` | Keys for the models, when they are not in `AI_GATEWAY_API_KEY` and `OPENROUTER_API_KEY` |
+| `antigravity-rules.json` | Search permissions that [setup](install.md#antigravity-cli) added with your consent. Uninstall uses this list to remove those rules and then deletes the file. |
 | `automatic/` | Run type by session id for automatic decisions. Provisional answers include the log offset and, for Copilot, the start time. The feeder removes entries for missing logs after a complete scan. |
 | `comparison/` | Private draw key, pairs already drawn and pending tool batch time. Deleting it loses pending time, creates a new key on next use and allows pairs to be logged again. |
 | `comparison/keep` | After benefit is shown, create this file to aim for one held back per week at the next monthly adjustment. Remove it for a new trial. Alone it enables nothing. |

@@ -42,6 +42,8 @@ In Antigravity CLI, ask it to use the MCP tool `past_find` with the query `blue 
 
 Run setup in your terminal. Antigravity's sandbox can hide both the command and the history. Setup adds the local `grovememory` stdio server to [Antigravity's global MCP settings](https://antigravity.google/docs/mcp/) in `~/.gemini/config/mcp_config.json`. The app and IDE can see the same server and hooks. Only CLI transcripts get hook messages.
 
+If another server already has the name `grovememory`, setup warns and skips Antigravity while installing the other agents and feeder. Move that entry to another name and rerun setup. After changing between search only and decisions, restart your agents to reload the tool list and instructions.
+
 Setup shows the missing rules and asks once whether to add them to `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`. These rules apply to the CLI. The default is no. Without a prompt setup adds none. They allow only these calls without confirmation.
 
 ```text

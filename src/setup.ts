@@ -463,18 +463,8 @@ async function install(
   if (installLocal && searchOnly && !wasSearchOnly)
     await save(config, JSON.stringify({ searchOnly: true }) + "\n");
   let codexTrusts = true;
-  let changed = false;
+  let changed = searchOnly !== wasSearchOnly;
   for (const agent of installed) {
-    let hooksReady = false;
-    const hookFix = "Check the JSON and permissions of " + agent.label;
-    try {
-      if (installLocal && !(await hook(agent, "install", roots))) changed = true;
-      hooksReady = await hook(agent, "check", roots);
-    } catch {
-      if (check) console.error(hookFix + ".");
-    }
-    report(agent.shortName + " hook", hooksReady);
-    if (installLocal && !hooksReady) return stop(hookFix);
     if (agent.binary === "agy") {
       const fix =
         "Check ~/.gemini/config/mcp_config.json and ~/.gemini/antigravity-cli/settings.json";
@@ -491,11 +481,24 @@ async function install(
             changed = true;
         }
       } catch (error) {
-        if (!check) return stop(fix, error);
+        if (installLocal) {
+          console.error("Skipping Antigravity.", (error as Error).message, fix + ".");
+          continue;
+        }
         report("Antigravity settings", false);
         console.error(fix + ".");
       }
     }
+    let hooksReady = false;
+    const hookFix = "Check the JSON and permissions of " + agent.label;
+    try {
+      if (installLocal && !(await hook(agent, "install", roots))) changed = true;
+      hooksReady = await hook(agent, "check", roots);
+    } catch {
+      if (check) console.error(hookFix + ".");
+    }
+    report(agent.shortName + " hook", hooksReady);
+    if (installLocal && !hooksReady) return stop(hookFix);
     if (agent === codex) {
       if (check) codexTrusts = await checkCodex(hooksReady);
       else if (hooksReady) {

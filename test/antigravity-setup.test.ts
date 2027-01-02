@@ -52,7 +52,10 @@ test("Antigravity setup and uninstall leave an unrelated same-name server alone"
   const h = await installation(t);
   const other = { mcpServers: { grovememory: { command: "lantern" } } };
   await write(h.mcp, other);
-  assert.match(h.cli(["setup", "--search-only"], 1), /Another server is named grovememory/);
+  const out = h.cli(["setup", "--search-only"]);
+  assert.match(out, /Another server is named grovememory/);
+  assert.match(out, /Feeder service OK/);
+  assert.match(h.cli(["setup", "--check"], 1), /Antigravity MCP is missing or invalid/);
   h.cli(["uninstall"]);
   assert.deepEqual(await read(h.mcp), other);
 });
@@ -94,5 +97,31 @@ test("unknown setup option prints a one-line diagnostic and usage", async (t) =>
   assert.equal(
     h.cli(["setup", "--mystery"], 1),
     "Unknown option '--mystery'\nUsage: grovememory setup [--check | --search-only [--turn-off-decisions]] [--no-rerank]\n",
+  );
+});
+
+test("Antigravity empty files and unused permissions do not interrupt setup", async (t) => {
+  const h = await installation(t);
+  await writeFile(h.mcp, "  \n");
+  await writeFile(h.file, "{");
+  assert.match(h.cli(["setup", "--search-only"]), /Antigravity MCP OK/);
+  assert.equal(await readFile(h.file, "utf8"), "{");
+  await writeFile(h.file, "");
+  assert.match(h.setup("search\nyes\n", 0, false, true), /May Antigravity CLI search/);
+  assert.equal((await read(h.file)).permissions.allow.length, 4);
+  await writeFile(h.mcp, "");
+  h.cli(["uninstall"]);
+  assert.equal(await readFile(h.mcp, "utf8"), "");
+});
+
+test("Antigravity mode changes prompt a restart even with unchanged hooks and server", async (t) => {
+  const h = await home(t);
+  await mkdir(join(h.root, ".gemini/antigravity-cli/brain"), { recursive: true });
+  h.cli(["setup", "--search-only"]);
+  assert.doesNotMatch(h.cli(["setup", "--search-only"]), /Quit and reopen/);
+  assert.match(h.setup("made-up-value\neverything\n2\ny\nn\n"), /Quit and reopen every agent/);
+  assert.match(
+    h.cli(["setup", "--search-only", "--turn-off-decisions"]),
+    /Quit and reopen every agent/,
   );
 });

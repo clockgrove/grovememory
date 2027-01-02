@@ -249,7 +249,7 @@ function givenIn(entries: readonly Entry[], isPast = false): Given {
 
 /**
  * With `own`, a call that names no project gets the view of that one. `usage` is where it is counted
- * what was given, and `session` the one that all calls come from, when that is known.
+ * what was given, and `session` identifies the caller directly or through per-call metadata.
  * While `isOn` says no, no tool gives or saves anything.
  */
 interface ServerOptions {
@@ -261,8 +261,8 @@ interface ServerOptions {
   briefs?: Briefs;
   own?: string;
   usage?: Usage;
-  session?: string;
-  isOn?: () => Promise<boolean>;
+  session?: string | ((meta?: Record<string, unknown>) => string | undefined);
+  isOn?: (session?: string) => Promise<boolean>;
   unavailable?: () => Promise<string | undefined>;
   savedProject?: (name: string) => string;
   explainError?: (error: unknown) => string | undefined;
@@ -278,7 +278,7 @@ export function createServer({
   briefs,
   own,
   usage,
-  session,
+  session: caller,
   isOn,
   unavailable,
   savedProject = (name) => name,
@@ -307,8 +307,9 @@ export function createServer({
 
   /** Who a call is from, by the program's own marks. Claude Code gives each its id in the log. */
   const callOf = ({ _meta }: { _meta?: Record<string, unknown> | undefined }) => {
+    const session = typeof caller === "function" ? caller(_meta) : caller;
     const call = _meta?.["claudecode/toolUseId"];
-    return { ...(session && { session }), ...(typeof call === "string" && { call }) };
+    return { ...(session !== undefined && { session }), ...(typeof call === "string" && { call }) };
   };
   /** A tool that is counted, with what it gave or why it could not. */
   const counted =
@@ -316,7 +317,8 @@ export function createServer({
     async (args: Args, extra: Parameters<typeof callOf>[0]) => {
       const [from, start] = [callOf(extra), performance.now()];
       try {
-        if (isOn && !(await isOn())) return { content: [{ type: "text" as const, text: OFF }] };
+        if (isOn && !(await isOn(from.session)))
+          return { content: [{ type: "text" as const, text: OFF }] };
         const reason = await unavailable?.();
         if (reason) return { content: [{ type: "text" as const, text: reason }] };
         const { given, content } = await run(args, from);
@@ -330,7 +332,7 @@ export function createServer({
         await usage?.add({
           kind: "failure",
           where: tool,
-          ...(session && { session }),
+          ...(from.session && { session: from.session }),
           why,
           ...(error instanceof RefusedArgument && { tracked: false }),
         });
@@ -407,6 +409,7 @@ export function createServer({
     now: string,
     project: string | undefined,
     page: number,
+    session: string | undefined,
     expected?: string,
   ) => {
     if (!briefs)
@@ -416,12 +419,13 @@ export function createServer({
     if (project === undefined)
       throw new RefusedArgument("A brief is of one project. Give `project`.");
     const cursor = cursorOf(items, now);
-    const last = lastBriefs.get(project);
+    const key = JSON.stringify([project, session]);
+    const last = lastBriefs.get(key);
     const gone = "That brief is gone. Start again from page 1, with no cursor.";
     let brief: Brief;
     if (page === 1) {
       brief = await briefs.of(items, project, now, session);
-      lastBriefs.set(project, { cursor, brief });
+      lastBriefs.set(key, { cursor, brief });
     } else if (last?.cursor === cursor) brief = last.brief;
     else if (expected) brief = await briefs.kept(items, project, now, session);
     else throw new RefusedArgument(gone);
@@ -444,7 +448,7 @@ export function createServer({
       inputSchema: inputs.what_holds,
       annotations: readOnly,
     },
-    counted("what_holds", async ({ at, project, show, briefId, ...paging }) => {
+    counted("what_holds", async ({ at, project, show, briefId, ...paging }, { session }) => {
       const name = viewed(project);
       const time = at === undefined ? undefined : new Date(at).toISOString();
       if (show === "brief") {
@@ -454,7 +458,7 @@ export function createServer({
           "Brief of what holds now, those to ask about first, newest first",
           paging,
           given({ show }),
-          (items, now) => briefOf(items, now, name, paging.page, briefId),
+          (items, now) => briefOf(items, now, name, paging.page, session, briefId),
           { of: name },
         );
       }
@@ -480,7 +484,7 @@ export function createServer({
       inputSchema: inputs.what_changed,
       annotations: readOnly,
     },
-    counted("what_changed", async ({ since, project, ...paging }) => {
+    counted("what_changed", async ({ since, project, ...paging }, { session }) => {
       const name = viewed(project);
       return list(
         "Changes to what holds",
@@ -502,7 +506,7 @@ export function createServer({
       inputSchema: inputs.statement_history,
       annotations: readOnly,
     },
-    counted("statement_history", async ({ id, format, ...paging }) =>
+    counted("statement_history", async ({ id, format, ...paging }, { session }) =>
       format === "aidr"
         ? list("AI Decision Record of this decision", paging, { id, format }, async (items) => ({
             entries: [
@@ -549,7 +553,7 @@ export function createServer({
         );
       const items = await record.items();
       const name = viewed(project);
-      const { keep, onceMessages, found } = finder(items, name, once, session);
+      const { keep, onceMessages, found } = finder(items, name, once, from.session);
       const hits = await search.search(items, query, { keep, onceMessages, scores: !!usage });
       const ids = hits.map(({ item }) => item.id);
       const { entries: all, ...rest } = found(ids);

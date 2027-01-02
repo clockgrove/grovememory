@@ -16,6 +16,12 @@ const memoryTools = new Set([...Object.keys(toolInputs()), ...Object.keys(pastIn
 
 export function memoryCall(name: string, input: Row, harness: string) {
   if (name.startsWith("mcp__grovememory__")) return true;
+  if (
+    harness === "antigravity" &&
+    (name.startsWith("mcp_grovememory_") ||
+      (name === "call_mcp_tool" && input?.ServerName === "grovememory"))
+  )
+    return true;
   if (harness === "claude-code" && name !== "Bash") return false;
   if (memoryTools.has(name) || /^grove[-_]?memory[._-]/i.test(name)) return true;
   if (

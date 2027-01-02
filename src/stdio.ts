@@ -46,16 +46,25 @@ export async function serveLocal(
     env.GROVEMEMORY_ANTIGRAVITY_MANAGED === "1" ||
     !!env.ANTIGRAVITY_CONVERSATION_ID ||
     !!env.ANTIGRAVITY_ROOT_CONVERSATION_ID;
-  // A launcher may also have left its own session id in the environment.
-  const session = agy ? env.ANTIGRAVITY_CONVERSATION_ID || undefined : currentSession;
-  const root = agy ? env.ANTIGRAVITY_ROOT_CONVERSATION_ID || session : shellSession;
+  // Antigravity can reuse one server across conversations and their subagents.
+  const session = (meta?: Record<string, unknown>) => {
+    if (!agy) return currentSession;
+    for (const key of [
+      "antigravity.google/root_conversation_id",
+      "antigravity.google/conversation_id",
+    ]) {
+      if (meta && key in meta) return isSessionId(meta[key]) ? meta[key] : "";
+    }
+    return env.ANTIGRAVITY_ROOT_CONVERSATION_ID || env.ANTIGRAVITY_CONVERSATION_ID || undefined;
+  };
   const searchOnly = settings && (await isSearchOnly(settings));
-  const isOn = async (history = false) => {
+  const isOn = async (caller?: string, history = false) => {
     if (!settings) return !agy;
     if (await isOff(settings)) return false;
+    const root = agy ? caller : shellSession;
+    if (agy && root !== undefined && !isSessionId(root)) return false;
     if (root && !(await switches(settings)).allows(root)) return false;
     if (!agy) return true;
-    if (session && !isSessionId(session)) return false;
     if (!root) return history && isSearchOnly(settings);
     return isConnected(settings, { session_id: root, antigravity: true });
   };
@@ -86,13 +95,14 @@ export async function serveLocal(
     annotations: { readOnlyHint: true },
   }));
   for (const { name, ...tool } of tools) {
-    server.registerTool(name, tool, async (input: unknown) =>
-      (await isOn(true))
-        ? past(name, input, env, session)
+    server.registerTool(name, tool, async (input: unknown, extra) => {
+      const caller = session(extra._meta);
+      return (await isOn(caller, true))
+        ? past(name, input, env, caller)
         : {
             content: [{ type: "text" as const, text: "GroveMemory is off. Go by your own notes." }],
-          },
-    );
+          };
+    });
   }
   // Keep the decisions-off reply for clients that cached an older tool list.
   if (searchOnly)
@@ -103,7 +113,7 @@ export async function serveLocal(
       })),
     }));
   await server.connect(transport);
-  if (usage && (await isOn())) await usage.add({ kind: "health" });
+  if (usage && (await isOn(session()))) await usage.add({ kind: "health" });
 
   return async () => {
     await server.close();

@@ -114,3 +114,28 @@ test("Search-only stdio lists just four working history tools", async (t) => {
   await writeFile(join(settings, "off"), "");
   assert.deepEqual(await find(), quiet);
 });
+
+test("Antigravity MCP uses each call's root metadata for searches and decisions", async (t) => {
+  const { settings, client } = await server(t, false, false);
+  await connect(settings, "tree", true);
+  const call = (root: string, name: string) =>
+    client.callTool({
+      name,
+      arguments: name === "past_find" ? { query: "indigo" } : {},
+      _meta: {
+        "antigravity.google/root_conversation_id": root,
+        "antigravity.google/conversation_id": "leaf",
+      },
+    });
+  for (const name of ["past_find", "what_holds"]) {
+    assert.match(
+      JSON.stringify(await call("tree", name)),
+      name === "past_find" ? /Choose indigo/ : /View: every project/,
+    );
+    assert.deepEqual(await call("other", name), quiet);
+  }
+  const control = await switches(settings);
+  await control.apply([{ id: "tree", revision: "1", on: false }], 1);
+  assert.deepEqual(await call("tree", "past_find"), quiet);
+  assert.deepEqual(await call("tree", "what_holds"), quiet);
+});
