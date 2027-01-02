@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 import { isMainThread } from "node:worker_threads";
 /** Where the record's files are kept. */
 import { draftOf } from "./whole-file.ts";
-import { chmodSync, lstatSync, mkdirSync, readdirSync, realpathSync, watch } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  unlinkSync,
+  watch,
+} from "node:fs";
 import { appendFile, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 
@@ -98,7 +106,7 @@ export class LocalFolder implements Storage {
     if (!path.startsWith("items/")) return write();
     const dir = join(this.#root, "changing");
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    const notice = join(dir, randomUUID());
+    const notice = join(dir, process.pid + "-" + randomUUID());
     await appendFile(notice, "", { flag: "wx", mode: 0o600 });
     try {
       await write();
@@ -107,12 +115,33 @@ export class LocalFolder implements Storage {
     }
   }
 
-  // A notice left by a stopped writer disables only the busy snapshot shortcut.
+  // Redaction can run outside the feeder lock. Only a missing process proves
+  // its notice abandoned. Recheck after cleanup in case another writer started.
   changes() {
     const dir = join(this.#root, "changing");
-    const stat = lstatSync(dir, { bigint: true, throwIfNoEntry: false });
+    let stat = lstatSync(dir, { bigint: true, throwIfNoEntry: false });
     if (!stat) return "";
-    if (readdirSync(dir).length) return;
+    if (!stat.isDirectory()) return;
+    const notices = readdirSync(dir);
+    if (notices.length) {
+      for (const name of notices) {
+        const pid = /^([1-9]\d*)-[0-9a-f-]{36}$/.exec(name)?.[1];
+        if (!pid) return;
+        try {
+          process.kill(Number(pid), 0);
+          return;
+        } catch (error) {
+          if (code(error) !== "ESRCH") return;
+        }
+        try {
+          unlinkSync(join(dir, name));
+        } catch (error) {
+          if (code(error) !== "ENOENT") return;
+        }
+      }
+      stat = lstatSync(dir, { bigint: true });
+      if (readdirSync(dir).length) return;
+    }
     return stat.dev + ":" + stat.ino + ":" + stat.ctimeNs;
   }
 

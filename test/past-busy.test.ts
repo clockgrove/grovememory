@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -109,8 +111,34 @@ test("a replacement or erasure during additions invalidates the prepared item", 
   }
 });
 
+test("an interrupted writer does not disable the busy snapshot", async (t) => {
+  const { record, folder, writer, ready } = await setup(t);
+  const stopped = spawnSync(process.execPath, ["-e", ""]);
+  assert.equal(stopped.status, 0);
+  const dir = join(record, "changing");
+  await mkdir(dir);
+  await writeFile(join(dir, stopped.pid + "-" + randomUUID()), "");
+
+  await checkBusySnapshot(t, folder, writer, ready);
+  assert.deepEqual(await readdir(dir), []);
+
+  const live = process.pid + "-" + randomUUID();
+  await writeFile(join(dir, live), "");
+  assert.equal(folder.changes(), undefined);
+  assert.deepEqual(await readdir(dir), [live]);
+});
+
 test("continuous publication cannot keep a past search waiting", async (t) => {
   const { folder, writer, ready } = await setup(t);
+  await checkBusySnapshot(t, folder, writer, ready);
+});
+
+async function checkBusySnapshot(
+  t: TestContext,
+  folder: LocalFolder,
+  writer: MemoryRecord,
+  ready: Ready,
+) {
   const reader = new MemoryRecord(folder, testRedactor());
   const additions = reader.additions.bind(reader);
   let published = 0;
@@ -131,7 +159,7 @@ test("continuous publication cannot keep a past search waiting", async (t) => {
     ).length,
     0,
   );
-});
+}
 
 test("a destructive change on the last busy pass invalidates the snapshot", async (t) => {
   for (const erase of [false, true]) {
