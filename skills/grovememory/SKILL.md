@@ -1,6 +1,6 @@
 ---
 name: grovememory
-description: Look up past decisions, permissions, reversals and exact words, or reconstruct what someone typed, said or ran in another coding session. Check a yes given elsewhere. Save notes, browse or erase history, export decisions, reread messages or check usage. Skip questions answered here or in the repo, work based on a new decision, project notes files, decision records, fact databases and document searches.
+description: Look up past decisions, permissions, reversals and exact words, or reconstruct what someone typed, said or ran in another coding session. Check a yes given elsewhere. Save notes, browse or erase history, export decisions, reread messages or check usage. Skip questions answered here or in the repo, work based on a new decision, project notes files, drafting a decision record (ADR) or other document, fact databases and document searches.
 license: MIT
 ---
 
