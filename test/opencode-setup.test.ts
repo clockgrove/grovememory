@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
@@ -106,4 +106,40 @@ test("OpenCode extends JSON instructions when JSONC only sets the theme", async 
   h.cli(["uninstall"]);
   assert.equal(await readFile(json, "utf8"), original);
   assert.equal(await readFile(jsonc, "utf8"), theme);
+});
+
+test("OpenCode setup follows a new JSONC instructions list", async (t) => {
+  const h = await installation(t);
+  const json = join(h.folder, "opencode.json");
+  const jsonc = json + "c";
+  const original = '{/* keep */"instructions":["mine.md"]}';
+  h.cli(install);
+  await writeFile(json, (await readFile(json, "utf8")).replace("{", '{"theme":"night",'));
+  await writeFile(jsonc, original);
+  assert.match(h.cli(["setup", "--check"], 1), /OpenCode instructions are missing/);
+  assert.match(h.cli(install), /OpenCode instructions OK/);
+  assert.deepEqual(JSON.parse(await readFile(json, "utf8")), { theme: "night" });
+  assert.deepEqual(parse(await readFile(jsonc, "utf8")).instructions, [
+    join(h.settings, "opencode.md"),
+    "mine.md",
+  ]);
+  assert.match(h.cli(["setup", "--check"]), /OpenCode instructions OK/);
+  h.cli(["uninstall"]);
+  assert.equal(await readFile(jsonc, "utf8"), original);
+});
+
+test("OpenCode setup follows settings renamed from JSONC to JSON", async (t) => {
+  const h = await installation(t);
+  await mkdir(h.folder, { recursive: true });
+  const json = join(h.folder, "opencode.json");
+  const original = '{"theme":"night"}';
+  await writeFile(json + "c", original);
+  h.cli(install);
+  await rename(json + "c", json);
+  const installed = await readFile(json, "utf8");
+  assert.match(h.cli(["setup", "--check"]), /OpenCode instructions OK/);
+  assert.match(h.cli(install), /OpenCode instructions OK/);
+  assert.equal(await readFile(json, "utf8"), installed);
+  h.cli(["uninstall"]);
+  assert.equal(await readFile(json, "utf8"), original);
 });

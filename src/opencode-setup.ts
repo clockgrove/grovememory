@@ -36,7 +36,7 @@ function remove(text: string, item: Node) {
   return text;
 }
 
-async function configuration(file: string) {
+async function configuration(file: string, instructions: string) {
   const path = (await exists(file))?.isSymbolicLink() ? await realpath(file) : file;
   const original = await read(path);
   const text = original ?? "{}\n";
@@ -51,7 +51,19 @@ async function configuration(file: string) {
     (list && (list.type !== "array" || list.children?.some((child) => child.type !== "string")))
   )
     throw new Error("Invalid OpenCode settings in " + file);
-  return { file, path, original, text, root, properties, list };
+  const entry = list?.children?.find((child) => child.value === instructions);
+  const write = async (next: string) =>
+    save(path, next, original === undefined ? 0o600 : (await stat(path)).mode & 0o777);
+  async function uninstall(owned: { reference: boolean; property: boolean; created: boolean }) {
+    if (!owned.reference || !entry) return;
+    const next = remove(
+      text,
+      owned.property && list?.children?.length === 1 ? properties[0]! : entry,
+    );
+    if (owned.created && next === "{}\n" && path === file) await rm(file);
+    else await write(next);
+  }
+  return { file, path, original, text, root, list, entry, write, uninstall };
 }
 
 export async function openCodeInstructions(mode: "install" | "check" | "remove") {
@@ -65,49 +77,42 @@ export async function openCodeInstructions(mode: "install" | "check" | "remove")
   const owned = saved ? JSON.parse(saved) : undefined;
   const jsonc = join(folder, "opencode.jsonc");
   const json = join(folder, "opencode.json");
-  const preferred = await configuration(
-    mode === "remove"
-      ? owned.file === jsonc
-        ? jsonc
-        : json
-      : (await exists(jsonc))
-        ? jsonc
-        : json,
-  );
-  const lower =
-    mode !== "remove" && preferred.file === jsonc && !preferred.list
-      ? await configuration(json)
-      : undefined;
-  const { file, path, original, text, root, properties, list } = lower?.list ? lower : preferred;
-  if (mode === "install" && owned && owned.file !== file)
-    throw new Error("OpenCode settings changed. Review " + file);
-  const entry = list?.children?.find((child) => child.value === instructions);
-  const ready = !!entry && current === markdown;
-  if (mode === "check" || (mode === "install" && ready)) return ready;
-  const write = async (next: string) =>
-    save(path, next, original === undefined ? 0o600 : (await stat(path)).mode & 0o777);
+  const recorded = owned?.file === jsonc ? jsonc : json;
   if (mode === "remove") {
-    if (owned.reference && entry) {
-      const next = remove(
-        text,
-        owned.property && list?.children?.length === 1 ? properties[0]! : entry,
-      );
-      if (owned.created && next === "{}\n" && path === file) await rm(file);
-      else await write(next);
-    }
+    const installed = await configuration(recorded, instructions);
+    await installed.uninstall(owned);
     if (owned.markdown === current && current !== undefined) await rm(instructions);
     await rm(receipt);
     return;
   }
+  const preferred = await configuration((await exists(jsonc)) ? jsonc : json, instructions);
+  const lower =
+    preferred.file === jsonc && !preferred.list
+      ? await configuration(json, instructions)
+      : undefined;
+  const active = lower?.list ? lower : preferred;
+  const { file, original, text, root, list, entry, write } = active;
+  const ready = !!entry && current === markdown;
+  const moved = owned && recorded !== file;
+  if (mode === "check" || (ready && !moved)) return ready;
   if (current !== undefined && current !== owned?.markdown && current !== markdown)
     throw new Error("Review the existing instructions in " + instructions);
+  let previous = owned;
+  if (moved) {
+    const old = lower?.file === recorded ? lower : await configuration(recorded, instructions);
+    // A rename carries our additions with it. A separate file has its own settings.
+    if (old.path !== active.path && old.original !== undefined) {
+      await old.uninstall(owned);
+      previous = undefined;
+    } else if (!entry) previous = undefined;
+  }
   await save(
     receipt,
     JSON.stringify({
       file,
-      created: owned?.created ?? original === undefined,
-      property: owned?.property || !list,
-      reference: owned?.reference || !entry,
+      created: previous?.created ?? original === undefined,
+      property: previous?.property || !list,
+      reference: previous?.reference || !entry,
       markdown: current === undefined || owned?.markdown ? markdown : undefined,
     }),
   );
@@ -120,5 +125,5 @@ export async function openCodeInstructions(mode: "install" | "check" | "remove")
       : '"instructions":' + JSON.stringify([instructions]);
     await write(text.slice(0, at) + value + (target.children?.length ? "," : "") + text.slice(at));
   }
-  return ready;
+  return false;
 }
